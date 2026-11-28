@@ -22,7 +22,7 @@ export default async function CommercialPage() {
       <a href="/">Catalog</a><a href="/clients">Clients</a><a href="/commercial" className="active" aria-current="page">Purchase operations</a>
       <a href="/purchase-funding">Purchase funding</a>
     </nav></aside><main className="workspace-main"><div className="workspace-content">
-      <header className="section-heading"><div><h1>Purchase operations</h1><p>Existing-Client positive-price purchase, payment and explicit activation.</p></div></header>
+      <header className="section-heading"><div><h1>Purchase operations</h1><p>Existing-Client purchase or SAR 0 issuance, funding review and explicit activation.</p></div></header>
       <CommercialWorkspace />
     </div></main>
   </ClientHistoryBoundary>;

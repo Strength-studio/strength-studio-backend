@@ -49,6 +49,9 @@ export class PositivePriceAcceptanceDto {
 }
 
 export class ComplimentaryAcceptanceDto {
+  @ApiProperty({ format: 'uuid', description: 'Exact Purchase for funding review and separate activation.' })
+  purchaseId!: string;
+
   @ApiProperty({ format: 'uuid' })
   acceptanceId!: string;
 
