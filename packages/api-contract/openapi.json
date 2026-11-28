@@ -4155,6 +4155,11 @@
       "ComplimentaryAcceptanceDto": {
         "type": "object",
         "properties": {
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Exact Purchase for funding review and separate activation."
+          },
           "acceptanceId": {
             "type": "string",
             "format": "uuid"
@@ -4171,6 +4176,7 @@
           }
         },
         "required": [
+          "purchaseId",
           "acceptanceId",
           "membershipId",
           "status"

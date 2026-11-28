@@ -54,3 +54,14 @@ operation is approved or assessed. The [engineering review](s2a-acceptance-revie
 and [implementation report](s2a-onboarding-implementation.md) distinguish the
 completed bounded slice from wider S2 and release gates. Finalization permits a
 normal feature-branch commit/push; PR preparation, merge and release remain separate.
+
+## S1-C complimentary operations — 28 November 2026
+
+The existing positive-price commercial journey is already in main. S1-C closes the
+approved SAR 0 entry gap: existing active Client → published SAR 0 version →
+agreement/purpose → pending Membership → funding review → explicit activation →
+scoped history. It reuses O-17 issuance and Admin-only activation contracts without
+financial-policy or schema changes. [Completion evidence](s1c-complimentary-operations.md)
+records the implementation and validation. It is based independently on main;
+S2-A remains a separate Draft PR. Wider lifecycle, ledger, provisioning, delivery
+and production work remain separately gated.

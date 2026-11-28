@@ -2144,3 +2144,129 @@ test('catalog relay returns a safe service unavailable response when the backend
   assert.equal((await relay(admin, 503, 'packages')).code, 'DASHBOARD_UNAVAILABLE');
   assert.deepEqual(await relay(admin, 503, fundingRoute(randomUUID())), { code: 'DASHBOARD_UNAVAILABLE' });
 });
+
+
+test('S1-C complimentary relay preserves Admin boundaries, eligibility, replay and exact purchase audit scope', async () => {
+  const f = await s1Fixture('0.00'), paid = await s1Fixture('20.00');
+  for (const role of [null,'noGrant','reader','auditOnly','coach','client']) {
+    const actor = role ? await signIn(role) : { cookie: '' };
+    await relay(actor, role ? 403 : 401, 'purchases/complimentary', { method: 'POST', payload: f.acceptance });
+  }
+  for (const overrides of [{ csrf: 'wrong' }, { source: 'https://foreign.invalid' }]) {
+    const before = upstreamRequests;
+    await relay(f.admin, 403, 'purchases/complimentary', { method: 'POST', payload: f.acceptance, ...overrides });
+    assert.equal(upstreamRequests, before, 'CSRF/Origin rejected before forwarding');
+  }
+  await relay(f.admin, 405, 'purchases/complimentary', { allow: 'POST' });
+  await relay(f.admin, 404, 'purchases/complimentary/extra', { method: 'POST', payload: f.acceptance });
+  await relay(f.admin, 400, 'purchases/complimentary?extra=1', { method: 'POST', payload: f.acceptance });
+  await relay(f.admin, 400, 'purchases/complimentary', { method: 'POST', payload: { ...f.acceptance, clientId: 'invalid' } });
+  await relay(f.admin, 404, 'purchases/complimentary', { method: 'POST', payload: { ...f.acceptance, clientId: randomUUID() } });
+  const invalidSession = { ...f.admin, cookie: f.admin.cookie.replace(/__Host-ss_access=[^;]+/, '__Host-ss_access=invalid') };
+  await relay(invalidSession, 401, 'purchases/complimentary', { method: 'POST', payload: f.acceptance });
+  await relay(f.admin, 400, 'purchases/complimentary', { method: 'POST', payload: f.acceptance, key: '' });
+  for (const invalid of [{ ...f.acceptance, purpose: ' ' }, { ...f.acceptance, agreementEvidence: '' }, { ...f.acceptance, state: 'ACTIVE' }]) {
+    await relay(f.admin, 400, 'purchases/complimentary', { method: 'POST', payload: invalid });
+  }
+  await relay(f.admin, 413, 'purchases/complimentary', { method: 'POST', payload: { ...f.acceptance, purpose: 'x'.repeat(17000) } });
+  assert.equal((await relay(f.admin, 409, 'purchases/complimentary', { method: 'POST', payload: paid.acceptance })).code, 'CATALOG_VERSION_NOT_ELIGIBLE');
+  const intent = { method: 'POST', key: randomUUID(), payload: f.acceptance };
+  const issued = await relay(f.admin, 201, 'purchases/complimentary', intent);
+  const purchase = await fixture.purchase.findUniqueOrThrow({ where: { id: issued.purchaseId }, include: { membership: true, acceptance: true } });
+  assert.deepEqual(issued, { purchaseId: purchase.id, acceptanceId: purchase.acceptance.id, membershipId: purchase.membership.id, status: 'PENDING_ACTIVATION' });
+  assert.deepEqual(await relay(f.admin, 201, 'purchases/complimentary', intent), issued);
+  assert.equal((await relay(f.admin, 409, 'purchases/complimentary', { method: 'POST', payload: f.acceptance })).code, 'COMPLIMENTARY_ACCEPTANCE_EXISTS');
+  await relay(f.admin, 409, 'purchases/complimentary', { ...intent, payload: { ...f.acceptance, purpose: 'Changed retry' } });
+  const initial = await relay(f.admin, 200, 'purchases/' + issued.purchaseId + '/audit');
+  assert.equal(initial.items.length, 1); assert.equal(initial.items[0].targetId, issued.acceptanceId);
+  for (const role of ['auditOnly','coach','client']) await relay(await signIn(role), 403, 'purchases/' + issued.purchaseId + '/audit');
+  const other = await relay(f.admin, 201, 'purchases/complimentary', { method: 'POST', payload: (await s1Fixture('0.00')).acceptance });
+  const otherAudit = await relay(f.admin, 200, 'purchases/' + other.purchaseId + '/audit');
+  assert(initial.items.every(item => item.id !== otherAudit.items[0].id));
+  await relay(f.admin, 400, 'purchases/' + issued.purchaseId + '/audit?after=' + otherAudit.items[0].id);
+  const stale = await s1Fixture('0.00');
+  await relay(stale.admin, 204, 'packages/' + stale.packageId + '/archive', { method: 'POST', payload: { expectedCurrentVersionId: stale.version.id } });
+  await relay(stale.admin, 409, 'purchases/complimentary', { method: 'POST', payload: stale.acceptance });
+});
+
+test('S1-C in Chrome issues SAR 0 without payment, recovers lost replies and explicitly activates the same Membership', { ...browserTest, timeout: 60_000 }, async () => {
+  const f = await s1Fixture('0.00'), paid = await s1Fixture('20.00');
+  const paymentsBefore = await fixture.payment.count(), allocationsBefore = await fixture.paymentAllocation.count();
+  await withChrome(origin, userPrefix, async browser => {
+    for (const pair of f.admin.cookie.split('; ')) await browser.setCookie(origin, pair);
+    await browser.go('/commercial');
+    await browser.until(`document.querySelector('select[name=purchaseType]:enabled')`, 'purchase choices');
+    async function set(name, value, event = 'input') {
+      await browser.evaluate(`(() => { const e = document.querySelector('[name="${name}"]'); const p = e.tagName === 'SELECT' ? HTMLSelectElement.prototype : e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(p, 'value').set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event('${event}', { bubbles: true })); return true; })()`);
+    }
+    const click = text => browser.until(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}); if (!b || b.disabled) return false; b.click(); return true; })()`, text);
+    await browser.until(`document.querySelector('select[name=packageVersionId] option[value="${paid.version.id}"]')`, 'loaded paid choice before switching');
+    assert.equal(await browser.evaluate(`!!document.querySelector('select[name=packageVersionId] option[value="${f.version.id}"]')`), false);
+    await set('packageVersionId', paid.version.id, 'change');
+    await set('purchaseType', 'COMPLIMENTARY', 'change');
+    await browser.until(`document.querySelector('select[name=packageVersionId] option[value="${f.version.id}"]')`, 'SAR 0 choice');
+    assert.equal(await browser.evaluate(`document.querySelector('[name=packageVersionId]').value`), '');
+    assert.equal(await browser.evaluate(`!!document.querySelector('select[name=packageVersionId] option[value="${paid.version.id}"]')`), false);
+    await set('clientId', f.client.id, 'change'); await set('packageVersionId', f.version.id, 'change');
+    await set('agreementEvidence', 'Synthetic complimentary agreement');
+    assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Issue complimentary purchase').disabled`), true);
+    await set('purpose', 'Approved complimentary trial');
+    await browser.evaluate(`(() => { window.s1cFetch = window.fetch; window.s1cRequests = []; window.s1cFail = 'acceptance'; window.fetch = async(input, options) => {
+      const url = String(input), stage = url === '/api/studio/v1/purchases/complimentary' ? 'acceptance' : /activate-membership$/.test(url) ? 'activation' : url.endsWith('/funding') ? 'funding' : null;
+      window.s1cRequests.push({ url, stage, key: options?.headers?.['Idempotency-Key'], body: options?.body });
+      const result = await window.s1cFetch(input, options); if (stage && stage === window.s1cFail && result.ok) { window.s1cFail = null; throw new TypeError('Synthetic lost response'); } return result;
+    }; return true; })()`);
+    await click('Issue complimentary purchase');
+    await browser.until(`document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].some(b => b.textContent === 'Retry same acceptance' && !b.disabled)`, 'issuance retry');
+    assert.equal(await fixture.purchase.count({ where: { packageVersionId: f.version.id } }), 1);
+    await browser.evaluate(`window.s1cFail = 'funding'; true`);
+    await click('Retry same acceptance');
+    await browser.until(`document.querySelector('[data-purchase-id]') && [...document.querySelectorAll('button')].some(b => b.textContent === 'Refresh funding and membership' && !b.disabled)`, 'read retry without repeating acknowledged issuance');
+    assert.equal(await browser.evaluate(`document.querySelector('[name=amount]') === null`), true);
+    await click('Refresh funding and membership');
+    await browser.until(`document.querySelector('.membership-activation')?.textContent.includes('Pending activation')`, 'separate activation');
+    const purchase = await fixture.purchase.findFirstOrThrow({ where: { packageVersionId: f.version.id }, include: { membership: true } });
+    assert.equal(purchase.membership.status, 'PENDING_ACTIVATION');
+    const membershipId = purchase.membership.id;
+    await click('Activate membership');
+    await browser.evaluate(`window.s1cFail = 'activation'; true`);
+    await click('Confirm activation');
+    await browser.until(`document.querySelector('.membership-activation [role=alert]')`, 'activation response lost');
+    await click('Confirm activation');
+    await browser.until(`document.querySelector('.membership-activation')?.textContent.includes('Membership activated.')`, 'activation recovered');
+    await click('Refresh history');
+    await browser.until(`document.querySelectorAll('.commercial-audit li').length === 2`, 'issuance and activation history');
+    assert.equal(await fixture.membership.count({ where: { purchaseId: purchase.id } }), 1);
+    assert.equal((await fixture.membership.findUniqueOrThrow({ where: { id: membershipId } })).status, 'ACTIVE');
+    assert.equal(await fixture.payment.count(), paymentsBefore); assert.equal(await fixture.paymentAllocation.count(), allocationsBefore);
+    const requests = await browser.evaluate('window.s1cRequests');
+    assert(!requests.some(r => r.url.includes('/payments')));
+    for (const stage of ['acceptance','activation']) {
+      const attempts = requests.filter(r => r.stage === stage); assert.equal(attempts.length, 2);
+      assert.equal(new Set(attempts.map(r => r.key)).size, 1); assert.equal(new Set(attempts.map(r => r.body)).size, 1);
+    }
+    assert.equal(requests.filter(r => r.stage === 'acceptance').length, 2, 'read recovery must not replay acknowledged issuance');
+  });
+});
+
+test('S1-C in Chrome clears complimentary details after an account loses Admin access', { ...browserTest, timeout: 60_000 }, async () => {
+  const f = await s1Fixture('0.00');
+  await withChrome(origin, userPrefix, async browser => {
+    for (const pair of f.admin.cookie.split('; ')) await browser.setCookie(origin, pair);
+    await browser.go('/commercial');
+    await browser.until(`document.querySelector('[name=purchaseType]:enabled')`, 'workspace ready');
+    async function set(name, value, event = 'input') { await browser.evaluate(`(() => { const e = document.querySelector('[name="${name}"]'), p = e.tagName === 'SELECT' ? HTMLSelectElement.prototype : e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(p,'value').set.call(e,${JSON.stringify(value)}); e.dispatchEvent(new Event('${event}',{bubbles:true})); return true; })()`); }
+    const click = text => browser.until(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}); if (!b || b.disabled) return false; b.click(); return true; })()`, text);
+    await set('purchaseType', 'COMPLIMENTARY', 'change');
+    await browser.until(`document.querySelector('select[name=clientId]:enabled option[value="${f.client.id}"]') && document.querySelector('select[name=packageVersionId] option[value="${f.version.id}"]')`, 'loaded complimentary choices');
+    await set('clientId', f.client.id, 'change'); await set('packageVersionId', f.version.id, 'change');
+    await set('agreementEvidence', 'Private synthetic evidence'); await set('purpose', 'Private synthetic purpose');
+    await click('Issue complimentary purchase');
+    await browser.until(`document.querySelector('.membership-activation')?.textContent.includes('Pending activation')`, 'pending complimentary Membership');
+    const staff = await signIn('noGrant'); for (const pair of staff.cookie.split('; ')) await browser.setCookie(origin, pair);
+    await click('Refresh history');
+    await browser.until(`document.querySelector('[role=alert]')?.textContent === 'Your account does not have access to Purchase operations.'`, 'changed identity denied');
+    assert.equal(await browser.evaluate(`document.querySelector('[data-purchase-id], .membership-activation, .commercial-audit, [name=agreementEvidence]') === null`), true);
+    assert.equal((await fixture.purchase.findFirstOrThrow({ where: { packageVersionId: f.version.id }, include: { membership: true } })).membership.status, 'PENDING_ACTIVATION');
+  });
+});

@@ -68,9 +68,9 @@ The dashboard relays these three GET routes with the current session bearer and 
 
 `POST /purchases/complimentary` requires Admin, a bearer credential, and `Idempotency-Key`. Send `clientId`, `packageId`, `packageVersionId`, `agreementMethod`, `agreementEvidence`, and `purpose`. Use `SIGNED_AGREEMENT` with the signed agreement reference or `VERBAL_AGREEMENT` with a supporting note. Evidence and purpose must be nonblank and are limited to 2,000 and 240 characters respectively.
 
-The exact version must belong to the selected package and be published, current, unarchived, and priced at SAR 0. A successful request returns `201` with `acceptanceId`, `membershipId`, and `status: "PENDING_ACTIVATION"`. The Purchase retains the exact Catalog version and a snapshot of its accepted terms and eligible session types. The agreement and pending membership both link to the Purchase. No financial postings or usable entitlement are issued.
+The exact version must belong to the selected package and be published, current, unarchived, and priced at SAR 0. A successful request returns `201` with `purchaseId`, `acceptanceId`, `membershipId`, and `status: "PENDING_ACTIVATION"`. The Purchase retains the exact Catalog version and a snapshot of its accepted terms and eligible session types. The agreement and pending membership both link to the Purchase. No financial postings or usable entitlement are issued.
 
-An authorized same-key replay returns the original IDs. A new key cannot repeat acceptance for the same Client and version. Missing Clients or package/version pairs return `404`. Ineligible versions and duplicate acceptances return `409`. Agreement evidence and purpose are stored on the acceptance and excluded from Catalog responses.
+The additive `purchaseId` links directly to the existing funding, Membership-state, activation and scoped-audit reads. `status` describes issuance, including replay after activation; use the Membership-state read for current status. An authorized same-key replay returns the original IDs. A new key cannot repeat acceptance for the same Client and version. Missing Clients or package/version pairs return `404`. Ineligible versions and duplicate acceptances return `409`. Agreement evidence and purpose are stored on the acceptance and excluded from Catalog responses.
 
 ## Implemented positive-price acceptance
 
@@ -192,13 +192,26 @@ Registration and recovery remain `ONBOARDING_POLICY_PENDING` stubs. S2-A impleme
 
 ## S1-A Admin commercial operations
 
-The Admin-only dashboard workspace `/commercial` supports existing active Client positive-price purchase acceptance, manual SAR receipt recording, Admin verification, explicit purchase allocation, funding review and separate Membership activation. It uses the existing command DTOs and idempotency rules; it enables no SAR 0 UI, new payment authority, automatic activation or production attendance. Positive-price acceptance now rejects inactive Clients with `CLIENT_NOT_ACTIVE` before writing.
+The Admin-only dashboard workspace `/commercial` supports existing active Client positive-price purchase acceptance, manual SAR receipt recording, Admin verification, explicit purchase allocation, funding review and separate Membership activation. It uses the existing command DTOs and idempotency rules; SAR 0 entry was added later by S1-C below; neither slice adds payment authority, automatic activation or production attendance. Positive-price acceptance now rejects inactive Clients with `CLIENT_NOT_ACTIVE` before writing.
 
 The positive-price allocation API locks the receipt and purchase, rechecks current authorization and ownership, and rejects allocations above the frozen purchase's remaining price with `PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE`. Different receipts competing for the same purchase serialize on the purchase lock. Existing receipt-availability checks remain authoritative. This is an API service check; the existing database trigger's receipt-limit/ownership checks and existing direct-database privileges remain unchanged. Defensive funding/activation checks still reject historical or direct-DB overfunded records.
 
 `GET /purchases/{purchaseId}/audit` requires **both** `purchase.funding.read` and `audit.read`, checked separately because action arrays otherwise use OR semantics. It returns only acceptance, allocated-receipt recording/verification, that purchase's allocations and its Membership activation events. It omits arbitrary audit details, agreement/payment evidence and unrelated events. `limit` defaults to 50 (1–50); `after` is the previous `nextCursor`. Cursors must belong to the same scoped history or return `INVALID_PURCHASE_AUDIT_CURSOR`. Ordering uses descending `(created_at, id)` and retains database timestamp precision. No commission/private-schema access is introduced. Unallocated receipts have no purchase relationship and are not included.
 
 Dashboard retries retain an immutable body/key for each command and checkpoint acknowledged stages, including stable receipt intake IDs. A lost response can be replayed without duplicate records; a later failed stage does not create another receipt. Only deterministic validation rejections reopen the corresponding input. The workflow keeps identifiers visible and does not persist agreement or receipt data after navigation. Leaving/reloading the page is not automatic workflow recovery; keep it open until completion and retain the displayed identifiers for Admin review if a conflict requires intervention.
+
+
+## S1-C Admin complimentary commercial operations
+
+At `/commercial`, Admin can choose **Complimentary (SAR 0)**, search/select an existing active Client, select an eligible published SAR 0 package, and record the existing agreement method/evidence plus mandatory complimentary purpose. Changing purchase type clears the selected package and shows only that type's eligible SAR versions. Existing paginated Client/package choices and empty/loading states are retained.
+
+The exact `POST /api/studio/v1/purchases/complimentary` dashboard relay uses the existing Admin identity, Origin/Host, refresh-bound CSRF, bounded strict JSON and idempotency checks. It returns only the backend's Purchase, acceptance and Membership references and original issuance status. Ineligible or duplicate versions retain the existing bounded errors. Backend eligibility and duplication rules are unchanged; the dashboard continues selecting active Clients only.
+
+Issuance creates the existing pending Membership. The workspace reads authoritative zero-price funding and Membership status without creating any receipt, verification, allocation or revenue. Admin must separately confirm activation through the existing `activate-membership` endpoint, which reuses the same Membership. The existing paid/partial-funding paths and reasoned override remain unchanged. A failed funding/Membership read exposes **Refresh funding and membership**, preserving the acknowledged Purchase ID; uncertain command responses retain their exact body/key for replay.
+
+The existing purchase audit endpoint now also includes the exact Purchase's `COMPLIMENTARY_ACCEPTANCE` event via its persisted acceptance relationship. Its existing conjunctive funding/audit authority, field allowlist and per-Purchase cursor boundary remain unchanged. No agreement evidence or arbitrary audit details are exposed. The dashboard accepts that additional target type while retaining the same safe response projection. Authorization loss discards the private workflow.
+
+No database/schema/migration change is required. OpenAPI adds the `purchaseId` response property. This independent slice starts from main and does not depend on the S2-A Draft PR. [Completion evidence](s1c-complimentary-operations.md) records decisions, implementation and executed checks.
 
 
 ## S1-B1 Admin Client profile maintenance

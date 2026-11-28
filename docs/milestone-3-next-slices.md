@@ -413,3 +413,15 @@ required human checks PASS with the S11 limitation, 14 backend and 11 Dashboard
 tests, and Low cosmetic HA-UI-01. Formal product acceptance remains pending.
 Production readiness is not approved or assessed. No PR, merge, real delivery,
 production operation or next feature is authorized by this checkpoint.
+
+## S1-C implementation checkpoint — 28 November 2026
+
+This later code-based check found that S1-A's positive-price `/commercial` journey
+and S1-B1 profile maintenance were already merged. The next ready gap was the
+explicitly proposed SAR 0 entry UI under approved O-17, using the existing
+complimentary acceptance, funding, activation and audit services. S1-C now adds
+that complete Admin journey and exact complimentary audit relationship. It changes
+no finance/lifecycle policy, schema or permissions. [Completion evidence](s1c-complimentary-operations.md)
+is the current scoped implementation record; older inventory statements above
+retain their inspected baseline. S2-A Draft PR #6 is independent; no onboarding
+commit is included in S1-C. Formal product/production readiness is not implied.
