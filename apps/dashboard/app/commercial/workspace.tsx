@@ -23,6 +23,8 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   const [clientCursor, setClientCursor] = useState<string | null>(null), [packageCursor, setPackageCursor] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [clientId, setClientId] = useState(''), [versionId, setVersionId] = useState('');
+  const [purchaseType, setPurchaseType] = useState<'POSITIVE_PRICE' | 'COMPLIMENTARY'>('POSITIVE_PRICE');
+  const complimentary = purchaseType === 'COMPLIMENTARY';
   const [agreementMethod, setAgreementMethod] = useState('SIGNED_AGREEMENT');
   const [agreementEvidence, setAgreementEvidence] = useState(''), [purpose, setPurpose] = useState('');
   const [amount, setAmount] = useState(''), [method, setMethod] = useState('BANK_TRANSFER');
@@ -36,7 +38,8 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   const acceptance = useRef<CatalogWrite | null>(null), receipt = useRef<Receipt>({}), inFlight = useRef(false);
   const active = useRef(true);
   const transport = useRef(new AbortController());
-  const client = clients.find(item => item.id === clientId), version = versions.find(item => item.id === versionId);
+  const eligibleVersions = versions.filter(item => /^0(?:\.0+)?$/.test(item.price) === complimentary);
+  const client = clients.find(item => item.id === clientId), version = eligibleVersions.find(item => item.id === versionId);
 
   function failed(cause: unknown) {
     if (!active.current) return;
@@ -68,16 +71,16 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   }
   async function choosePackages(after: string | null = null) {
     const page = await current(signal => get<Page<Version>>('packages?' + new URLSearchParams({ limit: '20', ...(after ? { after } : {}) }), signal));
-    const eligible = page.items.filter(item => item.currency === 'SAR' && !/^0(?:\.0+)?$/.test(item.price));
+    const eligible = page.items.filter(item => item.currency === 'SAR');
     setVersions(previous => after ? [...previous, ...eligible] : eligible); setPackageCursor(page.nextCursor);
   }
   async function readAudit(after: string | null = null) {
     const page = await current(signal => get<Page<AuditEvent>>(`purchases/${purchaseId}/audit?` + new URLSearchParams({ limit: '20', ...(after ? { after } : {}) }), signal));
     setAudit(previous => after ? [...previous, ...page.items] : page.items); setAuditCursor(page.nextCursor);
   }
-  async function refresh(resetActivation = false) {
-    const [f, m] = await Promise.all([current(signal => get<PurchaseFunding>(`purchases/${purchaseId}/funding`, signal)),
-      current(signal => get<MembershipState>(`purchases/${purchaseId}/membership`, signal))]);
+  async function refresh(resetActivation = false, id = purchaseId) {
+    const [f, m] = await Promise.all([current(signal => get<PurchaseFunding>(`purchases/${id}/funding`, signal)),
+      current(signal => get<MembershipState>(`purchases/${id}/membership`, signal))]);
     if (!active.current) throw new Error('WORKSPACE_INVALIDATED');
     setFunding(f); setMembership(m);
     if (resetActivation) setActivationRevision(value => value + 1);
@@ -101,24 +104,27 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
     event.preventDefault();
     if (inFlight.current || !client || !version) return;
     await reading(async () => {
-      acceptance.current ??= newWrite('purchases/positive-price', { clientId, packageId: version.packageId, packageVersionId: version.id,
+      acceptance.current ??= newWrite(complimentary ? 'purchases/complimentary' : 'purchases/positive-price', { clientId, packageId: version.packageId, packageVersionId: version.id,
         agreementMethod, agreementEvidence: agreementEvidence.trim(), purpose: purpose.trim() });
       setAcceptanceStarted(true);
       let result: { purchaseId?: string };
       const intent = acceptance.current;
       try { result = await current(signal => write<{ purchaseId: string }>(intent, signal)); } catch (cause) {
-        if (cause instanceof CatalogError && (cause.status === 400 || ['CLIENT_NOT_ACTIVE', 'CATALOG_VERSION_NOT_ELIGIBLE'].includes(cause.code))) {
+        if (cause instanceof CatalogError && (cause.status === 400 || ['CLIENT_NOT_ACTIVE', 'CATALOG_VERSION_NOT_ELIGIBLE', 'COMPLIMENTARY_ACCEPTANCE_EXISTS'].includes(cause.code))) {
           acceptance.current = null; setAcceptanceStarted(false);
         }
         throw cause;
       }
       if (!result.purchaseId) throw new Error('Missing purchase identifier');
-      setPurchaseId(result.purchaseId); setAmount(version.price); setNotice('Purchase accepted. Membership has not been activated.');
+      setPurchaseId(result.purchaseId); setAmount(version.price);
+      setNotice(complimentary ? 'Complimentary purchase issued. No payment is required. Membership has not been activated.'
+        : 'Purchase accepted. Membership has not been activated.');
+      if (complimentary) await refresh(false, result.purchaseId);
     });
   }
   async function fund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || !purchaseId || !client) return;
+    if (inFlight.current || !purchaseId || !client || complimentary) return;
     if (!/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(amount) || /^0(?:\.0+)?$/.test(amount)) { setError('Enter a positive SAR amount with at most two decimal places.'); return; }
     if (!paymentStarted && version && cents(amount) > cents(version.price)) { setError('The payment for this workflow cannot exceed the frozen purchase price. Review the amount.'); return; }
     await reading(async () => {
@@ -152,7 +158,7 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   }
 
   return <section className="panel commercial-workspace" aria-busy={busy}>
-    <header className="panel-heading"><h2>Positive-price purchase</h2><span className="badge published">Admin workflow</span></header>
+    <header className="panel-heading"><h2>{complimentary ? 'Complimentary purchase' : 'Positive-price purchase'}</h2><span className="badge published">Admin workflow</span></header>
     {error && <p className="notice error" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
     {!purchaseId ? <>
       <form className="filters" onSubmit={event => { event.preventDefault(); setClientId(''); void reading(() => chooseClients()); }}>
@@ -161,26 +167,35 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
       </form>
       {!acceptanceStarted && <button type="button" disabled={busy} onClick={() => void reading(async () => { await chooseClients(); await choosePackages(); })}>Reload choices</button>}
       <form className="commercial-form" onSubmit={accept}>
+        <label>Purchase type<select name="purchaseType" value={purchaseType} onChange={event => {
+          setPurchaseType(event.target.value as 'POSITIVE_PRICE' | 'COMPLIMENTARY'); setVersionId('');
+        }} disabled={busy || acceptanceStarted}>
+          <option value="POSITIVE_PRICE">Positive-price purchase</option><option value="COMPLIMENTARY">Complimentary (SAR 0)</option>
+        </select></label>
         <label>Existing active Client<select name="clientId" required value={clientId} onChange={event => setClientId(event.target.value)} disabled={busy || acceptanceStarted}>
           <option value="">Select Client</option>{clients.map(item => <option key={item.id} value={item.id}>{item.displayName} — {item.email}</option>)}</select></label>
         {clientCursor && <button type="button" disabled={busy || acceptanceStarted} onClick={() => void reading(() => chooseClients(clientCursor))}>Load more Clients</button>}
-        <label>Published positive-price package<select name="packageVersionId" required value={versionId} onChange={event => setVersionId(event.target.value)} disabled={busy || acceptanceStarted}>
-          <option value="">Select package</option>{versions.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version} · {money(item.price)}</option>)}</select></label>
+        <label>{complimentary ? 'Published SAR 0 package' : 'Published positive-price package'}<select name="packageVersionId" required value={versionId} onChange={event => setVersionId(event.target.value)} disabled={busy || acceptanceStarted}>
+          <option value="">Select package</option>{eligibleVersions.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version} · {money(item.price)}</option>)}</select></label>
         {packageCursor && <button type="button" disabled={busy || acceptanceStarted} onClick={() => void reading(() => choosePackages(packageCursor))}>Load more packages</button>}
-        {!versions.length && <p>No eligible packages on this page. Load more if available.</p>}
+        {!eligibleVersions.length && <p>No eligible packages on this page. Load more if available.</p>}
         {version && <p>Price: {money(version.price)} · Validity: {version.validityDays} days. Terms freeze on acceptance.</p>}
         <label>Agreement method<select name="agreementMethod" value={agreementMethod} onChange={event => setAgreementMethod(event.target.value)} disabled={busy || acceptanceStarted}>
           <option value="SIGNED_AGREEMENT">Signed agreement</option><option value="VERBAL_AGREEMENT">Verbal agreement</option></select></label>
         <label>Agreement evidence<textarea name="agreementEvidence" required maxLength={2000} value={agreementEvidence} onChange={event => setAgreementEvidence(event.target.value)} disabled={busy || acceptanceStarted} /></label>
-        <label>Purpose<input name="purpose" required maxLength={240} value={purpose} onChange={event => setPurpose(event.target.value)} disabled={busy || acceptanceStarted} /></label>
-        <button className="button primary" disabled={busy || !clientId || !versionId || !agreementEvidence.trim() || !purpose.trim()}>{acceptanceStarted ? 'Retry same acceptance' : 'Record purchase acceptance'}</button>
+        <label>{complimentary ? 'Complimentary purpose' : 'Purpose'}<input name="purpose" required maxLength={240} value={purpose} onChange={event => setPurpose(event.target.value)} disabled={busy || acceptanceStarted} /></label>
+        <button className="button primary" disabled={busy || !clientId || !versionId || !agreementEvidence.trim() || !purpose.trim()}>{acceptanceStarted ? 'Retry same acceptance' : complimentary ? 'Issue complimentary purchase' : 'Record purchase acceptance'}</button>
       </form>
     </> : <>
       <p>Purchase ID: <code data-purchase-id="">{purchaseId}</code> · Client: {client?.displayName}</p>
       {paymentId && <p>Payment ID: <code data-payment-id="">{paymentId}</code> · {receipt.current.allocated ? 'Allocated' : receipt.current.verified ? 'Verified; allocation pending' : 'Recorded; verification pending'}</p>}
       {paymentId && <a href="/purchase-funding" target="_blank" rel="noopener noreferrer">Review the purchase in Purchase funding using its ID</a>}
       <p className="muted">Keep this workflow open until finished. Copy the identifiers before leaving; this browser does not store agreement or receipt details after navigation.</p>
-      {!funding && <form className="commercial-form" onSubmit={fund}>
+      {!funding && complimentary && <div>
+        <p>Review the zero-price funding and pending Membership before explicitly activating. No payment receipt is needed.</p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => void reading(() => refresh())}>Refresh funding and membership</button>
+      </div>}
+      {!funding && !complimentary && <form className="commercial-form" onSubmit={fund}>
         <label>Payment amount (SAR)<input name="amount" required inputMode="decimal" pattern="(0|[1-9][0-9]{0,14})(\.[0-9]{1,2})?" value={amount} onChange={event => setAmount(event.target.value)} disabled={busy || paymentStarted} /></label>
         <label>Payment method<select name="paymentMethod" value={method} onChange={event => setMethod(event.target.value)} disabled={busy || paymentStarted}>
           <option value="CASH">Cash</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MADA">Mada</option><option value="STC_PAY">STC Pay</option></select></label>

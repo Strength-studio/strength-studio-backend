@@ -492,7 +492,7 @@ test('Admin records one complimentary Purchase with frozen terms, evidence and a
   });
   const { purchase } = acceptance;
   const { packageVersion, membership } = purchase;
-  assert.deepEqual(issued, { acceptanceId: acceptance.id, membershipId: membership.id, status: 'PENDING_ACTIVATION' });
+  assert.deepEqual(issued, { purchaseId: purchase.id, acceptanceId: acceptance.id, membershipId: membership.id, status: 'PENDING_ACTIVATION' });
   assert.equal(acceptance.purchaseId, purchase.id);
   assert.equal(membership.purchaseId, purchase.id);
   assert.equal((await expectStatus(409, '/memberships/' + membership.id + '/activate', adminWrite())).code, 'WORKFLOW_NOT_ENABLED');
@@ -559,6 +559,41 @@ test('Admin records one complimentary Purchase with frozen terms, evidence and a
   assert.equal(historical.packageVersionId, offer.packageVersionId);
   assert.deepEqual(historical.terms, terms);
   assert.deepEqual(await acceptanceCounts(), before.map(count => count + 1));
+  assert.equal(await migrator.payment.count(), paymentsBefore);
+  assert.equal(await migrator.paymentAllocation.count(), allocationsBefore);
+});
+
+test('S1-C complimentary purchase reference supports explicit activation and scoped history across replay', async () => {
+  const offer = await acceptanceOffer(), intent = acceptanceRequest(offer);
+  const paymentsBefore = await migrator.payment.count(), allocationsBefore = await migrator.paymentAllocation.count();
+  const issued = await expectStatus(201, complimentaryPath, intent);
+  const purchase = await migrator.purchase.findUniqueOrThrow({ where: { id: issued.purchaseId }, include: { membership: true, acceptance: true } });
+  assert.equal(purchase.membership.id, issued.membershipId);
+  assert.equal(purchase.acceptance.id, issued.acceptanceId);
+  const access = { access: sessions.admin.accessToken };
+  const path = '/purchases/' + issued.purchaseId;
+  const funding = await expectStatus(200, path + '/funding', access);
+  assert.equal(funding.purchasePrice, '0.00'); assert.equal(funding.allocatedAmount, '0.00');
+  assert.equal(funding.remainingAmount, '0.00'); assert.equal(funding.fundingStatus, 'FULLY_FUNDED');
+  assert.equal((await expectStatus(200, path + '/membership', access)).status, 'PENDING_ACTIVATION');
+  const activation = adminWrite({});
+  const activated = await expectStatus(200, path + '/activate-membership', activation);
+  assert.equal(activated.membership.id, issued.membershipId);
+  assert.equal(activated.purchaseType, 'COMPLIMENTARY'); assert.equal(activated.overrideUsed, false);
+  assert.deepEqual(await expectStatus(200, path + '/activate-membership', activation), activated);
+  assert.deepEqual(await expectStatus(201, complimentaryPath, intent), issued, 'issuance replay keeps stable references and original issuance status');
+  assert.equal((await expectStatus(200, path + '/membership', access)).status, 'ACTIVE');
+  assert.equal(await migrator.membership.count({ where: { purchaseId: issued.purchaseId } }), 1);
+  const other = await expectStatus(201, complimentaryPath, acceptanceRequest(await acceptanceOffer()));
+  const history = await expectStatus(200, path + '/audit', access);
+  assert.equal(history.items.length, 2);
+  assert.deepEqual(history.items.map(e => e.action).sort(), ['MEMBERSHIP_ACTIVATED','PURCHASE_ACCEPTED_RECORDED']);
+  assert(history.items.some(e => e.targetType === 'COMPLIMENTARY_ACCEPTANCE' && e.targetId === issued.acceptanceId));
+  assert(history.items.every(e => e.targetId !== other.acceptanceId && !('redactedDetails' in e)));
+  const page = await expectStatus(200, path + '/audit?limit=1', access);
+  assert(page.nextCursor); assert.equal((await expectStatus(200, path + '/audit?limit=1&after=' + page.nextCursor, access)).items.length, 1);
+  const foreign = await expectStatus(200, '/purchases/' + other.purchaseId + '/audit', access);
+  await expectStatus(400, path + '/audit?after=' + foreign.items[0].id, access);
   assert.equal(await migrator.payment.count(), paymentsBefore);
   assert.equal(await migrator.paymentAllocation.count(), allocationsBefore);
 });
@@ -858,7 +893,7 @@ test('payment, membership and scheduling migrations preserve historical records 
     const upgradedPost = await upgradeRequester();
     const response = await upgradedPost(complimentaryPath, body, retry.key);
     assert.equal(response.status, 201);
-    assert.deepEqual(await response.json(), { acceptanceId, membershipId, status: 'PENDING_ACTIVATION' });
+    assert.deepEqual(await response.json(), { purchaseId: purchase.id, acceptanceId, membershipId, status: 'PENDING_ACTIVATION' });
     const paidReplay = await upgradedPost(positivePricePath, paidBody, paidKey);
     assert.equal(paidReplay.status, 201);
     assert.deepEqual(await paidReplay.json(), { purchaseId: paidId });
@@ -877,7 +912,7 @@ test('payment, membership and scheduling migrations preserve historical records 
     assert.equal((await activation.json()).membership.id, membershipId);
     const acceptanceReplay = await upgradedPost(complimentaryPath, body, retry.key);
     assert.equal(acceptanceReplay.status, 201);
-    assert.deepEqual(await acceptanceReplay.json(), { acceptanceId, membershipId, status: 'PENDING_ACTIVATION' });
+    assert.deepEqual(await acceptanceReplay.json(), { purchaseId: purchase.id, acceptanceId, membershipId, status: 'PENDING_ACTIVATION' });
 
     const snapshot = () => Promise.all([
       upgradeDb.purchase.findMany({ orderBy: { id: 'asc' } }),

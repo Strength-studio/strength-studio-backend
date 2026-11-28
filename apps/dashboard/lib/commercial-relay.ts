@@ -6,7 +6,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = /^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/;
 const methods = new Set(['CASH', 'BANK_TRANSFER', 'MADA', 'STC_PAY']);
 const agreementMethods = new Set(['SIGNED_AGREEMENT', 'VERBAL_AGREEMENT']);
-const conflictCodes = new Set(['POSITIVE_PRICE_ACCEPTANCE_EXISTS', 'CATALOG_VERSION_NOT_ELIGIBLE', 'CLIENT_NOT_ACTIVE', 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED', 'PAYMENT_INTAKE_EXISTS', 'PAYMENT_NOT_UNVERIFIED', 'PAYMENT_NOT_VERIFIED', 'PAYMENT_PURCHASE_CLIENT_MISMATCH', 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE', 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE']);
+const conflictCodes = new Set(['COMPLIMENTARY_ACCEPTANCE_EXISTS', 'POSITIVE_PRICE_ACCEPTANCE_EXISTS', 'CATALOG_VERSION_NOT_ELIGIBLE', 'CLIENT_NOT_ACTIVE', 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED', 'PAYMENT_INTAKE_EXISTS', 'PAYMENT_NOT_UNVERIFIED', 'PAYMENT_NOT_VERIFIED', 'PAYMENT_PURCHASE_CLIENT_MISMATCH', 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE', 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE']);
 const errors = new Map([
   [400, 'INVALID_INPUT'], [401, 'UNAUTHENTICATED'], [403, 'FORBIDDEN'], [404, 'RESOURCE_NOT_FOUND'],
   [409, 'COMMERCIAL_CONFLICT'], [413, 'PAYLOAD_TOO_LARGE'], [429, 'RATE_LIMITED'],
@@ -14,7 +14,7 @@ const errors = new Map([
 ]);
 
 function validBody(path: string[], body: Record<string, unknown>) {
-  if (path.join('/') === 'purchases/positive-price') {
+  if (['purchases/positive-price', 'purchases/complimentary'].includes(path.join('/'))) {
     if (Object.keys(body).some(key => !['clientId','packageId','packageVersionId','agreementMethod','agreementEvidence','purpose'].includes(key))) return false;
     return uuid.test(String(body.clientId)) && uuid.test(String(body.packageId)) && uuid.test(String(body.packageVersionId))
       && agreementMethods.has(String(body.agreementMethod)) && typeof body.agreementEvidence === 'string'
@@ -40,7 +40,7 @@ function validBody(path: string[], body: Record<string, unknown>) {
 
 export async function commercialRelay(request: NextRequest, parts: string[]) {
   const path = parts.join('/');
-  const allowed = path === 'purchases/positive-price' || path === 'payments'
+  const allowed = path === 'purchases/positive-price' || path === 'purchases/complimentary' || path === 'payments'
     || (parts[0] === 'payments' && parts.length === 3 && uuid.test(parts[1])
       && (parts[2] === 'verify' || parts[2] === 'allocations'));
   if (!allowed) return reply({ code: 'NOT_FOUND' }, 404);
@@ -73,6 +73,12 @@ export async function commercialRelay(request: NextRequest, parts: string[]) {
     if (path === 'purchases/positive-price') {
       if (!body || !uuid.test(body.purchaseId)) return reply({ code: 'DASHBOARD_UNAVAILABLE' }, 503);
       return reply({ purchaseId: body.purchaseId }, response.status);
+    }
+    if (path === 'purchases/complimentary') {
+      if (!body || !uuid.test(body.purchaseId) || !uuid.test(body.acceptanceId) || !uuid.test(body.membershipId)
+        || body.status !== 'PENDING_ACTIVATION') return reply({ code: 'DASHBOARD_UNAVAILABLE' }, 503);
+      return reply({ purchaseId: body.purchaseId, acceptanceId: body.acceptanceId,
+        membershipId: body.membershipId, status: body.status }, response.status);
     }
     if (path === 'payments') {
       if (!body || !uuid.test(body.paymentId) || body.status !== 'UNVERIFIED') return reply({ code: 'DASHBOARD_UNAVAILABLE' }, 503);

@@ -100,7 +100,7 @@ STUDIO_TEST_CHROME="$(command -v google-chrome)" node --experimental-websocket -
 
 - Purchase acceptance, payment recording, verification and allocation, and the Admin Purchase Funding viewer with explicit membership activation. See [membership activation](docs/api-contract.md#implemented-membership-activation).
 
-- Admin positive-price purchase operations at `/commercial`, including existing active Client/package selection, agreement evidence, receipt recording, verification, allocation, explicit activation and scoped audit history. See [the S1-A contract](docs/api-contract.md#s1-a-admin-commercial-operations).
+- Admin purchase operations at `/commercial`: positive-price receipt/verification/allocation and **Complimentary (SAR 0)** issuance, both with existing active Client/package selection, agreement evidence, explicit activation and scoped audit history. Complimentary issuance requires a purpose and creates no payment. See [S1-A](docs/api-contract.md#s1-a-admin-commercial-operations) and [S1-C](docs/api-contract.md#s1-c-admin-complimentary-commercial-operations).
 
 - Admin Scheduling and Booking Management at `/scheduling` and `/bookings`. Open a session's booking history from Scheduling or select a session in Booking Management, then search the Client directory and choose a membership. [Booking API contract](docs/api-contract.md#implemented-booking-management-slice-1).
 

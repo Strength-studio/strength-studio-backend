@@ -38,3 +38,15 @@ The [original audit](milestone-0-final-readiness-audit.md) is retained as the pr
 | A06 | [Private database and data-path boundaries](permission-matrix.md#commission-isolation) with tests scheduled in the Foundation and reporting gates above. |
 
 The Foundation recommendation was based on a documentation cross-check. The owner has authorized Foundation. [Open studio decisions](open-decisions.md) still gate their affected workflows. The audit's later-workflow findings remain open. See [local setup and verification](../README.md) for the implementation scope and test commands.
+
+
+## S1-C complimentary operations — 28 November 2026
+
+The existing positive-price commercial journey is already in main. S1-C closes the
+approved SAR 0 entry gap: existing active Client → published SAR 0 version →
+agreement/purpose → pending Membership → funding review → explicit activation →
+scoped history. It reuses O-17 issuance and Admin-only activation contracts without
+financial-policy or schema changes. [Completion evidence](s1c-complimentary-operations.md)
+records the implementation and validation. It is based independently on main;
+S2-A remains a separate Draft PR. Wider lifecycle, ledger, provisioning, delivery
+and production work remain separately gated.
