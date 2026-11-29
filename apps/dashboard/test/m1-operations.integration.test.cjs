@@ -395,6 +395,24 @@ test(
         `!!document.querySelector('fieldset')`,
         'Staff permission form',
       );
+      await field(browser, 'displayName', 'Updated Chrome Staff');
+      await browser.evaluate(
+        `(()=>{const input=document.querySelector('[name=displayName]').closest('form').querySelector('[name=reason]');input.value='Correct Staff profile';input.dispatchEvent(new Event('input',{bubbles:true}));return true})()`,
+      );
+      await click(browser, 'Save profile');
+      await browser.until(
+        `[...document.querySelectorAll('button')].some(b=>b.textContent==='Updated Chrome Staff')`,
+        'Team profile edit persisted',
+      );
+      assert.equal(
+        (
+          await db.staffProfile.findUniqueOrThrow({
+            where: { userId: user.id },
+          })
+        ).displayName,
+        'Updated Chrome Staff',
+      );
+
       await browser.evaluate(
         `(()=>{const label=[...document.querySelectorAll('fieldset label')].find(l=>l.textContent==='client.manage');label.querySelector('input').click();return true})()`,
       );

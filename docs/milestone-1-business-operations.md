@@ -8,7 +8,7 @@ Authoritative progress record for the owner's 29 November 2026 implementation mi
 - Branch: `codex/milestone1-business-operations-20261129`.
 - Integrated S2-A `af755f81a2f24385766b85d0bfec58cfd338841f` ([Draft PR #6](https://github.com/Strength-studio/strength-studio-backend/pull/6)) and S1-C `bde69eb17a4bfee25bdf00e023df7d8b014985bc` ([Draft PR #7](https://github.com/Strength-studio/strength-studio-backend/pull/7)) locally through integration commit `a5ffb09b5986fae792e6efd6a2ea604739b693fa`.
 - Both original PRs remain open Drafts at those exact heads. No protected/main merge or deployment occurred.
-- Delivery implementation commit and M1 Draft PR are recorded in the publication checkpoint below after commit/push. All source, contracts, migrations, tests and operational documentation described here are implemented in this branch.
+- Implementation commit: `971e5d32955291f8c60bdcb69b9fe07c0c989638`. [Milestone 1 Draft PR #8](https://github.com/Strength-studio/strength-studio-backend/pull/8) is published against main. A subsequent documentation/test checkpoint records publication evidence without changing runtime or schema.
 - Original ten worktree HEADs/tracked files remain unchanged. The original worktree's previously untracked temporary `reset links` file is now absent; no task command modified or deleted it. Its final preservation cannot be asserted; the observation is retained in external preservation evidence.
 
 ## Feature status
@@ -63,7 +63,7 @@ Toolchain: Node 22.23.5, pnpm 10.34.9; pinned repository dependencies. PostgreSQ
 | Documentation and secret hygiene | PASS | Updated relative links, diff whitespace and changed-file credential/capability scan; private evidence stays outside Git |
 | Visual functional check | PASS | Team and Membership screenshots inspected; existing design reused with scoped functional layout |
 | Lint | Not configured | No repository lint task; builds, TypeScript, tests and manual source review performed |
-| GitHub CI | Publication checkpoint pending | Local verification complete; remote checks recorded after publication |
+| GitHub CI | PASS on implementation `971e5d3` | Both push and pull-request `verify` checks passed: [push run](https://github.com/Strength-studio/strength-studio-backend/actions/runs/46207762197), [PR run](https://github.com/Strength-studio/strength-studio-backend/actions/runs/46207767906). The PR shows checks for the current documentation/test checkpoint |
 | Real email / production | Not run / not authorized | No default sender, real email, production migration or deployment |
 
 Reproducible principal commands (use a private, explicit loopback test environment):
@@ -80,8 +80,17 @@ Broad validation found and fixed historical test-fixture problems without removi
 
 ## Remaining delivery work and acceptance
 
-1. Commit and publish this validated branch; create the authorized Draft PR, then record its head/link and CI outcome below.
-2. Owner/reviewer performs formal product acceptance. Existing S2-A H01–H10 and S01–S11 PASS retain the S11 qualification; formal acceptance is not inferred.
-3. Real email adapter activation and production readiness/deployment remain separate Milestone 3/infrastructure approvals. The isolated fake transport is the validation boundary; no application proof-reveal endpoint is provided.
+1. Owner/reviewer performs formal product acceptance. Existing S2-A H01–H10 and S01–S11 PASS retain the S11 qualification; formal acceptance is not inferred.
+2. Real email adapter activation and production readiness/deployment remain separate Milestone 3/infrastructure approvals. The isolated fake transport is the validation boundary; no application proof-reveal endpoint is provided.
 
-Engineering recommendation: **READY FOR ACCEPTANCE WITH DOCUMENTED LIMITATIONS**, subject to the publication checkpoint and formal reviewer decision. All approved S1–S4 workflows are implemented, integrated and locally tested. The existing Low cosmetic S2-A HA-UI-01 resend-acknowledgement observation remains; it does not duplicate proof issuance or email. Entitlement deductions, refunds/financial termination consequences, full notification infrastructure, mobile completion and product-wide UI polish remain outside this delivery. Production has not been assessed.
+Engineering recommendation: **READY FOR ACCEPTANCE WITH DOCUMENTED LIMITATIONS**, with formal reviewer acceptance still pending. All approved S1–S4 workflows are implemented, integrated and locally tested. The existing Low cosmetic S2-A HA-UI-01 resend-acknowledgement observation remains; it does not duplicate proof issuance or email. Entitlement deductions, refunds/financial termination consequences, full notification infrastructure, mobile completion and product-wide UI polish remain outside this delivery. Production has not been assessed.
+
+
+## Publication checkpoint
+
+- Published [Draft PR #8](https://github.com/Strength-studio/strength-studio-backend/pull/8), open/Draft, base `main`; original Draft PRs #6/#7 remain unchanged.
+- Runtime/schema implementation commit: `971e5d32955291f8c60bdcb69b9fe07c0c989638`; the current branch's later checkpoint changes only this record and browser coverage. The PR's head SHA identifies that checkpoint.
+- Both implementation CI runs passed dependency install, disposable migration, `pnpm verify`, stable OpenAPI and cleanup.
+- Final added Staff profile browser interaction also passed within all seven M1 Dashboard cases (`logs/m1-profile-coverage-final-2.log`); total distinct Dashboard cases remain 64.
+- Main remains `1fb9c220a4f234f3eb21d87019376b95b7635c7a`. All original ten worktree HEADs and tracked content are unchanged; the previously untracked temporary-file observation above remains explicit.
+- No approved S1–S4 implementation work remains. Formal product acceptance, real delivery activation, later-milestone policies/infrastructure and protected merge/deployment remain separate decisions.
