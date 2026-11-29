@@ -1,6 +1,357 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/users/invite": {
+      "post": {
+        "operationId": "OnboardingController_invite",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin creates a Client and discloses its manual setup link once",
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/clients/{id}/onboarding": {
+      "get": {
+        "operationId": "OnboardingController_status",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/onboarding/reissue": {
+      "post": {
+        "operationId": "OnboardingController_reissue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCommandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/onboarding/revoke": {
+      "post": {
+        "operationId": "OnboardingController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCommandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/auth/accept-invitation": {
+      "post": {
+        "operationId": "OnboardingController_accept",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "operationId": "OnboardingController_verify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordAuthorizationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/auth/setup-password": {
+      "post": {
+        "operationId": "OnboardingController_password",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordSetupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "operationId": "OnboardingController_resend",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_INPUT or CHALLENGE_INVALID_OR_EXPIRED"
+          },
+          "409": {
+            "description": "CLIENT_IDENTITY_CONFLICT, ONBOARDING_CHANGED, ONBOARDING_NOT_ELIGIBLE, ONBOARDING_RATE_LIMITED or idempotency conflict"
+          }
+        },
+        "tags": [
+          "Client onboarding"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "HealthController_liveness",
@@ -134,48 +485,6 @@
         ]
       }
     },
-    "/api/v1/auth/register": {
-      "post": {
-        "operationId": "AuthController_register",
-        "parameters": [],
-        "responses": {
-          "409": {
-            "description": "Onboarding and recovery policy pending (O-02)"
-          }
-        },
-        "tags": [
-          "Identity"
-        ]
-      }
-    },
-    "/api/v1/auth/verify-email": {
-      "post": {
-        "operationId": "AuthController_verifyEmail",
-        "parameters": [],
-        "responses": {
-          "409": {
-            "description": "Onboarding policy pending (O-02)"
-          }
-        },
-        "tags": [
-          "Identity"
-        ]
-      }
-    },
-    "/api/v1/auth/reset-password": {
-      "post": {
-        "operationId": "AuthController_resetPassword",
-        "parameters": [],
-        "responses": {
-          "409": {
-            "description": "Recovery policy pending (O-02)"
-          }
-        },
-        "tags": [
-          "Identity"
-        ]
-      }
-    },
     "/api/v1/me": {
       "get": {
         "operationId": "AccountsController_me",
@@ -211,35 +520,6 @@
         "responses": {
           "200": {
             "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Accounts"
-        ]
-      }
-    },
-    "/api/v1/users/invite": {
-      "post": {
-        "operationId": "AccountsController_invite",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InviteClientDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "409": {
-            "description": "Client-only invitation is gated by O-02"
           }
         },
         "security": [
@@ -1808,7 +2088,7 @@
     },
     "/api/v1/purchases/{purchaseId}/activate-membership": {
       "post": {
-        "description": "Admin only. Checks current funding and starts validity on the Riyadh date of approval. Positive-price purchases with a balance due require an explicit override and reason.",
+        "description": "Admin only. Checks current funding and starts validity on the Riyadh date of approval or an explicitly selected future Riyadh date. Positive-price purchases with a balance due require an explicit override and reason.",
         "operationId": "PurchaseFundingController_activate",
         "parameters": [
           {
@@ -3102,11 +3382,1228 @@
           "Attendance"
         ]
       }
+    },
+    "/api/v1/auth/request-password-reset": {
+      "post": {
+        "operationId": "OperationsController_requestReset",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendProofDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "operationId": "OperationsController_reset",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordSetupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/auth/registration-policy": {
+      "get": {
+        "operationId": "OperationsController_policy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRegistrationPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "OperationsController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/studio-settings/onboarding": {
+      "get": {
+        "operationId": "OperationsController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      },
+      "put": {
+        "operationId": "OperationsController_publish",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team": {
+      "get": {
+        "operationId": "OperationsController_team",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 120,
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 200,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamPageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/{id}": {
+      "get": {
+        "operationId": "OperationsController_member",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMemberView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      },
+      "patch": {
+        "operationId": "OperationsController_name",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamNameDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/{id}/history": {
+      "get": {
+        "operationId": "OperationsController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamHistoryPageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/staff": {
+      "post": {
+        "operationId": "OperationsController_staff",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/coaches": {
+      "post": {
+        "operationId": "OperationsController_coach",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/{id}/onboarding": {
+      "get": {
+        "operationId": "OperationsController_status",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/{id}/onboarding/reissue": {
+      "post": {
+        "operationId": "OperationsController_reissue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCommandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/team/{id}/onboarding/revoke": {
+      "post": {
+        "operationId": "OperationsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCommandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/coach-assignments": {
+      "get": {
+        "operationId": "OperationsController_assignments",
+        "parameters": [
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "coachId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 100,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachAssignmentPageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      },
+      "post": {
+        "operationId": "OperationsController_assign",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachAssignmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/coach-assignments/{id}/end": {
+      "post": {
+        "operationId": "OperationsController_end",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Account operations"
+        ]
+      }
+    },
+    "/api/v1/memberships": {
+      "get": {
+        "operationId": "MembershipController_list",
+        "parameters": [
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 100,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipPageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Membership lifecycle"
+        ]
+      }
+    },
+    "/api/v1/memberships/{id}": {
+      "get": {
+        "operationId": "MembershipController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Membership lifecycle"
+        ]
+      }
+    },
+    "/api/v1/memberships/{id}/confirmed-bookings": {
+      "get": {
+        "operationId": "MembershipController_confirmedBookings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedMembershipBookingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Membership lifecycle"
+        ]
+      }
+    },
+    "/api/v1/memberships/{id}/lifecycle/{kind}": {
+      "post": {
+        "operationId": "MembershipController_change",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipChangeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Membership lifecycle"
+        ]
+      }
     }
   },
   "info": {
     "title": "Strength Studio API",
-    "description": "Strength Studio Foundation, public catalog, and Client directory",
+    "description": "Strength Studio business, account, Team, Membership lifecycle and studio operations",
     "version": "1",
     "contact": {}
   },
@@ -3121,6 +4618,192 @@
       }
     },
     "schemas": {
+      "InviteDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "email",
+          "displayName"
+        ]
+      },
+      "InvitationDto": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "linkAvailable": {
+            "type": "boolean"
+          },
+          "setupLink": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "clientId",
+          "challengeId",
+          "expiresAt",
+          "linkAvailable"
+        ]
+      },
+      "OnboardingStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_STARTED",
+              "INVITED",
+              "VERIFY_EMAIL",
+              "SET_PASSWORD",
+              "COMPLETED",
+              "REVOKED",
+              "DISABLED"
+            ]
+          },
+          "revision": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "canReissueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "delivery": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "QUEUED",
+              "ACCEPTED",
+              "FAILED",
+              null
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "OnboardingCommandDto": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "reason"
+        ]
+      },
+      "ProofDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 43,
+            "maxLength": 43
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "AcceptedDto": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ]
+      },
+      "PasswordAuthorizationDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ]
+      },
+      "PasswordSetupDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 12,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
+      },
+      "ResendProofDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -3185,24 +4868,6 @@
             "writeOnly": true
           }
         }
-      },
-      "InviteClientDto": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "maxLength": 254
-          },
-          "displayName": {
-            "type": "string",
-            "maxLength": 120
-          }
-        },
-        "required": [
-          "email",
-          "displayName"
-        ]
       },
       "GrantDto": {
         "type": "object",
@@ -3679,6 +5344,11 @@
       "ComplimentaryAcceptanceDto": {
         "type": "object",
         "properties": {
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Exact Purchase for funding review and separate activation."
+          },
           "acceptanceId": {
             "type": "string",
             "format": "uuid"
@@ -3695,6 +5365,7 @@
           }
         },
         "required": [
+          "purchaseId",
           "acceptanceId",
           "membershipId",
           "status"
@@ -4033,6 +5704,9 @@
               "PENDING_ACTIVATION",
               "ACTIVE",
               "EXPIRED",
+              "SUSPENDED",
+              "TERMINATED",
+              "SCHEDULED",
               "INELIGIBLE"
             ]
           }
@@ -4045,6 +5719,11 @@
       "ActivateMembershipDto": {
         "type": "object",
         "properties": {
+          "startsOn": {
+            "type": "string",
+            "format": "date",
+            "description": "Optional current or future Riyadh start date; defaults to today."
+          },
           "override": {
             "type": "boolean",
             "description": "Explicit approval to activate a positive-price purchase with a balance due."
@@ -5014,6 +6693,628 @@
         "required": [
           "expectedScheduleRevision",
           "entries"
+        ]
+      },
+      "PublicRegistrationPolicyView": {
+        "type": "object",
+        "properties": {
+          "registrationEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registrationEnabled"
+        ]
+      },
+      "RegistrationPolicyView": {
+        "type": "object",
+        "properties": {
+          "registrationEnabled": {
+            "type": "boolean"
+          },
+          "policyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "registrationEnabled",
+          "policyId"
+        ]
+      },
+      "RegistrationPolicyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "registrationEnabled": {
+            "type": "boolean"
+          },
+          "expectedPolicyId": {
+            "type": "object",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "registrationEnabled",
+          "expectedPolicyId"
+        ]
+      },
+      "Object": {
+        "type": "object",
+        "properties": {}
+      },
+      "TeamMemberView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "STAFF",
+              "COACH"
+            ]
+          },
+          "accountState": {
+            "type": "string",
+            "enum": [
+              "INVITED",
+              "PENDING_VERIFICATION",
+              "ACTIVE",
+              "DISABLED"
+            ]
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "permissions": {
+            "description": "Effective explicit delegated actions only; no implicit Staff authority.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "accountState",
+          "emailVerified",
+          "displayName",
+          "permissions"
+        ]
+      },
+      "TeamPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMemberView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "TeamHistoryEventView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "redactedDetails": {
+            "type": "object",
+            "description": "Redacted operational evidence; no proof or credentials."
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actorId",
+          "createdAt",
+          "reason",
+          "redactedDetails"
+        ]
+      },
+      "TeamHistoryPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamHistoryEventView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "TeamNameDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "expectedName": {
+            "type": "object",
+            "maxLength": 120,
+            "nullable": true
+          }
+        },
+        "required": [
+          "reason",
+          "displayName",
+          "expectedName"
+        ]
+      },
+      "NamedProfileView": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName"
+        ]
+      },
+      "CoachAssignmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client": {
+            "$ref": "#/components/schemas/NamedProfileView"
+          },
+          "assignedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Admin-only assignment history field."
+          },
+          "coach": {
+            "$ref": "#/components/schemas/NamedProfileView"
+          },
+          "assignedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "endedBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "client",
+          "assignedAt"
+        ]
+      },
+      "CoachAssignmentPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoachAssignmentView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "AssignmentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "clientId",
+          "coachId"
+        ]
+      },
+      "ReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "MembershipView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "packageName": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_ACTIVATION",
+              "SCHEDULED",
+              "ACTIVE",
+              "SUSPENDED",
+              "EXPIRED",
+              "TERMINATED"
+            ]
+          },
+          "revision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "originalValidThrough": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "effectiveValidThrough": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "suspendedFrom": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "resumeOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "terminatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "initialSessionAllowance": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "purchaseId",
+          "clientId",
+          "clientName",
+          "packageName",
+          "status",
+          "revision",
+          "activatedAt",
+          "validFrom",
+          "originalValidThrough",
+          "effectiveValidThrough",
+          "suspendedFrom",
+          "resumeOn",
+          "terminatedAt",
+          "initialSessionAllowance"
+        ]
+      },
+      "MembershipPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MembershipView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ConfirmedMembershipBookingView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduledSessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sessionTypeName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scheduledSessionId",
+          "startsAt",
+          "endsAt",
+          "sessionTypeName"
+        ]
+      },
+      "ConfirmedMembershipBookingsView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedMembershipBookingView"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "nextCursor"
+        ]
+      },
+      "MembershipHistoryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EXTEND",
+              "SUSPEND",
+              "RESUME",
+              "TERMINATE"
+            ]
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MembershipView"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "kind",
+          "actorId",
+          "reason",
+          "createdAt",
+          "result"
+        ]
+      },
+      "MembershipDetailView": {
+        "type": "object",
+        "properties": {
+          "confirmedBookings": {
+            "$ref": "#/components/schemas/ConfirmedMembershipBookingsView"
+          },
+          "membership": {
+            "$ref": "#/components/schemas/MembershipView"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MembershipHistoryView"
+            }
+          }
+        },
+        "required": [
+          "confirmedBookings",
+          "membership",
+          "history"
+        ]
+      },
+      "LifecycleDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "validThrough": {
+            "type": "string",
+            "format": "date"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "resumeOn": {
+            "type": "object",
+            "nullable": true,
+            "format": "date"
+          }
+        },
+        "required": [
+          "reason",
+          "expectedRevision"
+        ]
+      },
+      "MembershipChangeView": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "EXTEND",
+              "SUSPEND",
+              "RESUME",
+              "TERMINATE"
+            ]
+          },
+          "membership": {
+            "$ref": "#/components/schemas/MembershipView"
+          }
+        },
+        "required": [
+          "eventId",
+          "revision",
+          "kind",
+          "membership"
         ]
       }
     }

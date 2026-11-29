@@ -28,7 +28,7 @@ type Lookup =
   | { state: 'loaded'; funding: PurchaseFunding; membership: MembershipState | null }
   | { state: 'error'; status: number; retry?: () => void };
 
-export function FundingViewer() {
+export function FundingViewer({initialPurchaseId=''}:{initialPurchaseId?:string}={}) {
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const [ready, setReady] = useState(false);
   const [activating, setActivating] = useState(false);
@@ -71,7 +71,7 @@ export function FundingViewer() {
   return <>
     {!denied && <form className="panel funding-lookup" onSubmit={submit} aria-busy={loading}>
       <label>Purchase ID
-        <input name="purchaseId" type="text" autoComplete="off" spellCheck={false}
+        <input name="purchaseId" defaultValue={initialPurchaseId} type="text" autoComplete="off" spellCheck={false}
           aria-invalid={error?.status === 400 || undefined} aria-describedby={error?.status === 400 ? 'funding-error' : undefined}
           disabled={!ready || loading || activating} />
       </label>

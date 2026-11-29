@@ -251,3 +251,27 @@ textarea { resize: vertical; }
 .commercial-workspace { display: grid; gap: 1rem; padding: 1.25rem; min-width: 0; }
 .commercial-workspace > .panel-heading { padding: 0 0 1rem; }
 .commercial-workspace code { overflow-wrap: anywhere; }
+
+/* Client onboarding uses the existing panel, form and button vocabulary. */
+.onboarding-admin { padding: 24px; display: grid; gap: 16px; margin-top: 20px; }
+.onboarding-admin h2, .onboarding-admin p { margin: 0; }
+.onboarding-admin h2 { font-size: 1.25rem; }
+.onboarding-admin form { display: grid; gap: 16px; max-width: 38rem; }
+.onboarding-admin label { display: grid; gap: 8px; font-weight: 600; }
+.onboarding-admin input { width: 100%; min-width: 0; }
+.onboarding-admin .notice { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.onboarding-admin a { overflow-wrap: anywhere; }
+.onboarding-public form { display: grid; gap: 12px; }
+
+/* Functional layout for the Milestone 1 account and Membership workspaces. */
+.m1-operations { max-width: 1120px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
+.m1-operations .panel, .m1-operations article { padding: 20px; display: grid; gap: 14px; }
+.m1-operations form { display: grid; gap: 12px; max-width: 42rem; }
+.m1-operations label { display: grid; gap: 6px; }
+.m1-operations label:has(input[type="checkbox"]) { display: flex; gap: 8px; align-items: center; }
+.m1-operations fieldset { border: 1px solid var(--line); display: grid; gap: 10px; padding: 16px; }
+.m1-operations button:not(.text-button) { justify-self: start; padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--raised); }
+.m1-operations a { color: var(--accent); overflow-wrap: anywhere; }
+.m1-operations article { border-top: 1px solid var(--line); }
+.m1-operations li { margin: 8px 0; overflow-wrap: anywhere; }
+.m1-operations input, .m1-operations select { max-width: 100%; min-width: 0; }

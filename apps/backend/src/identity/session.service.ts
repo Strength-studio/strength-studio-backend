@@ -51,11 +51,12 @@ function unauthorized() {
 
 export async function lockIdentity(
   tx: Transaction, userId: string, sessionId?: string,
-  options: { targetUser?: string; exclusiveSession?: boolean; revokeTargetSessions?: boolean } = {},
+  options: { targetUser?: string; targetUsers?: string[]; exclusiveSession?: boolean; revokeTargetSessions?: boolean } = {},
 ) {
-  const userIds = [...new Set([userId, ...(options.targetUser ? [options.targetUser] : [])])].sort();
+  const targets = new Set([...(options.targetUser ? [options.targetUser] : []), ...(options.targetUsers ?? [])]);
+  const userIds = [...new Set([userId, ...targets])].sort();
   for (const id of userIds) {
-    if (id === options.targetUser) {
+    if (targets.has(id)) {
       await tx.$queryRaw`SELECT id FROM app_user WHERE id = ${id}::uuid FOR UPDATE`;
     } else {
       await tx.$queryRaw`SELECT id FROM app_user WHERE id = ${id}::uuid FOR SHARE`;

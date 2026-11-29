@@ -48,7 +48,7 @@ export async function purchaseFundingRelay(request: NextRequest, parts: string[]
 
 const activationErrors = new Map<number, string[]>([
   [400, ['INVALID_INPUT', 'INVALID_IDEMPOTENCY_KEY', 'ACTIVATION_OVERRIDE_REASON_REQUIRED']],
-  [409, ['MEMBERSHIP_ALREADY_ACTIVATED', 'MEMBERSHIP_NOT_ELIGIBLE', 'PURCHASE_OVERFUNDED', 'ACTIVATION_OVERRIDE_REQUIRED',
+  [409, ['MEMBERSHIP_START_INVALID','CLIENT_NOT_ACTIVE','MEMBERSHIP_ALREADY_ACTIVATED', 'MEMBERSHIP_NOT_ELIGIBLE', 'PURCHASE_OVERFUNDED', 'ACTIVATION_OVERRIDE_REQUIRED',
     'PURCHASE_VALIDITY_OUT_OF_RANGE', 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED']],
   [503, ['RETRY_TRANSACTION']],
 ]);
@@ -135,8 +135,8 @@ async function purchaseAuditRelay(request: NextRequest, parts: string[]) {
     const response = await api(`purchases/${id}/audit`, 'GET', { token, query });
     const body = await response.json().catch(() => null);
     if (!response.ok) return reply({ code: errorCodes.get(response.status) ?? 'DASHBOARD_UNAVAILABLE' }, errorCodes.has(response.status) ? response.status : 503);
-    const actions = new Set(['PURCHASE_ACCEPTED_RECORDED', 'PAYMENT_RECORDED', 'PAYMENT_VERIFIED', 'PAYMENT_ALLOCATED', 'MEMBERSHIP_ACTIVATED']);
-    const targets = new Set(['PURCHASE', 'PAYMENT', 'PAYMENT_ALLOCATION', 'MEMBERSHIP']);
+    const actions = new Set(['PURCHASE_ACCEPTED_RECORDED', 'PAYMENT_RECORDED', 'PAYMENT_VERIFIED', 'PAYMENT_ALLOCATED', 'MEMBERSHIP_ACTIVATED', 'MEMBERSHIP_LIFECYCLE_CHANGED']);
+    const targets = new Set(['COMPLIMENTARY_ACCEPTANCE', 'PURCHASE', 'PAYMENT', 'PAYMENT_ALLOCATION', 'MEMBERSHIP']);
     if (!body || !Array.isArray(body.items) || body.items.length > 50
       || (body.nextCursor !== null && (typeof body.nextCursor !== 'string' || !purchaseUuid.test(body.nextCursor)))) throw new Error('Invalid page');
     const items = body.items.map((item: Record<string, unknown>) => {

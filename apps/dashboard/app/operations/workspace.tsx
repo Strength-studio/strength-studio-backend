@@ -1,0 +1,193 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+export type Actor = { id: string; role: string };
+type Intent = {
+  path: string;
+  method: 'POST' | 'PUT' | 'PATCH';
+  body: string;
+  key: string;
+};
+export function useOperations(actor: Actor) {
+  const [ready, setReady] = useState(false),
+    [denied, setDenied] = useState(false),
+    [busy, setBusy] = useState(false),
+    [message, setMessageValue] = useState(''),
+    [pending, setPending] = useState(false);
+  function setMessage(value: string) {
+    const errors: Record<string, string> = {
+      INVALID_INPUT: 'Check the form fields and try again.',
+      TEAM_IDENTITY_CONFLICT:
+        'This email already belongs to an account. Review that account before provisioning.',
+      TEAM_PROFILE_CHANGED:
+        'The profile changed. Refresh and review the latest name before saving.',
+      TEAM_PROFILE_UNAVAILABLE:
+        'This account has no Coach profile. Review its provisioning history.',
+      TEAM_MEMBER_NOT_FOUND: 'This Team account could not be found.',
+      MEMBERSHIP_CHANGED:
+        'The Membership changed. Refresh and review its current revision before confirming.',
+      MEMBERSHIP_DATE_INVALID:
+        'Choose valid future dates within the Membership rules. Suspension end must follow its start; extension must move expiration later.',
+      MEMBERSHIP_TRANSITION_INVALID:
+        'This operation is unavailable in the current Membership state. Refresh and review its status.',
+      CONFIRMED_BOOKINGS_REQUIRE_DECISION:
+        'This change affects upcoming or in-progress confirmed bookings. Make explicit booking decisions first, then retry. No booking was cancelled.',
+      REGISTRATION_POLICY_CHANGED:
+        'The registration policy changed. Refresh it before making a new decision.',
+      ASSIGNMENT_NOT_ELIGIBLE:
+        'Select an active, verified Client and Coach with completed account setup.',
+      COACH_ALREADY_ASSIGNED:
+        'This Coach already has a current assignment to this Client.',
+      ASSIGNMENT_ALREADY_ENDED:
+        'This assignment has already ended. Refresh its history.',
+      IDEMPOTENCY_KEY_REUSED:
+        'This confirmation conflicts with an earlier request. Refresh before making another decision.',
+      IDEMPOTENCY_KEY_EXPIRED:
+        'This confirmation expired. Refresh before making another decision.',
+      CSRF_DENIED:
+        'The confirmation could not be verified. Refresh and try again.',
+      RATE_LIMITED: 'Too many requests. Wait a moment and retry.',
+      RETRY_TRANSACTION:
+        'The operation is busy. Retry the original request to confirm its result.',
+    };
+    setMessageValue(
+      errors[value] ??
+        (/^[A-Z_]+$/.test(value)
+          ? 'This request could not be completed. Refresh and try again.'
+          : value),
+    );
+  }
+  const active = useRef(true),
+    intent = useRef<Intent | null>(null),
+    loading = useRef(false);
+  const guard = useCallback(async () => {
+    const response = await fetch('/api/studio/v1/me', { cache: 'no-store' });
+    if (!response.ok && response.status !== 401 && response.status !== 403)
+      throw new Error(
+        response.status === 429 ? 'RATE_LIMITED' : 'DASHBOARD_UNAVAILABLE',
+      );
+    const current = response.ok ? await response.json() : null;
+    if (!current || current.id !== actor.id || current.role !== actor.role) {
+      intent.current = null;
+      setPending(false);
+      setDenied(true);
+      setReady(false);
+      throw new Error('Access changed. Sign in again.');
+    }
+  }, [actor.id, actor.role]);
+  useEffect(() => {
+    active.current = true;
+    const check = () => {
+      setReady(false);
+      if (document.visibilityState === 'visible')
+        void guard()
+          .then(() => {
+            if (active.current) setReady(true);
+          })
+          .catch((e) => {
+            if (active.current) setMessage(e.message);
+          });
+    };
+    const conceal = () => {
+      document.querySelector('.m1-operations')?.setAttribute('hidden', '');
+      setReady(false);
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) location.reload();
+    };
+    window.addEventListener('pagehide', conceal);
+    window.addEventListener('pageshow', restore);
+    check();
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      active.current = false;
+      intent.current = null;
+      window.removeEventListener('pagehide', conceal);
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [guard]);
+  async function read(path: string) {
+    await guard();
+    const response = await fetch('/api/studio/v1/' + path, {
+      cache: 'no-store',
+    });
+    if (!active.current) throw new Error('Page closed');
+    if (response.status === 401 || response.status === 403) {
+      setDenied(true);
+      throw new Error('Access changed. Sign in again.');
+    }
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.code ?? 'Request unavailable');
+    return body;
+  }
+  async function send(
+    path?: string,
+    body?: object,
+    method: Intent['method'] = 'POST',
+  ) {
+    if (loading.current || !active.current) return null;
+    loading.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      await guard();
+      if (!intent.current && path && body)
+        intent.current = {
+          path,
+          body: JSON.stringify(body),
+          method,
+          key: crypto.randomUUID(),
+        };
+      const original = intent.current;
+      if (!original) return null;
+      setPending(true);
+      const challenge = await fetch('/api/session/csrf', { cache: 'no-store' });
+      if (!challenge.ok) throw new Error('Sign in again.');
+      const { csrfToken } = await challenge.json();
+      const response = await fetch('/api/studio/v1/' + original.path, {
+        method: original.method,
+        body: original.body,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Studio-Actor': actor.id,
+          'X-CSRF-Token': csrfToken,
+          'Idempotency-Key': original.key,
+        },
+      });
+      const result = response.status === 204 ? {} : await response.json();
+      if (!active.current) return null;
+      if (!response.ok) {
+        if (response.status < 500 && response.status !== 429) {
+          intent.current = null;
+          setPending(false);
+        }
+        if (response.status === 401 || response.status === 403) setDenied(true);
+        throw new Error(result.code ?? 'Request unavailable');
+      }
+      intent.current = null;
+      setPending(false);
+      setMessage('Saved.');
+      return result;
+    } catch (e) {
+      if (active.current)
+        setMessage(e instanceof Error ? e.message : 'Request unavailable');
+      return null;
+    } finally {
+      loading.current = false;
+      if (active.current) setBusy(false);
+    }
+  }
+  return { ready, denied, busy, pending, message, read, send, setMessage };
+}
+export function OperationsNavigation() {
+  return (
+    <nav className="button-row">
+      <a href="/">Dashboard</a>
+      <a href="/clients">Clients</a>
+      <a href="/team">Team and assignments</a>
+      <a href="/memberships">Memberships</a>
+    </nav>
+  );
+}

@@ -53,7 +53,7 @@ export function clearSession(status = 200) {
   return response;
 }
 
-export async function api(path: string, method: 'GET' | 'POST' | 'PATCH', options: {
+export async function api(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', options: {
   token?: string;
   body?: object;
   query?: URLSearchParams;

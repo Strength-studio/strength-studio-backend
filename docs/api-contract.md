@@ -24,7 +24,7 @@ All paths below are relative to `/api/v1`. The named actions are the permission-
 
 | Family | Endpoint and action |
 |---|---|
-| Identity | Public, rate-limited: registration, login, email verification, and reset. Refresh and logout use their respective session credentials. `GET /me` and socket-ticket issuance use `account.self` and require an active session. `POST /users/invite` uses `client.manage` and creates Client only. Reject role and grant fields. Other account administration uses `user.manage`, and `/staff-grants` uses `staff.grant.manage`. |
+| Identity | Public, rate-limited: registration, login, email verification, and reset. Refresh and logout use their respective session credentials. `GET /me` and socket-ticket issuance use `account.self` and require an active session. `POST /users/invite` uses Admin-only `user.manage` and creates Client only; Staff retain existing reads. Reject role and grant fields. Other account administration uses `user.manage`, and `/staff-grants` uses `staff.grant.manage`. |
 | Studio and catalog | Studio settings writes use `studio.configure`. Package and version reads use `catalog.read`. Public management uses `catalog.manage`. Private issuance and management use dedicated `catalog.private.manage` and exact client/version scope. Admin withdrawal of an unaccepted offer requires a reason and a proposed separate action. |
 | Purchases and installments | Client intent uses `purchase.request` and does not accept a purchase. Own in-app terms confirmation records agreement evidence separately. `purchase.read` and `purchase.review` cover scoped reads and intent review. Formal acceptance and recording use proposed dedicated `purchase.accept_record`, requiring evidence, exact eligible version and immutable snapshot. Installments use `finance.read` or `installment.manage`. Admin-only purchase cancellation and installment due-date revisions use separate proposed actions. |
 | Purchase funding | `GET /purchases/{purchaseId}/funding` uses Admin-only `purchase.funding.read`. |
@@ -68,9 +68,9 @@ The dashboard relays these three GET routes with the current session bearer and 
 
 `POST /purchases/complimentary` requires Admin, a bearer credential, and `Idempotency-Key`. Send `clientId`, `packageId`, `packageVersionId`, `agreementMethod`, `agreementEvidence`, and `purpose`. Use `SIGNED_AGREEMENT` with the signed agreement reference or `VERBAL_AGREEMENT` with a supporting note. Evidence and purpose must be nonblank and are limited to 2,000 and 240 characters respectively.
 
-The exact version must belong to the selected package and be published, current, unarchived, and priced at SAR 0. A successful request returns `201` with `acceptanceId`, `membershipId`, and `status: "PENDING_ACTIVATION"`. The Purchase retains the exact Catalog version and a snapshot of its accepted terms and eligible session types. The agreement and pending membership both link to the Purchase. No financial postings or usable entitlement are issued.
+The exact version must belong to the selected package and be published, current, unarchived, and priced at SAR 0. A successful request returns `201` with `purchaseId`, `acceptanceId`, `membershipId`, and `status: "PENDING_ACTIVATION"`. The Purchase retains the exact Catalog version and a snapshot of its accepted terms and eligible session types. The agreement and pending membership both link to the Purchase. No financial postings or usable entitlement are issued.
 
-An authorized same-key replay returns the original IDs. A new key cannot repeat acceptance for the same Client and version. Missing Clients or package/version pairs return `404`. Ineligible versions and duplicate acceptances return `409`. Agreement evidence and purpose are stored on the acceptance and excluded from Catalog responses.
+The additive `purchaseId` links directly to the existing funding, Membership-state, activation and scoped-audit reads. `status` describes issuance, including replay after activation; use the Membership-state read for current status. An authorized same-key replay returns the original IDs. A new key cannot repeat acceptance for the same Client and version. Missing Clients or package/version pairs return `404`. Ineligible versions and duplicate acceptances return `409`. Agreement evidence and purpose are stored on the acceptance and excluded from Catalog responses.
 
 ## Implemented positive-price acceptance
 
@@ -188,17 +188,30 @@ References: [OWASP CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets
 
 The API exposes liveness and PostgreSQL readiness, sign-in and token operations, scoped account reads, non-Admin disablement, staff grant changes, and studio settings. The dashboard relay allows `GET /me`, `POST /auth/socket-ticket` and the catalog routes above. It keeps tokens in host-only cookies and binds its CSRF header to the current refresh credential. Foundation technical defaults are five-minute access tokens, a seven-day absolute refresh session, and 30-second single-use socket tickets.
 
-The invitation, registration, verification, and recovery routes return `ONBOARDING_POLICY_PENDING` for permitted requests. Ordinary activation, the separate Admin exception, and commission reads return `WORKFLOW_NOT_ENABLED` after authorization and input checks. The API rejects new Staff activation grants and denies both stubs to Staff even when a legacy row exists. See [O-15](milestone-2-readiness-review.md#o-15-authorization-conflict). No membership or commission records are loaded or mutated. See [local setup](../README.md).
+Registration and recovery remain `ONBOARDING_POLICY_PENDING` stubs. S2-A implements Admin invitation and separate Client email proof/password setup as documented below. Ordinary activation, the separate Admin exception, and commission reads return `WORKFLOW_NOT_ENABLED` after authorization and input checks. The API rejects new Staff activation grants and denies both stubs to Staff even when a legacy row exists. See [O-15](milestone-2-readiness-review.md#o-15-authorization-conflict). No membership or commission records are loaded or mutated. See [local setup](../README.md).
 
 ## S1-A Admin commercial operations
 
-The Admin-only dashboard workspace `/commercial` supports existing active Client positive-price purchase acceptance, manual SAR receipt recording, Admin verification, explicit purchase allocation, funding review and separate Membership activation. It uses the existing command DTOs and idempotency rules; it enables no SAR 0 UI, new payment authority, automatic activation or production attendance. Positive-price acceptance now rejects inactive Clients with `CLIENT_NOT_ACTIVE` before writing.
+The Admin-only dashboard workspace `/commercial` supports existing active Client positive-price purchase acceptance, manual SAR receipt recording, Admin verification, explicit purchase allocation, funding review and separate Membership activation. It uses the existing command DTOs and idempotency rules; SAR 0 entry was added later by S1-C below; neither slice adds payment authority, automatic activation or production attendance. Positive-price acceptance now rejects inactive Clients with `CLIENT_NOT_ACTIVE` before writing.
 
 The positive-price allocation API locks the receipt and purchase, rechecks current authorization and ownership, and rejects allocations above the frozen purchase's remaining price with `PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE`. Different receipts competing for the same purchase serialize on the purchase lock. Existing receipt-availability checks remain authoritative. This is an API service check; the existing database trigger's receipt-limit/ownership checks and existing direct-database privileges remain unchanged. Defensive funding/activation checks still reject historical or direct-DB overfunded records.
 
 `GET /purchases/{purchaseId}/audit` requires **both** `purchase.funding.read` and `audit.read`, checked separately because action arrays otherwise use OR semantics. It returns only acceptance, allocated-receipt recording/verification, that purchase's allocations and its Membership activation events. It omits arbitrary audit details, agreement/payment evidence and unrelated events. `limit` defaults to 50 (1–50); `after` is the previous `nextCursor`. Cursors must belong to the same scoped history or return `INVALID_PURCHASE_AUDIT_CURSOR`. Ordering uses descending `(created_at, id)` and retains database timestamp precision. No commission/private-schema access is introduced. Unallocated receipts have no purchase relationship and are not included.
 
 Dashboard retries retain an immutable body/key for each command and checkpoint acknowledged stages, including stable receipt intake IDs. A lost response can be replayed without duplicate records; a later failed stage does not create another receipt. Only deterministic validation rejections reopen the corresponding input. The workflow keeps identifiers visible and does not persist agreement or receipt data after navigation. Leaving/reloading the page is not automatic workflow recovery; keep it open until completion and retain the displayed identifiers for Admin review if a conflict requires intervention.
+
+
+## S1-C Admin complimentary commercial operations
+
+At `/commercial`, Admin can choose **Complimentary (SAR 0)**, search/select an existing active Client, select an eligible published SAR 0 package, and record the existing agreement method/evidence plus mandatory complimentary purpose. Changing purchase type clears the selected package and shows only that type's eligible SAR versions. Existing paginated Client/package choices and empty/loading states are retained.
+
+The exact `POST /api/studio/v1/purchases/complimentary` dashboard relay uses the existing Admin identity, Origin/Host, refresh-bound CSRF, bounded strict JSON and idempotency checks. It returns only the backend's Purchase, acceptance and Membership references and original issuance status. Ineligible or duplicate versions retain the existing bounded errors. Backend eligibility and duplication rules are unchanged; the dashboard continues selecting active Clients only.
+
+Issuance creates the existing pending Membership. The workspace reads authoritative zero-price funding and Membership status without creating any receipt, verification, allocation or revenue. Admin must separately confirm activation through the existing `activate-membership` endpoint, which reuses the same Membership. The existing paid/partial-funding paths and reasoned override remain unchanged. A failed funding/Membership read exposes **Refresh funding and membership**, preserving the acknowledged Purchase ID; uncertain command responses retain their exact body/key for replay.
+
+The existing purchase audit endpoint now also includes the exact Purchase's `COMPLIMENTARY_ACCEPTANCE` event via its persisted acceptance relationship. Its existing conjunctive funding/audit authority, field allowlist and per-Purchase cursor boundary remain unchanged. No agreement evidence or arbitrary audit details are exposed. The dashboard accepts that additional target type while retaining the same safe response projection. Authorization loss discards the private workflow.
+
+No database/schema/migration change is required. OpenAPI adds the `purchaseId` response property. This independent slice starts from main and does not depend on the S2-A Draft PR. [Completion evidence](s1c-complimentary-operations.md) records decisions, implementation and executed checks.
 
 
 ## S1-B1 Admin Client profile maintenance
@@ -246,3 +259,144 @@ Automatic focus/visibility revalidation updates the server summary while preserv
 ### Verification
 
 Backend regression tests beginning `S1-B1` cover exact-name validation, current authority, object scope, runtime column privileges, concurrent edits/retries, audit rollback, retry expiry, S1-A funding/explicit activation and preservation of commercial records on disablement. Dashboard tests beginning `S1-B1` cover relay boundaries and Chrome interaction/retry/account-switch scenarios. Chrome tests require `STUDIO_TEST_CHROME` and run independently from Foundation CI.
+
+
+## Implemented S2-A Admin Client onboarding
+
+S2-A creates a new CLIENT User and ClientProfile with no credentials, issues a
+single-use initial link for **manual** Admin sharing, then requires separate email
+proof and a separate password-setup authorization. Email proof leaves account
+PENDING_VERIFICATION; only successful password setup makes it ACTIVE. No purchase,
+payment, Membership, booking, attendance, entitlement or commission operation occurs.
+Registration, password recovery, reactivation, email/role correction and identity
+merge remain excluded/gated. Existing records are never automatically linked.
+
+All paths are relative to `/api/v1`. Admin commands use current `user.manage`, an
+active Admin bearer and `Idempotency-Key`; Staff with any grants are denied writes.
+Management DTOs reject extra fields/queries. Names are trimmed 1–120 without
+controls; email is validated up to 254 and normalized with existing trim+lower
+convention (no alias/dot/plus rewriting). Global unique email wins concurrent
+creation; other-role/missing-profile identities conflict without repair.
+
+| Method / endpoint | Request | Success |
+|---|---|---|
+| POST `/users/invite` | `{email, displayName}` | 201 `{clientId, challengeId, expiresAt, linkAvailable, setupLink?}`. Raw fragment-bearing link only on first execution. |
+| GET `/clients/{id}/onboarding` | No query/body | Status projection: NOT_STARTED, INVITED, VERIFY_EMAIL, SET_PASSWORD, COMPLETED, REVOKED or DISABLED; optional revision/expiry/canReissueAt/delivery. No credentials. |
+| POST `/users/{id}/onboarding/reissue` | `{expectedRevision, reason}` | 200 same disclosure projection; only unfinished INVITED Client. |
+| POST `/users/{id}/onboarding/revoke` | `{expectedRevision, reason}` | 204; invalidate unfinished chain, retain records. No restart/reactivation or implicit disablement. |
+| POST `/auth/accept-invitation` | `{token}` | Public 202 `{accepted:true}` after INVITE consume, pending state and encrypted EMAIL intent commit together. |
+| POST `/auth/verify-email` | `{token}` | Public 200 `{token, expiresAt}` containing a distinct short-lived PASSWORD authorization; email is verified but access remains pending. |
+| POST `/auth/setup-password` | `{token,password}` | Public 204; password authorization consume, Argon2id hash, ACTIVE, case completion, sibling invalidation and audit commit together. No automatic login. |
+| POST `/auth/resend-verification` | `{email}` | Public generic 202 `{accepted:true}` for absent/ineligible/cooldown/eligible identities; only eligible pending case queues a proof. No account-state disclosure. |
+
+Setup and EMAIL proofs expire after **24 hours** from DB issuance. Replacement
+requires **60 seconds** since latest same-purpose issuance and permits at most
+**5 replacement issuances per recipient/purpose in a rolling hour**; initial
+issuance is excluded from the replacement count. Public suppression returns the
+same acknowledgement. Delivery retries retain the same live proof and do not count
+as new issuance or extend expiry. HTTP public endpoints also have 10-request/minute
+per-IP per-route throttling; password hashing is bounded to two operations.
+Generic resend uses a minimum 80ms normal-response budget to reduce simple timing
+differences; this is not a constant-time/distributed-abuse guarantee.
+
+Technical decisions within the authorized implementation: PASSWORD authorization
+expires in **15 minutes**; new password is **12–256 characters**, unmodified and
+hashed with the existing Argon2id helper. These extend the previous local seed
+minimum for setup, without changing existing login validation. Proof/password
+stages are separate commits. Opening links (GET) never consumes or sends email.
+Expired/superseded/consumed/wrong-purpose/revoked/disabled proofs return generic
+`400 CHALLENGE_INVALID_OR_EXPIRED`. Invalid password input does not consume a live
+PASSWORD authorization. A lost proof-success response does not mint a ticket on
+replay: request fresh email proof. No ordinary session is issued before ACTIVE.
+
+Reissue/resend revokes unfinished descendants and increments case revision under
+the exact User lock. Case revoke blocks the whole chain; account disablement also
+blocks all consumption through the current User-state check. Old proofs never
+revive; ACTIVE credentials cannot be overwritten through setup. A consumed initial
+link may naturally expire while a legitimately issued next-stage proof remains
+valid. Same-key Admin replay returns original IDs/expiry without redisclosing a
+secret, even after later transitions, subject to current Admin/target authority.
+The 24-hour command-retry window remains distinct from proof validity. An uncertain
+first disclosure requires explicit reissue rather than duplicate Client creation.
+
+Errors include `409 CLIENT_IDENTITY_CONFLICT`, `ONBOARDING_CHANGED`,
+`ONBOARDING_NOT_ELIGIBLE`, `ONBOARDING_RATE_LIMITED`, existing idempotency conflicts,
+strict 400 validation, 401/403 authority, 404 scoped target, 429 throttle/busy and
+503 retry/unavailability. `ONBOARDING_DELIVERY_KEY` (independent 32-byte hex key) and
+configured Dashboard origin are required; missing configuration returns
+ONBOARDING_UNAVAILABLE before public recipient lookup. No real provider is enabled.
+
+Audit uses existing append-only AuditLog with safe Client/challenge/revision/request
+references and explicit actor attribution; public credential actions use null or
+verified subject actor rather than fabricated authenticated sessions. New actions:
+CLIENT_INVITED, SETUP_LINK_REISSUED, ONBOARDING_REVOKED, SETUP_LINK_CONSUMED,
+EMAIL_CHALLENGE_ISSUED, EMAIL_VERIFIED, PASSWORD_SETUP_COMPLETED, ACCOUNT_ENABLED and
+ONBOARDING_REJECTED. Rejected duplicate/proof events use ONBOARDING_REQUEST targets
+and a separate bounded rejected-outcome transaction so domain rollback does not
+invent a successful mutation. No email/name/password/raw token/digest/body appears
+in audit metadata. Untrusted transport exception text is discarded.
+
+The application-owned queue stores AES-256-GCM encrypted EMAIL delivery payloads
+bound by challenge ID, separate from digest-only proofs. No initial SETUP link is
+emailed. The replaceable transport interface includes bilingual subject/text and
+verification URL; FakeVerificationTransport captures messages only in isolated
+harness memory. OnboardingDeliveryService.dispatch is an explicit worker boundary;
+there is no default provider or scheduled sender. Without an authorized adapter,
+intents remain queued. Claims use 30-second fenced leases, bounded batches and up
+to eight attempts with exponential 30-second–one-hour backoff, stopping at proof
+expiry/invalidation. Payload is cleared on acceptance/expiry/invalidation; provider
+acceptance does not prove inbox delivery or email ownership. An uncertain send may
+produce duplicate copies of the same single-use proof, never a fresh credential.
+
+Dashboard: Admin `/clients/new` and the existing Client detail onboarding panel
+provide creation, status, one-time manual disclosure, reasoned replacement/revoke,
+60-second cooldown and immutable retry handling. Ordinary profile/status reads
+never disclose links; Staff retain their Client reads and S1-B1 restrictions.
+Account/focus/visibility changes conceal the link and revalidate current Admin;
+Client history/BFCache guards remain. Secret disclosure is memory-only and cleared
+on navigation/refresh/hide; copying is an explicit Admin action.
+
+Public `/setup`, `/verify-email` and `/setup-password` strip proof fragments before
+API use and require deliberate POSTs. Their `/api/onboarding/*` allowlist enforces
+exact Origin/Host, bounded JSON and a signed 15-minute pre-authentication nonce
+cookie/header. This is separate from refresh-bound Dashboard CSRF. The browser
+password authorization is Secure HttpOnly SameSite=Strict, never returned in browser
+JSON. Verification returns browser-only `{verified:true, flowId}` with a random
+non-secret correlation ID. The relay binds that ID to the HttpOnly authorization;
+the password page receives it in a stripped fragment and retains only this ID in
+its own history entry for reload. Browser password POST is exactly
+`{password, flowId}`; the relay forwards the existing API-service `{token,password}`
+only when that form's ID matches the cookie. A different tab's verification replaces
+the single browser-wide password authorization; the older tab is rejected without
+forwarding or clearing the newer credential. The old flow must obtain fresh email
+proof. A flow ID alone grants no setup authority; passwords and authorization
+secrets are never stored in history or browser-readable storage.
+
+Generic resend acknowledgement is a neutral notice, not proof consumption or
+completion. It preserves the current proof, password authorization and form draft,
+including suppressed requests. The public body/status does not disclose whether
+issuance occurred. An actual replacement still invalidates old credentials in the
+backend, which rejects their subsequent use. The relay clears a matching password
+authorization on successful completion or authoritative invalid/expired rejection,
+not on resend acknowledgement or a different flow's mismatch.
+
+Admin invitation name/email drafts remain in component memory through focus and
+visibility revalidation; they are concealed while access is checked and cleared
+on identity/access invalidation or successful invitation. Existing current-Admin
+checks, actor binding and immutable command retry behavior remain enforced.
+
+Completion does not create login cookies. Pages are no-store and conceal
+password inputs on pagehide/BFCache restore. The API service response is for the
+proof holder/relay, not an ordinary account access credential.
+
+See [implementation, verification and rollback](s2a-onboarding-implementation.md).
+
+## Implemented Business & Membership Operations — 29 November 2026
+
+The [Milestone 1 operational contracts](milestone-1-operations.md) document the implemented registration-policy, self-registration, Client/Admin recovery, Team provisioning/profile/grant/history, Client–Coach assignment and Membership lifecycle routes. The generated [OpenAPI snapshot](../packages/api-contract/openapi.json) specifies their strict DTOs, conditional invitation disclosures, pagination and response shapes. This dated implementation supersedes earlier registration/recovery stubs while retaining initial Admin bootstrap and later finance/entitlement boundaries.
+
+Admin Membership detail includes a scoped page of upcoming/in-progress confirmed bookings. `GET memberships/:id/confirmed-bookings` supports `after` and `limit` to reach further records. The UI links each to the existing explicit booking-decision screen. A lifecycle conflict returns `CONFIRMED_BOOKINGS_REQUIRE_DECISION`; it performs no booking mutation. Purchase review links prefill the exact Purchase ID in the existing funding viewer.
+
+Activation accepts optional `startsOn` as a current/future Riyadh calendar date. Approval time and original validity are immutable. Derived states add `SCHEDULED`, `SUSPENDED` and `TERMINATED`; they never enable repeat activation. Activation also rechecks the Client’s current active state under its identity lock. Existing idempotency payload hashes remain compatible when `startsOn` is omitted.
+
+Team invitation envelopes retain the established `clientId` identifier field for compatibility with the shared setup UI; on these fixed-role Team routes it identifies the newly provisioned Staff/Coach user. Reissue returns 200 with a once-disclosed invitation, and revoke returns 204 with no body. No setup/recovery secret appears in ordinary directory, history or public acknowledgement responses.

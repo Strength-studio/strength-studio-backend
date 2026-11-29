@@ -1,5 +1,7 @@
 # Application inventory and proposed next vertical slices
 
+**Current S2-A status:** see the dated S2-A checkpoints below and [acceptance evidence](s2a-human-acceptance-session.md). The earlier inventory and proposals retain their original baseline.
+
 Inspected 23 November 2026 at published commit
 `62f8043433bcda4789efc879f4da9d8f94aafac5`. This is a **proposed roadmap and ledger
 design for review**, not authorization to implement the next slice. The current
@@ -384,3 +386,42 @@ Read-only source/data-shape design, isolated verification/restore drills and
 technical contract reviews can also be proposed independently. No dependent
 onboarding, ledger, verification, notification or production work starts while its
 required decision or authorization is pending.
+
+
+## S2-A authorized implementation checkpoint — 27 November 2026
+
+S2-A Admin Client onboarding is **IMPLEMENTED LOCALLY — UNCOMMITTED** with isolated
+fake-transport and Chrome verification. This later checkpoint supersedes the
+planning-only readiness above for this bounded slice; it does not complete all S2.
+Admin manual link → separate email proof → password setup → ACTIVE follows the
+approved boundary with no commercial/service effect. [Report and evidence](s2a-onboarding-implementation.md);
+[current API](api-contract.md#implemented-s2-a-admin-client-onboarding).
+
+Self-registration, recovery, non-Client provisioning, identity correction/restart
+and production bootstrap remain deferred. There is no default real email provider
+or scheduled sender; real-email usage/production readiness is not established.
+Next action is owner review of this implementation, not automatic next-feature
+work. Commit/push/PR/migration-to-production/deployment remain separate gates.
+
+## S2-A finalization checkpoint — 28 November 2026
+
+The prior implementation/planning checkpoints above are historical. S2-A and its
+R01-R03 corrections were preserved in `8b4ebc2`; the owner subsequently authorized
+final documentation, quality review, targeted validation, commit and normal
+feature-branch push. [Acceptance evidence](s2a-human-acceptance-session.md) records
+required human checks PASS with the S11 limitation, 14 backend and 11 Dashboard
+tests, and Low cosmetic HA-UI-01. Formal product acceptance remains pending.
+Production readiness is not approved or assessed. No PR, merge, real delivery,
+production operation or next feature is authorized by this checkpoint.
+
+## S1-C implementation checkpoint — 28 November 2026
+
+This later code-based check found that S1-A's positive-price `/commercial` journey
+and S1-B1 profile maintenance were already merged. The next ready gap was the
+explicitly proposed SAR 0 entry UI under approved O-17, using the existing
+complimentary acceptance, funding, activation and audit services. S1-C now adds
+that complete Admin journey and exact complimentary audit relationship. It changes
+no finance/lifecycle policy, schema or permissions. [Completion evidence](s1c-complimentary-operations.md)
+is the current scoped implementation record; older inventory statements above
+retain their inspected baseline. S2-A Draft PR #6 is independent; no onboarding
+commit is included in S1-C. Formal product/production readiness is not implied.
