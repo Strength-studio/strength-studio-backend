@@ -67,6 +67,7 @@ export class VerifiedPaymentDto {
 }
 
 export class AllocatePaymentDto {
+  @ApiPropertyOptional({format:"uuid"}) @ValidateIf((_,v)=>v!==undefined) @IsUUID() installmentId?:string;
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   purchaseId!: string;
@@ -78,6 +79,7 @@ export class AllocatePaymentDto {
 }
 
 export class PaymentAllocationDto {
+  @ApiPropertyOptional({format:"uuid"}) installmentId?:string;
   @ApiProperty({ format: 'uuid' })
   allocationId!: string;
 

@@ -114,3 +114,15 @@ All writes use Membership-before-session locks, post-lock validation and databas
 time; decision/debit/audit/idempotency commit atomically. Deferred SQL constraints
 reject a SESSION verification without its debit. Domain uniqueness survives HTTP
 retry expiry. Runtime roles cannot update/delete verification/ledger records.
+
+## Implemented S6 installment boundary
+
+Admin records an explicitly agreed full installment schedule before allocating
+funds. Its sum equals the frozen purchase price; original amounts/dates are
+immutable. A reasoned Admin date revision changes only the effective due date.
+No automatic allocation or installment rewrite. All payment allocations bind the
+exact Client/Purchase and, for scheduled purchases, an explicit installment.
+Settlement counts once; both receipt and target caps apply under locks. An amount
+becomes overdue on the Riyadh day after its effective due date only while unpaid.
+SAR 0 issuance cannot receive positive allocation. Separate financial and service
+corrections remain explicit; no installment action grants or consumes sessions.

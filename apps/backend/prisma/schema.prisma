@@ -115,6 +115,8 @@ enum AuditAction {
   ATTENDANCE_REAFFIRMED
   ATTENDANCE_VERIFIED
   ENTITLEMENT_ADJUSTED
+  INSTALLMENT_SCHEDULE_CREATED
+  INSTALLMENT_DUE_REVISED
 
   @@map("audit_action")
 }
@@ -139,6 +141,8 @@ enum AuditTarget {
   ATTENDANCE_REVIEW_DECISION
   ATTENDANCE_VERIFICATION
   ENTITLEMENT_ENTRY
+  INSTALLMENT_PLAN
+  INSTALLMENT
 
   @@map("audit_target")
 }
@@ -171,6 +175,8 @@ model User {
   paymentAllocations PaymentAllocation[]
   membershipChanges MembershipLifecycleEvent[]
   attendanceRevisions AttendanceRevision[]
+  installmentPlans InstallmentPlan[]
+  dueRevisions InstallmentDueRevision[]
   attendanceVerifications AttendanceVerification[]
   entitlementEntries EntitlementEntry[]
   attendanceReviewDecisions AttendanceReviewDecision[]
@@ -298,6 +304,8 @@ model AuditLog {
   @@index([actorId])
   @@index([targetType, targetId, createdAt])
   @@index([requestId])
+  installmentPlan InstallmentPlan?
+  installmentDueRevision InstallmentDueRevision?
   entitlementEvidence EntitlementEntry[] @relation("EntitlementAudit")
   initialGrants EntitlementEntry[] @relation("GrantAudit")
   @@map("audit_log")
@@ -471,6 +479,8 @@ model Purchase {
   acceptedBy        User            @relation(fields: [acceptedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   acceptance        PurchaseAcceptance?
   membership        Membership?
+  installmentPlan InstallmentPlan?
+  installments Installment[]
   paymentAllocations PaymentAllocation[]
 
   // SQL partial unique indexes enforce duplicate acceptance separately for each supported purchase type.
@@ -660,6 +670,8 @@ model Payment {
 
 model PaymentAllocation {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  installmentId String? @map("installment_id") @db.Uuid
+  installment Installment? @relation(fields:[installmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
   paymentId     String   @map("payment_id") @db.Uuid
   purchaseId    String   @map("purchase_id") @db.Uuid
   amount        Decimal  @db.Decimal(19, 4)
@@ -670,6 +682,7 @@ model PaymentAllocation {
   purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   allocatedBy   User     @relation(fields: [allocatedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  @@index([installmentId])
   @@index([paymentId])
   @@index([purchaseId])
   @@index([allocatedById])
@@ -858,4 +871,56 @@ model EntitlementEntry {
   @@index([actorId])
   @@index([auditId])
   @@map("entitlement_entry")
+}
+
+
+model InstallmentPlan {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ purchaseId String @unique @map("purchase_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ agreementEvidence String @map("agreement_evidence") @db.VarChar(2000)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ purchase Purchase @relation(fields:[purchaseId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ installments Installment[]
+ @@index([actorId])
+ @@unique([id,purchaseId])
+ @@map("installment_plan")
+}
+model Installment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ planId String @map("plan_id") @db.Uuid
+ purchaseId String @map("purchase_id") @db.Uuid
+ sequence Int
+ originalDueOn DateTime @map("original_due_on") @db.Date
+ scheduledAmount Decimal @map("scheduled_amount") @db.Decimal(19,4)
+ currency String @default("SAR") @db.VarChar(3)
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ plan InstallmentPlan @relation(fields:[planId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ purchase Purchase @relation(fields:[purchaseId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ dueRevisions InstallmentDueRevision[]
+ allocations PaymentAllocation[]
+ @@unique([purchaseId,sequence])
+ @@unique([id,purchaseId])
+ @@index([planId])
+ @@index([originalDueOn])
+ @@map("installment")
+}
+model InstallmentDueRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ installmentId String @map("installment_id") @db.Uuid
+ revision Int
+ dueOn DateTime @map("due_on") @db.Date
+ reason String @db.VarChar(500)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ installment Installment @relation(fields:[installmentId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@unique([installmentId,revision])
+ @@index([actorId])
+ @@map("installment_due_revision")
 }

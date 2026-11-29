@@ -123,3 +123,11 @@ and disablement behavior remains independent. See [implemented contracts](api-co
 Existing assigned-Coach attendance history now includes verification status and
 actor/time. It confers no adjustment, financial or verification authority. Legacy
 grants remain ineffective. No commission permission or private data path changes.
+
+## Implemented S6 permissions
+
+`finance.read`: Admin studio scope, Client own purchases/installments/allocations;
+Staff and Coach denied, including legacy FINANCE_READ/INSTALLMENT_MANAGE grants.
+`installment.manage`: Admin-only plan creation and reasoned due-date revision.
+`payment.allocate` remains Admin-only with exact receipt/purchase/installment
+ownership. No grant is implicitly activated. General reports/exports remain S11.

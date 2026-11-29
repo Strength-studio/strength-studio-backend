@@ -111,3 +111,14 @@ erDiagram
 
 The immutable activation audit bridges legacy sources. Missing/mismatched grants
 remain quarantined. Original allowance is evidence, not an independent balance.
+
+## Implemented S6 relationships
+
+```mermaid
+erDiagram
+ PURCHASE ||--o| INSTALLMENT_PLAN : records_agreed_schedule
+ INSTALLMENT_PLAN ||--|{ INSTALLMENT : freezes_originals
+ INSTALLMENT ||--o{ INSTALLMENT_DUE_REVISION : preserves_changes
+ INSTALLMENT o|--o{ PAYMENT_ALLOCATION : targets_exact_installment
+ PURCHASE ||--o{ PAYMENT_ALLOCATION : counts_settlement_once
+```

@@ -441,3 +441,29 @@ own Client views and Admin adjustments/reversals. No bulk verification is expose
 New relay writes require exact Origin/Host, session CSRF and actor binding, bounded
 JSON, exact path/method/query and current backend authorization. Account changes
 conceal the workspace and deny further commands.
+
+## Implemented S6 installments and receivables
+
+`GET /finance/purchases` (`finance.read`: Admin or own Client) accepts optional
+Admin `clientId`, `overdue=true|false`, limit/after. Returns bounded purchase summaries
+and backend `businessDate` in Riyadh. `GET /finance/purchases/{id}` returns current
+obligation/settlement/outstanding, at most 60 immutable installments with original
+and effective dates, statuses, latest five date revisions and paginated allocation
+history. `GET /finance/installments/{id}/history` provides complete cursor-paginated
+date revisions. Client responses omit internal reasons/actors/agreement evidence.
+
+Admin-only `installment.manage`: `POST /finance/purchases/{id}/installments`
+accepts `{installments:[{amount,dueOn}], agreementEvidence}` (1–60 lines, positive
+SAR strings, strict YYYY-MM-DD). Total must exactly match frozen positive price;
+no prior plan or allocated funds. Success 201 `{id}` identifies the immutable plan.
+`POST /finance/installments/{id}/due-date` accepts `{expectedRevision,dueOn,reason}`
+and appends a revision (initial expectedRevision 0). All writes require JSON,
+Idempotency-Key and no query; reasons are mandatory. No original value is updated.
+
+Existing `POST /payments/{id}/allocations` accepts optional `installmentId`.
+Scheduled purchases require it, and it must belong to the exact purchase. Receipt,
+purchase and installment caps serialize under receipt → purchase → installment
+locks; installment settlement is counted once in purchase funding. Positive
+allocation to a SAR 0 purchase is rejected. No automatic allocation, due-date
+change, Membership activation or service effect occurs. Overdue begins only when
+the effective due date precedes the backend Riyadh date and an amount remains.

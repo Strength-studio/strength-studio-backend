@@ -6,7 +6,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = /^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/;
 const methods = new Set(['CASH', 'BANK_TRANSFER', 'MADA', 'STC_PAY']);
 const agreementMethods = new Set(['SIGNED_AGREEMENT', 'VERBAL_AGREEMENT']);
-const conflictCodes = new Set(['COMPLIMENTARY_ACCEPTANCE_EXISTS', 'POSITIVE_PRICE_ACCEPTANCE_EXISTS', 'CATALOG_VERSION_NOT_ELIGIBLE', 'CLIENT_NOT_ACTIVE', 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED', 'PAYMENT_INTAKE_EXISTS', 'PAYMENT_NOT_UNVERIFIED', 'PAYMENT_NOT_VERIFIED', 'PAYMENT_PURCHASE_CLIENT_MISMATCH', 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE', 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE']);
+const conflictCodes = new Set(['COMPLIMENTARY_ACCEPTANCE_EXISTS', 'POSITIVE_PRICE_ACCEPTANCE_EXISTS', 'CATALOG_VERSION_NOT_ELIGIBLE', 'CLIENT_NOT_ACTIVE', 'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED', 'PAYMENT_INTAKE_EXISTS', 'PAYMENT_NOT_UNVERIFIED', 'PAYMENT_NOT_VERIFIED', 'PAYMENT_PURCHASE_CLIENT_MISMATCH', 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE', 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE','INSTALLMENT_TARGET_REQUIRED','INSTALLMENT_TARGET_MISMATCH','INSTALLMENT_OVERALLOCATED']);
 const errors = new Map([
   [400, 'INVALID_INPUT'], [401, 'UNAUTHENTICATED'], [403, 'FORBIDDEN'], [404, 'RESOURCE_NOT_FOUND'],
   [409, 'COMMERCIAL_CONFLICT'], [413, 'PAYLOAD_TOO_LARGE'], [429, 'RATE_LIMITED'],
@@ -32,8 +32,8 @@ function validBody(path: string[], body: Record<string, unknown>) {
   }
   if (path.length === 3 && path[0] === 'payments' && path[2] === 'verify') return Object.keys(body).length === 0;
   if (path.length === 3 && path[0] === 'payments' && path[2] === 'allocations') {
-    if (Object.keys(body).some(key => !['purchaseId','amount'].includes(key))) return false;
-    return uuid.test(String(body.purchaseId)) && typeof body.amount === 'string' && amount.test(body.amount) && !/^0(?:\.0+)?$/.test(body.amount);
+    if (Object.keys(body).some(key => !['purchaseId','amount','installmentId'].includes(key))) return false;
+    return (body.installmentId===undefined||uuid.test(String(body.installmentId))) && uuid.test(String(body.purchaseId)) && typeof body.amount === 'string' && amount.test(body.amount) && !/^0(?:\.0+)?$/.test(body.amount);
   }
   return false;
 }
@@ -62,7 +62,9 @@ export async function commercialRelay(request: NextRequest, parts: string[]) {
   try {
     const identity = await api('me', 'GET', { token });
     if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-    if ((await identity.json())?.role !== 'ADMIN') return reply({ code: 'FORBIDDEN' }, 403);
+    const actor=await identity.json();
+    if(request.headers.has('x-studio-actor')&&request.headers.get('x-studio-actor')!==actor.id)return reply({code:'ACTOR_CHANGED'},403);
+    if (actor?.role !== 'ADMIN') return reply({ code: 'FORBIDDEN' }, 403);
     const response = await api(path, 'POST', { token, body: parsed.body, idempotencyKey: key });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

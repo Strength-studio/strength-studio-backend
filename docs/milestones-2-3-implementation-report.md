@@ -133,3 +133,50 @@ unexplained or bypassed; final cross-milestone regression will repeat both suite
 The inspected Client ledger screenshot is in private evidence. Schema validation,
 byte-stable OpenAPI, whitespace/source review and changed-file credential scan
 passed. No mobile build applies to this API/Dashboard slice. New CI has not yet run.
+
+## S6 implementation and review boundary
+
+S6 preserves immutable agreed purchase terms and records a separately evidenced,
+complete installment plan before allocation. One plan per positive purchase;
+original amounts/dates never update. A funded, unscheduled purchase must first
+resolve its existing allocation through the separate S7 correction workflow; S6
+does not guess how to distribute historical funds. Due-date changes append
+reasoned, revision-checked Admin records. Receivables/overdue derive from the
+backend Riyadh clock, original obligations and exact allocations. Client reads
+are own-only and exclude agreement evidence, internal reasons and Admin identities.
+
+Migration `20261129120000_m2_installments` adds plan/installment/due history and an
+optional installment target to the existing allocation source. It introduces no
+second settlement balance/ledger. Restrictive target FKs, full-schedule deferred
+checks, per-target/payment/purchase caps and append-only runtime privileges protect
+writes. SAR 0 purchases reject positive allocation, closing the old overfunding
+exception. Historical defensive-overfunding tests now import their deliberately
+corrupt fixture with the isolated owner and restore the trigger before exercising
+the unchanged API rejection assertions. Original allocation sources are retained.
+
+API/UI: `/finance` supports Admin agreed schedule entry, original/revised date
+history, reasons, receipt/verification and explicit installment allocation, overdue
+filters and allocation history; Clients have own safe summaries/details/history.
+List/detail/history are bounded and paginated. Current actor/Origin/Host/CSRF,
+current-session authorization and immutable retry intents are retained.
+
+At first targeted verification, both builds and **9 S6 backend tests** passed;
+the S6 Dashboard relay + Chrome journey passed **2/2**. Added concurrent-schedule
+and historical migration preservation coverage are included in the broader run.
+Final checks/commit and S7 authorization cutover evidence follow below. Production
+migrations, mobile release and real cash movement are not part of this checkpoint.
+
+S6 broader regression completed **184/185 passing**, with the one remaining legacy
+corrupt-overfunding import subsequently updated to the isolated-owner fixture helper.
+The original defensive rejection assertion is preserved. Final affected regression
+results are appended at checkpoint. [S7's exact source/effect contract](milestone-2-financial-contract.md)
+defines the next migration's canonical projection, lock order, compatibility,
+correction and payout reservation/reconciliation controls before implementation.
+
+S6 checkpoint validation: final affected backend run passed **14/14** (including
+all 11 installment cases, migration replay/preservation, concurrent scheduling and
+legacy funding regression), zero failures/skips. Both builds and schema validation
+passed; S6 relay/Chrome passed **2/2**; repeated OpenAPI generation was identical.
+The original 185-case broader run's sole fixture failure is resolved and retested.
+No source/application assertion was weakened. Bounded-history review, diff review
+and whitespace checks passed. The final program regression will rerun all suites.

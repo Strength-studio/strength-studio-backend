@@ -87,12 +87,13 @@ export class PaymentService {
     dto: AllocatePaymentDto): Promise<PaymentAllocationDto> {
     const paymentId = id.toLowerCase();
     const purchaseId = dto.purchaseId.toLowerCase();
+    const installmentId=dto.installmentId?.toLowerCase();
     const requestedAmount = new Prisma.Decimal(dto.amount);
     if (!requestedAmount.gt(0)) throw failure(400, 'INVALID_INPUT');
     const amount = requestedAmount.toFixed(2);
     const action = 'payment.allocate';
     const outcome = await this.commands.run({
-      access, action, key, args: [paymentId, purchaseId, amount],
+      access, action, key, args: [paymentId, purchaseId, amount,...(installmentId?[installmentId]:[])],
       write: async tx => {
         // Lock receipt before purchase, matching the allocation trigger and activation's purchase lock.
         const [receipt] = await tx.$queryRaw<{ clientId: string; status: PaymentStatus; amount: Prisma.Decimal }[]>`
@@ -107,7 +108,7 @@ export class PaymentService {
         if (purchase.clientId !== receipt.clientId) throw failure(409, 'PAYMENT_PURCHASE_CLIENT_MISMATCH');
         const spent = await tx.paymentAllocation.aggregate({ where: { paymentId }, _sum: { amount: true } });
         if (requestedAmount.gt(receipt.amount.minus(spent._sum.amount ?? 0))) throw failure(409, 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE');
-        if (purchase.type === PurchaseType.POSITIVE_PRICE) {
+        {
           const terms = purchase.terms as { price?: unknown; currency?: unknown } | null;
           if (typeof terms?.price !== 'string' || !/^(?:0|[1-9][0-9]{0,14})\.[0-9]{2}$/.test(terms.price) || terms.currency !== 'SAR') {
             throw failure(500, 'INTERNAL_ERROR');
@@ -117,10 +118,19 @@ export class PaymentService {
             throw failure(409, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
           }
         }
+        const plan=await tx.installmentPlan.findUnique({where:{purchaseId},select:{id:true}});
+        if(plan&&!installmentId)throw failure(409,'INSTALLMENT_TARGET_REQUIRED');
+        if(installmentId){
+          await tx.$queryRaw`SELECT public.lock_installment(${installmentId}::uuid)`;
+          const installment=await tx.installment.findFirst({where:{id:installmentId,purchaseId},select:{scheduledAmount:true}});
+          if(!installment)throw failure(409,'INSTALLMENT_TARGET_MISMATCH');
+          const paid=await tx.paymentAllocation.aggregate({where:{installmentId},_sum:{amount:true}});
+          if(requestedAmount.gt(installment.scheduledAmount.minus(paid._sum.amount??0)))throw failure(409,'INSTALLMENT_OVERALLOCATED');
+        }
         // The trigger independently checks receipt eligibility, ownership and remaining receipt funds.
         const [allocation] = await tx.$queryRaw<{ id: string }[]>`
-          INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-          VALUES (${paymentId}::uuid, ${purchaseId}::uuid, ${requestedAmount}, ${access.userId}::uuid)
+          INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by, installment_id)
+          VALUES (${paymentId}::uuid, ${purchaseId}::uuid, ${requestedAmount}, ${access.userId}::uuid, ${installmentId??null}::uuid)
           RETURNING id`.catch(error => {
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2010') {
             switch (error.meta?.code) {
@@ -128,6 +138,10 @@ export class PaymentService {
               case 'SS002': throw failure(404, 'PURCHASE_NOT_FOUND');
               case 'SS003': throw failure(409, 'PAYMENT_NOT_VERIFIED');
               case 'SS004': throw failure(409, 'PAYMENT_PURCHASE_CLIENT_MISMATCH');
+              case 'SS006': throw failure(409, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
+              case 'SS007': throw failure(409, 'INSTALLMENT_TARGET_REQUIRED');
+              case 'SS008': throw failure(409, 'INSTALLMENT_TARGET_MISMATCH');
+              case 'SS009': throw failure(409, 'INSTALLMENT_OVERALLOCATED');
               case 'SS005': throw failure(409, 'PAYMENT_ALLOCATION_EXCEEDS_AVAILABLE');
             }
           }
@@ -136,11 +150,11 @@ export class PaymentService {
         await this.sessions.authorize(tx, access, [action]);
         await audit(tx, {
           actorId: access.userId, requestId, targetId: allocation.id, action: AuditAction.PAYMENT_ALLOCATED,
-          targetType: AuditTarget.PAYMENT_ALLOCATION, redactedDetails: { paymentId, purchaseId },
+          targetType: AuditTarget.PAYMENT_ALLOCATION, redactedDetails: { paymentId, purchaseId,...(installmentId?{installmentId}:{}) },
         });
         return { status: 201, reference: allocation.id };
       },
     });
-    return { allocationId: outcome.reference!, paymentId, purchaseId, amount, currency: 'SAR' };
+    return { allocationId: outcome.reference!, paymentId, purchaseId, amount, currency: 'SAR',...(installmentId?{installmentId}:{}) };
   }
 }

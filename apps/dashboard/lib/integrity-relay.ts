@@ -12,11 +12,40 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function integrityPath(p: string[]) {
   return (
     p[0] === 'entitlements' ||
+    p[0] === 'finance' ||
     p.join('/') === 'attendance/verification-queue' ||
     (p[0] === 'attendance' && p.length === 6 && p[5] === 'verify')
   );
 }
 function route(method: string, p: string[]) {
+  if (p[0] === 'finance') {
+    if (p.length === 2 && p[1] === 'purchases' && method === 'GET')
+      return 'finance-purchases';
+    if (
+      p.length === 4 &&
+      p[1] === 'installments' &&
+      p[3] === 'history' &&
+      uuid.test(p[2]) &&
+      method === 'GET'
+    )
+      return 'finance-history';
+    if (
+      p.length === 3 &&
+      p[1] === 'purchases' &&
+      uuid.test(p[2]) &&
+      method === 'GET'
+    )
+      return 'finance-purchase';
+    if (
+      p.length === 4 &&
+      ((p[1] === 'purchases' && p[3] === 'installments') ||
+        (p[1] === 'installments' && p[3] === 'due-date')) &&
+      uuid.test(p[2]) &&
+      method === 'POST'
+    )
+      return 'finance-reference';
+    return null;
+  }
   if (
     p.length === 6 &&
     p[0] === 'attendance' &&
@@ -97,10 +126,13 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
     if (query.has(k) || r.method !== 'GET')
       return reply({ code: 'INVALID_INPUT' }, 400);
     const valid =
+      (kind === 'finance-purchases' &&
+        k === 'overdue' &&
+        ['true', 'false'].includes(v)) ||
       (k === 'limit' && /^(?:[1-9][0-9]?|100)$/.test(v)) ||
       (k === 'after' && uuid.test(v)) ||
       (k === 'clientId' &&
-        ['queue', 'memberships'].includes(kind) &&
+        ['queue', 'memberships', 'finance-purchases'].includes(kind) &&
         uuid.test(v)) ||
       (kind === 'queue' &&
         ((['coachId', 'membershipId'].includes(k) && uuid.test(v)) ||
@@ -150,6 +182,75 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         fields(body ?? { code: 'API_REQUEST_FAILED' }, ['code', 'requestId']),
         response.status,
       );
+    if (kind === 'finance-history')
+      return reply({
+        items: body.items.map((r: any) =>
+          fields(r, [
+            'id',
+            'revision',
+            'dueOn',
+            'createdAt',
+            'reason',
+            'actorId',
+          ]),
+        ),
+        nextCursor: body.nextCursor,
+      });
+    if (kind === 'finance-reference')
+      return reply(fields(body, ['id']), response.status);
+    const purchaseFields = [
+      'id',
+      'clientId',
+      'packageName',
+      'currency',
+      'clientDisplayName',
+      'originalAmount',
+      'obligationAmount',
+      'settledAmount',
+      'outstandingAmount',
+      'overdueAmount',
+      'planId',
+    ];
+    const purchase = (p: any) => ({
+      ...fields(p, purchaseFields),
+      installments: p.installments.map((i: any) => ({
+        ...fields(i, [
+          'id',
+          'sequence',
+          'originalDueOn',
+          'effectiveDueOn',
+          'dueRevision',
+          'scheduledAmount',
+          'paidAmount',
+          'outstandingAmount',
+          'status',
+        ]),
+        dueHistory: i.dueHistory.map((r: any) =>
+          fields(r, [
+            'id',
+            'revision',
+            'dueOn',
+            'createdAt',
+            'reason',
+            'actorId',
+          ]),
+        ),
+      })),
+    });
+    if (kind === 'finance-purchases')
+      return reply({
+        items: body.items.map(purchase),
+        nextCursor: body.nextCursor,
+        businessDate: body.businessDate,
+      });
+    if (kind === 'finance-purchase')
+      return reply({
+        ...purchase(body),
+        allocations: body.allocations.map((a: any) =>
+          fields(a, ['id', 'amount', 'installmentId', 'createdAt']),
+        ),
+        nextCursor: body.nextCursor,
+      });
     if (kind === 'entry')
       return reply(fields(body, ['entryId']), response.status);
     if (kind === 'memberships')

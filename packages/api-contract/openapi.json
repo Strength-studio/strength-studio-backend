@@ -1,6 +1,332 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/finance/purchases": {
+      "get": {
+        "operationId": "FinanceController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePurchasePageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/purchases/{id}": {
+      "get": {
+        "operationId": "FinanceController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePurchaseDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/installments/{id}/history": {
+      "get": {
+        "operationId": "FinanceController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DueHistoryPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/purchases/{id}/installments": {
+      "post": {
+        "operationId": "FinanceController_schedule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceReferenceView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/installments/{id}/due-date": {
+      "post": {
+        "operationId": "FinanceController_due",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DueRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceReferenceView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
     "/api/v1/attendance/verification-queue": {
       "get": {
         "operationId": "AttendanceQueueController_queue",
@@ -5016,6 +5342,381 @@
       }
     },
     "schemas": {
+      "DueHistoryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "dueOn",
+          "createdAt"
+        ]
+      },
+      "InstallmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "number"
+          },
+          "originalDueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "effectiveDueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueRevision": {
+            "type": "number"
+          },
+          "scheduledAmount": {
+            "type": "string"
+          },
+          "paidAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DUE",
+              "PARTIALLY_PAID",
+              "SETTLED",
+              "OVERDUE"
+            ]
+          },
+          "dueHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DueHistoryView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "originalDueOn",
+          "effectiveDueOn",
+          "dueRevision",
+          "scheduledAmount",
+          "paidAmount",
+          "outstandingAmount",
+          "status",
+          "dueHistory"
+        ]
+      },
+      "FinancePurchaseView": {
+        "type": "object",
+        "properties": {
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "originalAmount": {
+            "type": "string"
+          },
+          "obligationAmount": {
+            "type": "string"
+          },
+          "settledAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "overdueAmount": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string",
+            "nullable": true
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstallmentView"
+            }
+          }
+        },
+        "required": [
+          "clientDisplayName",
+          "id",
+          "clientId",
+          "packageName",
+          "currency",
+          "originalAmount",
+          "obligationAmount",
+          "settledAmount",
+          "outstandingAmount",
+          "overdueAmount",
+          "planId",
+          "installments"
+        ]
+      },
+      "FinancePurchasePageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinancePurchaseView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "businessDate": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "businessDate"
+        ]
+      },
+      "FinanceAllocationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "installmentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "installmentId",
+          "createdAt"
+        ]
+      },
+      "FinancePurchaseDetailView": {
+        "type": "object",
+        "properties": {
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "originalAmount": {
+            "type": "string"
+          },
+          "obligationAmount": {
+            "type": "string"
+          },
+          "settledAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "overdueAmount": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string",
+            "nullable": true
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstallmentView"
+            }
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAllocationView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "clientDisplayName",
+          "id",
+          "clientId",
+          "packageName",
+          "currency",
+          "originalAmount",
+          "obligationAmount",
+          "settledAmount",
+          "outstandingAmount",
+          "overdueAmount",
+          "planId",
+          "installments",
+          "allocations",
+          "nextCursor"
+        ]
+      },
+      "DueHistoryPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DueHistoryView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ScheduleLineDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "amount",
+          "dueOn"
+        ]
+      },
+      "ScheduleDto": {
+        "type": "object",
+        "properties": {
+          "installments": {
+            "minItems": 1,
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleLineDto"
+            }
+          },
+          "agreementEvidence": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Reference to the separately agreed installment arrangement; preserved with the original purchase."
+          }
+        },
+        "required": [
+          "installments",
+          "agreementEvidence"
+        ]
+      },
+      "FinanceReferenceView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "DueRevisionDto": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "dueOn",
+          "reason"
+        ]
+      },
       "AttendanceReturnDto": {
         "type": "object",
         "properties": {
@@ -6353,6 +7054,10 @@
       "AllocatePaymentDto": {
         "type": "object",
         "properties": {
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "purchaseId": {
             "type": "string",
             "format": "uuid"
@@ -6371,6 +7076,10 @@
       "PaymentAllocationDto": {
         "type": "object",
         "properties": {
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "allocationId": {
             "type": "string",
             "format": "uuid"

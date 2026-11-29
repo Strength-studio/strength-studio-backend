@@ -1,3 +1,5 @@
+import { FinanceService } from './finance/finance.service';
+import { FinanceController } from './finance/finance.controller';
 import { AttendanceQueueController } from './attendance/attendance-queue.controller';
 import { EntitlementController } from './entitlements/entitlement.controller';
 import { EntitlementService } from './entitlements/entitlement.service';
@@ -54,12 +56,12 @@ export async function createApp(config: Config) {
   const app = await NestFactory.create<NestExpressApplication>({
     module: AppModule,
     imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-    controllers: [AttendanceQueueController, EntitlementController, OnboardingController, HealthController, AuthController, AccountsController, StudioController, DeferredController, CatalogController,
+    controllers: [FinanceController, AttendanceQueueController, EntitlementController, OnboardingController, HealthController, AuthController, AccountsController, StudioController, DeferredController, CatalogController,
       ClientController, ComplimentaryController, PositivePriceController, PaymentController, PurchaseFundingController, SchedulingController,
       BookingController, AttendanceController, OperationsController, MembershipController],
     providers: [
       { provide: CONFIG, useValue: config },
-      EntitlementService, Database, Sessions, AccessEvents, Commands, MembershipService, OperationsService, RecoveryService, RecoveryDeliveryService, OnboardingService, OnboardingDeliveryService, Realtime, CatalogService, ClientService, PurchaseAcceptanceService, PaymentService,
+      FinanceService, EntitlementService, Database, Sessions, AccessEvents, Commands, MembershipService, OperationsService, RecoveryService, RecoveryDeliveryService, OnboardingService, OnboardingDeliveryService, Realtime, CatalogService, ClientService, PurchaseAcceptanceService, PaymentService,
       PurchaseFundingService, MembershipActivationService, SchedulingService, BookingService, AttendanceService,
       { provide: APP_GUARD, useClass: ThrottlerGuard },
       { provide: APP_GUARD, useClass: AccessGuard },

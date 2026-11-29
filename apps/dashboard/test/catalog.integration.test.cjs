@@ -2339,3 +2339,39 @@ test('S5 in Chrome verifies with explicit confirmation, recovers a lost response
   if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s5-client-history.png'),Buffer.from(await browser.screenshot(),'base64'));
  });
 });
+
+test('S6 finance relay preserves exact scope, actor/CSRF checks and original installment evidence',async()=>{
+ const f=await s1Fixture('100.00'),{purchaseId}=await relay(f.admin,201,'purchases/positive-price',{method:'POST',payload:f.acceptance}),root='finance/purchases/'+purchaseId;
+ const body={installments:[{amount:'40.00',dueOn:'2026-01-01'},{amount:'60.00',dueOn:'2090-01-01'}],agreementEvidence:'Synthetic separately agreed schedule'};
+ const headers={'x-studio-actor':f.adminUser.id};
+ await relay(f.admin,405,root+'/installments',{allow:'POST'});await relay(f.admin,400,root+'/installments?extra=yes',{method:'POST',payload:body,headers});await relay(f.admin,403,root+'/installments',{method:'POST',payload:body,headers,source:'https://wrong.invalid'});await relay(f.admin,403,root+'/installments',{method:'POST',payload:body,headers:{'x-studio-actor':randomUUID()}});
+ const key=randomUUID();await relay(f.admin,201,root+'/installments',{method:'POST',payload:body,headers,key});await relay(f.admin,201,root+'/installments',{method:'POST',payload:body,headers,key});
+ const detail=await relay(f.admin,200,root);assert.equal(detail.installments.length,2);assert.equal(detail.overdueAmount,'40.00');
+ await relay(f.admin,201,'finance/installments/'+detail.installments[0].id+'/due-date',{method:'POST',payload:{expectedRevision:0,dueOn:'2090-02-01',reason:'Internal Admin extension note'},headers});
+ const own=await signIn('client'),other=await signIn('clientSecond'),coach=await signIn('coach');
+ const safe=await relay(own,200,root);assert.equal(safe.installments[0].originalDueOn,'2026-01-01');assert.equal(safe.installments[0].effectiveDueOn,'2090-02-01');assert.doesNotMatch(JSON.stringify(safe),/Internal Admin|reason|actorId|agreementEvidence|commission/);
+ await relay(other,404,root);await relay(coach,403,root);await relay(own,403,root+'/installments',{method:'POST',payload:body,headers:{'x-studio-actor':f.client.id}});
+});
+test('S6 in Chrome records an immutable schedule, revises a due date with reason and exposes scoped Client history',browserTest,async()=>{
+ const f=await s1Fixture('100.00'),{purchaseId}=await relay(f.admin,201,'purchases/positive-price',{method:'POST',payload:f.acceptance});
+ await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/finance');const row=`document.querySelector('[data-purchase-id="${purchaseId}"]')`;
+  await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'purchase receivable');await browser.evaluate(`${row}.querySelector('button').click();true`);
+  await browser.until(`document.querySelector('form[aria-label="Installment schedule"] [name="amount-0"]')`,'schedule entry');
+  async function set(selector,value){await browser.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);}
+  await set('[name="amount-0"]','40.00');await set('[name="due-0"]','2026-01-01');await set('[name="amount-1"]','60.00');await set('[name="due-1"]','2090-01-01');await set('[name="scheduleEvidence"]','Synthetic installment agreement');
+  browser.answerNextDialog(true);await browser.evaluate(`document.querySelector('form[aria-label="Installment schedule"]').requestSubmit();true`);
+  await browser.until(`document.querySelector('[aria-label="Purchase installment details"]')?.textContent.includes('Installment 1')&&!document.querySelector('[aria-label="Installment schedule"]')`,'immutable schedule persisted');
+  const detail=await relay(f.admin,200,'finance/purchases/'+purchaseId),first=detail.installments[0];
+  const form=`form[aria-label="Revise installment 1 due date"]`;
+  await set(form+' [name=dueOn]','2090-02-01');await set(form+' [name=dueReason]','Private reason for agreed extension');
+  browser.answerNextDialog(true);await browser.evaluate(`document.querySelector(${JSON.stringify(form)}).requestSubmit();true`);
+  await browser.until(`document.querySelector('[data-installment-id="${first.id}"]')?.textContent.includes('Effective due 2090-02-01')`,'revised date preserves original');
+  const client=await signIn('client');for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/finance');await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'own purchase summary');await browser.evaluate(`${row}.querySelector('button').click();true`);
+  await browser.until(`document.querySelector('[data-installment-id="${first.id}"]')?.textContent.includes('Original due 2026-01-01')`,'own historical installment');
+  assert.equal(await browser.evaluate(`!!document.querySelector('form[aria-label="Installment schedule"], form[aria-label="Revise installment 1 due date"]')`),false);assert.equal(await browser.evaluate(`document.body.textContent.includes('Private reason')`),false);
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s6-client-installments.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+});

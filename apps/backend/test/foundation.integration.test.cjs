@@ -1436,6 +1436,15 @@ async function allocationPurchase(overrides, price = '25.00') {
   return expectStatus(201, positivePricePath, acceptanceRequest(offer, overrides));
 }
 
+async function historicalOverfundingFixture(paymentId,purchaseId,amount) {
+  // Disposable owner-only import of a pre-integrity legacy fact. Restore the
+  // production-strength runtime trigger before invoking or asserting any API.
+  await migrator.$executeRaw`ALTER TABLE payment_allocation DISABLE TRIGGER payment_guard_allocation`;
+  try { await migrator.$executeRaw`INSERT INTO payment_allocation(payment_id,purchase_id,amount,allocated_by,currency)
+    VALUES(${paymentId}::uuid,${purchaseId}::uuid,${amount}::numeric,${users.admin.id}::uuid,'SAR')`; }
+  finally { await migrator.$executeRaw`ALTER TABLE payment_allocation ENABLE TRIGGER payment_guard_allocation`; }
+}
+
 async function allocationCounts() {
   return Promise.all([
     migrator.paymentAllocation.count(),
@@ -1461,8 +1470,7 @@ test('Admin records partial allocations across purchases and spends the exact re
   const entitlementBefore=await migrator.entitlementEntry.count();
   const payment = await verifiedPayment();
   const { purchaseId } = await allocationPurchase(undefined, '500.00');
-  const complimentary = await expectStatus(201, complimentaryPath, acceptanceRequest(await acceptanceOffer()));
-  const second = await migrator.purchaseAcceptance.findUniqueOrThrow({ where: { id: complimentary.acceptanceId } });
+  const second = await allocationPurchase(undefined, '500.00');
   const purchases = () => migrator.purchase.findMany({
     orderBy: { id: 'asc' }, include: { acceptance: true, membership: true },
   });
@@ -1706,8 +1714,7 @@ test('purchase funding uses frozen terms and exactly sums allocations across ver
   });
   assert.equal((await expectStatus(409, allocationPath(second.id), allocationRequest(purchaseId, '0.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
   // Preserve the defensive read regression for legacy/direct-DB overfunded records.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${second.id}::uuid, ${purchaseId}::uuid, 0.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(second.id,purchaseId,'0.01');
   const error = await expectStatus(409, path, admin);
   assert.equal(error.code, 'PURCHASE_OVERFUNDED');
   assert.deepEqual(Object.keys(error).sort(), ['code', 'requestId']);
@@ -2002,9 +2009,7 @@ test('activation rejects overfunding, malformed snapshots and purchases without 
   const path = activationPath(purchaseId);
   const payment = await verifiedPayment();
   assert.equal((await expectStatus(409, allocationPath(payment.id), allocationRequest(purchaseId, '25.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
-  // A historical overfunded fixture must still be refused by activation.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${payment.id}::uuid, ${purchaseId}::uuid, 25.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(payment.id,purchaseId,'25.01');
   assert.equal((await expectStatus(409, path, adminWrite(activateWithOverride))).code, 'PURCHASE_OVERFUNDED');
   await migrator.$executeRaw`UPDATE purchase SET terms = jsonb_set(terms, '{price}', '25'::jsonb) WHERE id = ${purchaseId}::uuid`;
   assert.equal((await expectStatus(500, path, adminWrite({}))).code, 'INTERNAL_ERROR');

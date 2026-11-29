@@ -145,3 +145,15 @@ one debit per verification and one inverse per original. SQL enforces source
 shapes, activation provenance, same-Membership inverse and nonnegative aggregate
 under the Membership lock. A deferred constraint pairs verification and debit.
 Tables have SELECT/INSERT only for `studio_api`; reporting/worker/PUBLIC denied.
+
+## Implemented S6 records
+
+`installment_plan`: unique Purchase, agreeing evidence, creating Admin/audit/time.
+`installment`: plan/Purchase, immutable sequence/amount/SAR/original due date;
+restrictive composite plan/Purchase and allocation installment/Purchase FKs.
+`installment_due_revision`: immutable unique installment/revision, date, Admin,
+mandatory reason, audit and time. Original facts remain unchanged. Runtime has
+SELECT/INSERT only; deferred checks enforce a complete exact-total plan even for
+later inserts. `payment_allocation.installment_id` is optional for unscheduled
+purchases, required by the guarded workflow for scheduled ones. `installment_position`
+is a derived read view, not a mutable balance. No historical target is invented.

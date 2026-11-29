@@ -15,6 +15,13 @@ export function useOperations(actor: Actor) {
     [pending, setPending] = useState(false);
   function setMessage(value: string) {
     const errors: Record<string, string> = {
+      INSTALLMENT_TOTAL_MISMATCH: 'The installment amounts must exactly match the agreed purchase amount.',
+      INSTALLMENT_SCHEDULE_EXISTS: 'An immutable schedule already exists. Refresh its history.',
+      INSTALLMENT_UNAPPORTIONED_FUNDS: 'This purchase already has allocations. Resolve their attribution through separate explicit financial decisions before recording a schedule.',
+      INSTALLMENT_TARGET_REQUIRED: 'Select the exact installment to receive these funds.',
+      INSTALLMENT_TARGET_MISMATCH: 'The installment does not belong to this purchase.',
+      INSTALLMENT_OVERALLOCATED: 'This allocation would exceed the installment balance.',
+      INSTALLMENT_DUE_CHANGED: 'The due date changed. Refresh its history before deciding again.',
       INSUFFICIENT_ENTITLEMENT: 'There are insufficient units on this exact Membership. Resolve through a separate approved entitlement decision, then retry.',
       ENTITLEMENT_BALANCE_CHANGED: 'The balance changed. Refresh and review before submitting again.',
       ENTITLEMENT_GRANT_REVIEW_REQUIRED: 'The original grant requires Admin reconciliation; units remain unavailable.',
@@ -195,6 +202,8 @@ export function OperationsNavigation() {
       <a href="/clients">Clients</a>
       <a href="/team">Team and assignments</a>
       <a href="/memberships">Memberships</a>
+      <a href="/entitlements">Session entitlements</a>
+      <a href="/finance">Receivables</a>
     </nav>
   );
 }
