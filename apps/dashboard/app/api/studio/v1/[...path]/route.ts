@@ -1,3 +1,4 @@
+import { operationsPath, operationsRelay } from '../../../../../lib/operations-relay';
 import { NextRequest, NextResponse } from 'next/server';
 import { onboardingRelay, onboardingRoute } from '../../../../../lib/onboarding-relay';
 import { attendanceHistoryResponse, attendanceQuery, attendanceResponse, attendanceRoute } from '../../../../../lib/attendance';
@@ -42,6 +43,7 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (operationsPath(parts)) return operationsRelay(request, parts);
   if (onboardingRoute(request.method, parts)) return onboardingRelay(request, parts);
   if (clientWriteRoute(request.method, parts) || parts[0] === 'users') return clientWriteRelay(request, parts);
   if (parts[0] === 'purchases' && ['positive-price', 'complimentary'].includes(parts[1])) return commercialRelay(request, parts);
@@ -112,6 +114,7 @@ export function HEAD(request: NextRequest, route: Route) {
 
 export async function OPTIONS(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
   if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);
@@ -132,6 +135,7 @@ export function PATCH(request: NextRequest, route: Route) {
 
 export async function PUT(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
   if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);

@@ -21,6 +21,7 @@ before(async () => {
   owner = new PrismaClient({ datasourceUrl: control.href });
   await owner.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "strength_studio"`);
   api.pathname = migration.pathname = '/' + name; urls = { api, migration };
+  require('./migrate-clone.cjs')(api,migration);
   db = new PrismaClient({ datasourceUrl: migration.href }); runtime = new PrismaClient({ datasourceUrl: api.href });
   const passwordHash = await hashPassword(fixturePassword);
   users = {};

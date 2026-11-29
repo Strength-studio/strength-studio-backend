@@ -1,3 +1,4 @@
+import { effectiveThrough,lifecycleCovers,projectionFields } from '../memberships/state';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, BookingStatus, MembershipStatus, PackageKind, Prisma, Role } from '@prisma/client';
 import { AccessContext, Sessions } from '../identity/session.service';
@@ -11,7 +12,7 @@ import { BookingListQuery, BookingMembershipDto, BookingPageDto, CreateBookingDt
 type WriteContext = { access: AccessContext; requestId: string; key?: string };
 
 const membershipFields = {
-  id: true, status: true, validFrom: true, validThrough: true, initialSessionAllowance: true,
+  id: true, ...projectionFields, initialSessionAllowance: true, suspensions:{select:{startsOn:true,resumeOn:true}},
   purchase: { select: { clientId: true, terms: true } },
 } satisfies Prisma.MembershipSelect;
 
@@ -45,12 +46,12 @@ function terms(membership: Membership) {
 }
 
 function coverage(membership: Membership, session: Session): MembershipReason | null {
-  if (membership.status !== MembershipStatus.ACTIVE || !membership.validFrom || !membership.validThrough) {
+  if (membership.status !== MembershipStatus.ACTIVE || !membership.validFrom || !effectiveThrough(membership) || !lifecycleCovers(membership,session.startsAt,session.endsAt)) {
     return 'MEMBERSHIP_INACTIVE';
   }
   // Sessions are half-open intervals, so an end at midnight still fits the preceding day.
   const lastServiceDay = riyadhDate(new Date(session.endsAt.valueOf() - 1));
-  if (riyadhDate(session.startsAt) < dateOnly(membership.validFrom) || lastServiceDay > dateOnly(membership.validThrough)) {
+  if (riyadhDate(session.startsAt) < dateOnly(membership.validFrom) || lastServiceDay > dateOnly(effectiveThrough(membership)!)) {
     return 'OUTSIDE_VALIDITY';
   }
   const { packageKind, sessionTypes } = terms(membership);
@@ -60,7 +61,8 @@ function coverage(membership: Membership, session: Session): MembershipReason | 
 
 function choice(membership: Membership, session: Session, now: Date, commitments: number): BookingMembershipDto {
   const { packageLabel, packageKind } = terms(membership);
-  const { id: membershipId, validFrom, validThrough } = membership;
+  const { id: membershipId, validFrom } = membership;
+  const validThrough=effectiveThrough(membership);
   const initialSessionAllowance = packageKind === PackageKind.SESSION ? membership.initialSessionAllowance : null;
   const remainingCommitments = initialSessionAllowance === null ? null : Math.max(0, initialSessionAllowance - commitments);
   const expired = validThrough && riyadhDate(now) > dateOnly(validThrough);

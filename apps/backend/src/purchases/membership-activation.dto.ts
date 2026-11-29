@@ -3,6 +3,10 @@ import { IsBoolean, IsString, Matches, MaxLength, ValidateIf } from 'class-valid
 import { fundingStatuses, PurchaseFundingDto } from './purchase-funding.dto';
 
 export class ActivateMembershipDto {
+  @ApiPropertyOptional({format:'date',description:'Optional current or future Riyadh start date; defaults to today.'})
+  @ValidateIf((_,value)=>value!==undefined) @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startsOn?: string;
+
   @ApiPropertyOptional({ description: 'Explicit approval to activate a positive-price purchase with a balance due.' })
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
@@ -18,8 +22,8 @@ export class MembershipActivationStateDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   membershipId!: string | null;
 
-  @ApiProperty({ enum: ['NOT_CREATED', 'PENDING_ACTIVATION', 'ACTIVE', 'EXPIRED', 'INELIGIBLE'] })
-  status!: 'NOT_CREATED' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'EXPIRED' | 'INELIGIBLE';
+  @ApiProperty({ enum: ['NOT_CREATED', 'PENDING_ACTIVATION', 'ACTIVE', 'EXPIRED', 'SUSPENDED', 'TERMINATED', 'SCHEDULED', 'INELIGIBLE'] })
+  status!: 'NOT_CREATED' | 'PENDING_ACTIVATION' | 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'TERMINATED' | 'SCHEDULED' | 'INELIGIBLE';
 }
 
 export class ActivatedMembershipDto {

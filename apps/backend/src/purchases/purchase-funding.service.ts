@@ -56,7 +56,7 @@ export class PurchaseFundingService {
           SELECT 1 FROM payment_allocation x WHERE x.purchase_id = ${purchaseId}::uuid AND x.payment_id = a.target_id))
         OR (a.target_type = 'PAYMENT_ALLOCATION' AND a.action = 'PAYMENT_ALLOCATED' AND EXISTS (
           SELECT 1 FROM payment_allocation x WHERE x.purchase_id = ${purchaseId}::uuid AND x.id = a.target_id))
-        OR (a.target_type = 'MEMBERSHIP' AND a.action = 'MEMBERSHIP_ACTIVATED' AND EXISTS (
+        OR (a.target_type = 'MEMBERSHIP' AND a.action IN ('MEMBERSHIP_ACTIVATED','MEMBERSHIP_LIFECYCLE_CHANGED') AND EXISTS (
           SELECT 1 FROM membership m WHERE m.purchase_id = ${purchaseId}::uuid AND m.id = a.target_id))
       )`;
       const [anchor] = query.after ? await tx.$queryRaw<{ createdAt: Date; id: string }[]>`

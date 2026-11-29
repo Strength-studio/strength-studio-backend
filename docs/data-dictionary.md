@@ -114,3 +114,19 @@ For relationships that span more than one FK, resolve the following joins inside
 Commission records, distributions, and commission audit use a restricted schema owned by a non-runtime role. Review migration-time and default grants. PUBLIC and ordinary API, reporting, and worker roles cannot read the schema or inherit or assume the private role. The private API connection is available only to the authorized commission service. See [commission isolation](permission-matrix.md#commission-isolation).
 
 See [business rules](business-rules.md) for cross-row transactions and [permission matrix](permission-matrix.md) for role restrictions. References: [Prisma schema reference](https://www.prisma.io/docs/orm/v7/reference/prisma-schema-reference), [PostgreSQL constraints](https://www.postgresql.org/docs/current/ddl-constraints.html).
+
+## Implemented Milestone 1 account and lifecycle records
+
+The 29 November 2026 additive migrations add the following to the integrated S2-A/S1-C baseline. The [implementation tracker](milestone-1-business-operations.md) records validation and acceptance state.
+
+| Record | Ownership and integrity |
+|---|---|
+| `staff_profile` | Restrictive User FK, display name; new Staff provisioning creates the matching profile. Legacy Staff without a profile retain a nullable directory label until an explicit Admin profile edit |
+| `client_onboarding.origin` | Existing cases default to Admin Client provenance. Only self-registration has nullable creator; other origins retain an Admin creator. Public proof/setup relations remain unchanged |
+| `client_coach_assignment` | Restrictive Client/Coach/actor FKs; partial unique current pair permits multiple Coaches per Client. Reasoned closure is permanent and retains actor/time/evidence |
+| `recovery_delivery` | One encrypted pending message per purpose-bound AuthToken, bounded attempts and fenced leases; no plaintext proof storage |
+| `membership` lifecycle projection | Revised effective expiration, latest suspension/resumption, final termination and optimistic revision. Original activation, original validity and initial allowance are retained |
+| `membership_lifecycle_event` | Append-only reasoned actor/time/result history, unique Membership/revision |
+| `membership_suspension` | Retained local-date intervals; an open interval can close once. No rewriting/reopening or runtime deletion |
+
+Runtime grants remain narrow; reviewed SECURITY DEFINER functions handle fixed-role account insertion and proof-bound credentials. No general identity/password/verified-email write privilege, revenue record, session deduction or financial adjustment is introduced. [Operational migration notes](milestone-1-operations.md#api-and-database-contracts) describe upgrade and recovery boundaries.

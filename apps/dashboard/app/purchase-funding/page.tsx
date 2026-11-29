@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { accessCookie, api, refreshCookie } from '../../lib/session';
 import { Icon } from '../catalog/ui';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
+import { purchaseUuid } from '../../lib/purchase-funding';
 import { FundingViewer } from './viewer';
 
 export const metadata = { title: 'Purchase funding | Strength Studio', referrer: 'no-referrer' };
@@ -26,7 +27,9 @@ async function fundingAccess() {
   return 'Purchase funding is temporarily unavailable.';
 }
 
-export default async function PurchaseFundingPage() {
+export default async function PurchaseFundingPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
+  const query=await searchParams;
+  const initialPurchaseId=typeof query.purchaseId==='string'&&purchaseUuid.test(query.purchaseId)?query.purchaseId.toLowerCase():'';
   const error = await fundingAccess();
   if (error) return <main className="entry"><section className="panel entry-card">
     <h1>Purchase funding</h1>
@@ -56,7 +59,7 @@ export default async function PurchaseFundingPage() {
         <header className="section-heading"><div><h1>Purchase funding</h1>
           <p className="muted">Enter a Purchase ID to view its price, allocations, and remaining amount.</p></div>
         </header>
-        <FundingViewer />
+        <FundingViewer initialPurchaseId={initialPurchaseId}/>
       </div>
     </main>
   </ClientHistoryBoundary>;

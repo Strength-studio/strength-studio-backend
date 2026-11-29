@@ -92,6 +92,8 @@ export default function Home() {
       {account ? <>
         <p className="muted">Signed in as {account.email} ({account.role}).
           {account.role !== 'COACH' && ' This account has no catalog management workspace.'}</p>
+        {account.role === 'CLIENT' && <a className="button secondary" href="/profile">My profile</a>}
+        {account.role === 'COACH' && <a className="button secondary" href="/my-clients">My Clients</a>}
         {account.role === 'COACH' && <a className="button primary" href="/attendance">Attendance</a>}
         <button className="button secondary" type="button" disabled={busy} onClick={() => sessionAction('logout')}>Sign out</button>
       </> : <form onSubmit={login}>
@@ -100,6 +102,8 @@ export default function Home() {
         <button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Sign in'}</button>
       </form>}
       <button className="button quiet" type="button" disabled={busy} onClick={() => sessionAction('refresh')}>Restore existing session</button>
+      <a href="/register">Create a Client account</a>
+      <a href="/recover">Recover your account</a>
       {message && <p className="muted" role="status">{message}</p>}
     </section>
   </main>;

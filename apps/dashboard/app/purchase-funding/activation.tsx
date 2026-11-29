@@ -9,10 +9,15 @@ const labels: Record<MembershipState['status'], string> = {
   PENDING_ACTIVATION: 'Pending activation',
   ACTIVE: 'Active',
   EXPIRED: 'Expired',
+  SUSPENDED: 'Suspended',
+  TERMINATED: 'Terminated',
+  SCHEDULED: 'Scheduled',
   INELIGIBLE: 'Ineligible for activation',
 };
 
 const errors: Record<string, string> = {
+  MEMBERSHIP_START_INVALID: 'Choose today or a valid future date in Riyadh.',
+  CLIENT_NOT_ACTIVE: 'This Client account is no longer active.',
   ACTIVATION_OVERRIDE_REQUIRED: 'The purchase has a balance due. Review its current funding and approve an override to proceed.',
   ACTIVATION_OVERRIDE_REASON_REQUIRED: 'Enter a reason for activating with a balance due.',
   MEMBERSHIP_ALREADY_ACTIVATED: 'This membership has already been activated. Refresh the purchase to see its current state.',
@@ -31,6 +36,7 @@ export function MembershipActivation({ funding, membership, onBusy, onReload, on
   signal?: AbortSignal;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [startsOn,setStartsOn]=useState('');
   const [override, setOverride] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,7 +62,7 @@ export function MembershipActivation({ funding, membership, onBusy, onReload, on
   async function activate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || !eligible || mustReload || !confirming || (needsOverride && (!override || !validReason))) return;
-    const payload = needsOverride ? { override: true, overrideReason: reason.trim() } : {};
+    const payload = {...(needsOverride ? { override: true, overrideReason: reason.trim() } : {}),...(startsOn?{startsOn}:{})};
     if (!intent.current || intent.current.body !== JSON.stringify(payload)) {
       intent.current = newWrite(`purchases/${funding.purchaseId}/activate-membership`, payload);
     }
@@ -107,7 +113,8 @@ export function MembershipActivation({ funding, membership, onBusy, onReload, on
         <div><button type="button" className="button primary" onClick={() => setConfirming(true)}>Activate membership</button></div>}
       {eligible && !mustReload && confirming && <form onSubmit={activate} aria-busy={busy} className="activation-confirmation">
         <h3>Confirm membership activation</h3>
-        <p>Validity begins today in Riyadh when you activate.</p>
+        <p>Choose today or a future start date in Riyadh. Leave the date empty to begin today.</p>
+        <label>Optional start date<input type="date" value={startsOn} onChange={e=>setStartsOn(e.target.value)} disabled={busy}/></label>
         {complimentary && <p>Complimentary purchase. No payment is required.</p>}
         {needsOverride && <>
           <label className="activation-override">

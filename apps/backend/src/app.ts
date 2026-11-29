@@ -1,4 +1,10 @@
 import 'reflect-metadata';
+import { RecoveryService } from './accounts/recovery.service';
+import { RecoveryDeliveryService } from './accounts/recovery-delivery.service';
+import { MembershipController } from './memberships/membership.controller';
+import { MembershipService } from './memberships/membership.service';
+import { OperationsController } from './accounts/operations.controller';
+import { OperationsService } from './accounts/operations.service';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -47,10 +53,10 @@ export async function createApp(config: Config) {
     imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
     controllers: [OnboardingController, HealthController, AuthController, AccountsController, StudioController, DeferredController, CatalogController,
       ClientController, ComplimentaryController, PositivePriceController, PaymentController, PurchaseFundingController, SchedulingController,
-      BookingController, AttendanceController],
+      BookingController, AttendanceController, OperationsController, MembershipController],
     providers: [
       { provide: CONFIG, useValue: config },
-      Database, Sessions, AccessEvents, Commands, OnboardingService, OnboardingDeliveryService, Realtime, CatalogService, ClientService, PurchaseAcceptanceService, PaymentService,
+      Database, Sessions, AccessEvents, Commands, MembershipService, OperationsService, RecoveryService, RecoveryDeliveryService, OnboardingService, OnboardingDeliveryService, Realtime, CatalogService, ClientService, PurchaseAcceptanceService, PaymentService,
       PurchaseFundingService, MembershipActivationService, SchedulingService, BookingService, AttendanceService,
       { provide: APP_GUARD, useClass: ThrottlerGuard },
       { provide: APP_GUARD, useClass: AccessGuard },

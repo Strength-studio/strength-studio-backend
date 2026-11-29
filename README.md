@@ -146,3 +146,9 @@ real sender is added. The [28 November acceptance evidence](docs/s2a-human-accep
 records H01-H10 and S01-S11 PASS (S11 qualified), 14 backend and 11 Dashboard tests,
 and the Low cosmetic HA-UI-01 observation. Formal reviewer acceptance remains
 pending; real-email delivery and production readiness are not approved or assessed.
+
+
+Current implementation mission: [Milestone 1 — Business & Membership Operations](docs/milestone-1-business-operations.md).
+It tracks the integrated S1–S4 implementation, owner decisions, validation evidence
+and explicit acceptance status. See the [operational guide](docs/milestone-1-operations.md)
+for registration, recovery, Team permissions/assignments and Membership workflows.

@@ -46,19 +46,7 @@ export class AuthController {
     return this.sessions.socketTicket(access);
   }
 
-  @Post('register') @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiConflictResponse({ description: 'Onboarding and recovery policy pending (O-02)' })
-  register() {
-    throw failure(409, 'ONBOARDING_POLICY_PENDING');
-  }
 
-  @Post('reset-password') @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiConflictResponse({ description: 'Recovery policy pending (O-02)' })
-  resetPassword() {
-    throw failure(409, 'ONBOARDING_POLICY_PENDING');
-  }
 }
 
 @ApiTags('Accounts')

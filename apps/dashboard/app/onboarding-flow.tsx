@@ -63,7 +63,7 @@ export function OnboardingFlow({ step }: { step: 'setup' | 'verify' | 'password'
     const value = data.get('password'); form.reset(); void submit('password', { password: value, flowId: passwordFlow.current });
   }
   return <main className="entry"><section className="panel entry-card onboarding-public" aria-busy={busy}>
-    <h1>{step === 'setup' ? 'Start Client setup' : step === 'verify' ? 'Verify your email' : 'Set your password'}</h1>
+    <h1>{step === 'setup' ? 'Start account setup' : step === 'verify' ? 'Verify your email' : 'Set your password'}</h1>
     {!done && <p>{step === 'setup' ? 'Continue to request a separate verification email. Opening this link does not enable sign-in.'
       : step === 'verify' ? 'Confirm ownership of this email address, then choose your password.' : 'Choose a password of 12–256 characters. Your account becomes active after this step.'}</p>}
     {!done && step !== 'password' && <button className="button primary" disabled={!ready || busy || !proof.current}

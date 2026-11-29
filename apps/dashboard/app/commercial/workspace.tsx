@@ -33,7 +33,7 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   const [funding, setFunding] = useState<PurchaseFunding | null>(null), [membership, setMembership] = useState<MembershipState | null>(null);
   const [audit, setAudit] = useState<AuditEvent[]>([]), [auditCursor, setAuditCursor] = useState<string | null>(null);
   const [activationRevision, setActivationRevision] = useState(0);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [acceptanceStarted, setAcceptanceStarted] = useState(false), [paymentStarted, setPaymentStarted] = useState(false);
   const acceptance = useRef<CatalogWrite | null>(null), receipt = useRef<Receipt>({}), inFlight = useRef(false);
   const active = useRef(true);

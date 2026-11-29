@@ -20,6 +20,7 @@ const databaseClock = require('../dist/platform/database.js');
 const password = 'integration-only fixture passphrase';
 const allowedOrigin = 'http://localhost:3001';
 const databaseName = `studio_test_${randomBytes(8).toString('hex')}`;
+const legacyMembershipFields={id:true,createdAt:true,status:true,purchaseId:true,activatedAt:true,validFrom:true,validThrough:true,initialSessionAllowance:true};
 const prismaDirectory = resolve(__dirname, '../prisma');
 let owner, migrator, runtime, app, base, users, sessions, created = false;
 
@@ -865,7 +866,7 @@ test('payment, membership and scheduling migrations preserve historical records 
       SELECT to_jsonb(payment_allocation) AS record FROM payment_allocation`;
     assert.deepEqual(historicalAllocations, [historicalAllocation]);
     const purchase = await upgradeDb.purchase.findUniqueOrThrow({
-      where: { id: originalPurchase.id }, include: { acceptance: true, membership: true },
+      where: { id: originalPurchase.id }, include: { acceptance: true, membership: {select:legacyMembershipFields} },
     });
     const { acceptance, membership, ...purchaseFields } = purchase;
     assert.deepEqual(purchaseFields, originalPurchase);
@@ -890,6 +891,10 @@ test('payment, membership and scheduling migrations preserve historical records 
     assert.deepEqual(await upgradeDb.auditLog.findUniqueOrThrow({ where: { id: paidAudit.id } }), paidAudit);
     assert.deepEqual(await upgradeDb.idempotencyKey.findUniqueOrThrow({ where: { id: paidRetry.id } }), paidRetry);
 
+    // Historical shape assertions above run before the new columns exist.
+    // The current application is then exercised only against its fully migrated schema.
+    deployMigrations(api,migration);
+    assert.deepEqual(await upgradeDb.membership.findUniqueOrThrow({where:{id:membershipId},select:legacyMembershipFields}),purchase.membership);
     const upgradedPost = await upgradeRequester();
     const response = await upgradedPost(complimentaryPath, body, retry.key);
     assert.equal(response.status, 201);
@@ -2235,7 +2240,7 @@ const dateColumn = value => new Date(value + 'T00:00:00Z');
 
 async function bookingMembership(db, actorId, clientId, sessionTypeId, {
   kind = 'SESSION', allowance = kind === 'SESSION' ? 2 : null, activatedAt = new Date(),
-  through = calendarAt(activatedAt, 5), active = true,
+  through = calendarAt(activatedAt, 5), active = true, legacy = false,
 } = {}) {
   const offer = await db.package.create({ data: { code: 'BOOK-' + randomUUID().slice(0, 8).toUpperCase() } });
   const version = await db.packageVersion.create({ data: {
@@ -2245,17 +2250,16 @@ async function bookingMembership(db, actorId, clientId, sessionTypeId, {
   } });
   await db.packageVersion.update({ where: { id: version.id }, data: { publishedAt: activatedAt } });
   const [{ terms }] = await db.$queryRaw`SELECT purchase_terms_for_version(${version.id}::uuid) AS terms`;
-  const { membership } = await db.purchase.create({
-    data: {
-      clientId, packageVersionId: version.id, type: 'COMPLIMENTARY', acceptedById: actorId, acceptedAt: activatedAt, terms,
-      acceptance: { create: { agreementMethod: 'VERBAL_AGREEMENT', agreementEvidence: 'Fixture', purpose: 'Booking fixture' } },
-      membership: { create: active ? {
-        status: 'ACTIVE', activatedAt, validFrom: dateColumn(riyadhDate(activatedAt)), validThrough: dateColumn(through),
-        initialSessionAllowance: allowance,
-      } : {} },
-    },
-    select: { membership: true },
-  });
+  const purchase = await db.purchase.create({ data: {
+    clientId, packageVersionId: version.id, type: 'COMPLIMENTARY', acceptedById: actorId, acceptedAt: activatedAt, terms,
+    acceptance: { create: { agreementMethod: 'VERBAL_AGREEMENT', agreementEvidence: 'Fixture', purpose: 'Booking fixture' } },
+  },select:{id:true}});
+  // Explicit historical columns avoid asking the current Prisma client to insert
+  // defaults for columns which did not exist at this migration boundary.
+  const [{id}]=await db.$queryRaw`INSERT INTO membership(purchase_id,status,activated_at,valid_from,valid_through,initial_session_allowance)
+    VALUES(${purchase.id}::uuid,${active?'ACTIVE':'PENDING_ACTIVATION'}::membership_status,${active?activatedAt:null},
+      ${active?dateColumn(riyadhDate(activatedAt)):null},${active?dateColumn(through):null},${active?allowance:null}) RETURNING id`;
+  const membership=await db.membership.findUniqueOrThrow({where:{id},...(legacy?{select:legacyMembershipFields}:{})});
   return membership;
 }
 
@@ -2741,7 +2745,7 @@ test('booking migration upgrades the accepted scheduling baseline and preserves 
         role: 'COACH', accountState: 'ACTIVE' } },
     } });
     const type = await db.sessionType.create({ data: { code: 'UPGRADE-BOOKING', name: 'Historical session type', mode: 'GROUP' } });
-    const membership = await bookingMembership(db, admin.id, client.userId, type.id);
+    const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(scheduleDate());
     const session = await db.scheduledSession.create({ data: {
       sessionTypeId: type.id, coachId: coach.userId, startsAt, endsAt: new Date(+startsAt + 3600_000), bufferMinutes: 0, capacity: 2,
@@ -2753,10 +2757,12 @@ test('booking migration upgrades the accepted scheduling baseline and preserves 
     copy(bookingMigration);
     deployMigrations(api, migration, schema);
     assert.deepEqual(await db.scheduledSession.findUniqueOrThrow({ where: { id: session.id } }), session);
-    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id } }), membership);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id }, select:legacyMembershipFields }), membership);
     assert.deepEqual(await db.auditLog.findUniqueOrThrow({ where: { id: audit.id } }), audit);
     assert.deepEqual(await readPurchase(), purchase);
     assert.equal(await db.booking.count(), 0);
+    deployMigrations(api,migration);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({where:{id:membership.id},select:legacyMembershipFields}),membership);
     upgradedApp = await startApp({ ...loadConfig({ ...process.env, DATABASE_URL: api.href }), host: '127.0.0.1', port: 0 });
     const { accessToken } = await upgradedApp.get(Sessions).login(admin.normalizedEmail, password);
     const response = await fetch(await upgradedApp.getUrl() + '/api/v1/bookings', {
@@ -3317,7 +3323,7 @@ test('return migration upgrades the merged attendance baseline without changing 
       normalizedEmail: 'attendance-upgrade-coach@example.invalid', role: 'COACH', accountState: 'ACTIVE',
     } } } });
     const type = await db.sessionType.create({ data: { code: 'ATTENDANCE-UPGRADE', name: 'Upgrade attendance', mode: 'GROUP' } });
-    const membership = await bookingMembership(db, admin.id, client.userId, type.id);
+    const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(Date.now() - 3600_000);
     const session = await db.scheduledSession.create({ data: {
       sessionTypeId: type.id, coachId: coach.userId, startsAt, endsAt: new Date(+startsAt + 1800_000), bufferMinutes: 0, capacity: 2,
@@ -3340,7 +3346,7 @@ test('return migration upgrades the merged attendance baseline without changing 
     assert.deepEqual(await db.attendanceRevision.findUniqueOrThrow({ where: { id: revision.id } }), revision);
     assert.deepEqual(await db.attendanceParticipant.findUniqueOrThrow({ where: { bookingId: booking.id } }), participant);
     assert.deepEqual(await db.sessionAttendance.findUniqueOrThrow({ where: { scheduledSessionId: session.id } }), attendance);
-    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id } }), membership);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id }, select:legacyMembershipFields }), membership);
     assert.deepEqual(await db.booking.findUniqueOrThrow({ where: { id: booking.id } }), booking);
     assert.equal(await db.attendanceReviewDecision.count(), 0);
     const [{ canInsert, canUpdate, canDelete }] = await db.$queryRaw`SELECT

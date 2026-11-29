@@ -22,7 +22,7 @@ before(async () => {
   assert.equal(api.host, owner.host); assert.equal(api.username, 'studio_api');
   const c = new URL(owner); c.pathname = '/postgres'; control = new PrismaClient({ datasourceUrl: c.href });
   await control.$executeRawUnsafe(`CREATE DATABASE "${dbName}" TEMPLATE "strength_studio"`); created = true;
-  owner.pathname = api.pathname = '/' + dbName; db = new PrismaClient({ datasourceUrl: owner.href });
+  owner.pathname = api.pathname = '/' + dbName; require('../../backend/test/migrate-clone.cjs')(api,owner); db = new PrismaClient({ datasourceUrl: owner.href });
   const hash = await hashPassword(password);
   const admin = await db.user.create({ data: { normalizedEmail: 'admin@s2a-dashboard.example', role: 'ADMIN', accountState: 'ACTIVE', emailVerifiedAt: new Date(), passwordHash: hash } });
   adminId = admin.id;

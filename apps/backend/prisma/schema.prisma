@@ -69,6 +69,13 @@ enum TokenPurpose {
 
 enum AuditAction {
   CLIENT_INVITED
+  TEAM_INVITED
+  TEAM_PROFILE_UPDATED
+  SELF_REGISTRATION_STARTED
+  PASSWORD_RECOVERY_REQUESTED
+  PASSWORD_RECOVERY_COMPLETED
+  COACH_ASSIGNMENT_CREATED
+  COACH_ASSIGNMENT_ENDED
   SETUP_LINK_REISSUED
   ONBOARDING_REVOKED
   SETUP_LINK_CONSUMED
@@ -94,6 +101,7 @@ enum AuditAction {
   PAYMENT_VERIFIED
   PAYMENT_ALLOCATED
   MEMBERSHIP_ACTIVATED
+  MEMBERSHIP_LIFECYCLE_CHANGED
   SCHEDULING_SETTINGS_CHANGED
   SCHEDULED_SESSION_CREATED
   SCHEDULED_SESSION_EDITED
@@ -111,6 +119,7 @@ enum AuditAction {
 
 enum AuditTarget {
   ONBOARDING_REQUEST
+  COACH_ASSIGNMENT
   USER
   STAFF_GRANT
   AUTH_SESSION
@@ -139,8 +148,11 @@ model User {
   passwordHash    String?        @map("password_hash")
   emailVerifiedAt DateTime?      @map("email_verified_at") @db.Timestamptz(6)
   onboarding      ClientOnboarding? @relation("OnboardedUser")
+  assignedClients ClientCoachAssignment[] @relation("AssignmentActor")
+  endedAssignments ClientCoachAssignment[] @relation("AssignmentEndActor")
   initiatedOnboarding ClientOnboarding[] @relation("OnboardingAdmin")
   client          ClientProfile?
+  staff           StaffProfile?
   coach           CoachProfile?
   grants          StaffGrant[]   @relation("Staff")
   changedGrants   StaffGrant[]   @relation("GrantActor")
@@ -153,6 +165,7 @@ model User {
   recordedPayments Payment[]     @relation("PaymentRecorder")
   verifiedPayments Payment[]     @relation("PaymentVerifier")
   paymentAllocations PaymentAllocation[]
+  membershipChanges MembershipLifecycleEvent[]
   attendanceRevisions AttendanceRevision[]
   attendanceReviewDecisions AttendanceReviewDecision[]
 
@@ -167,6 +180,7 @@ model ClientProfile {
   purchases   Purchase[]
   payments    Payment[]
   bookings    Booking[]
+  coachAssignments ClientCoachAssignment[]
 
   @@map("client_profile")
 }
@@ -177,6 +191,7 @@ model CoachProfile {
   displayName String   @map("display_name")
   user        User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  clientAssignments ClientCoachAssignment[]
   scheduledSessions ScheduledSession[]
   servedAttendance SessionAttendance[]
 
@@ -222,6 +237,7 @@ model AuthToken {
   expiresAt  DateTime     @map("expires_at") @db.Timestamptz(6)
   consumedAt DateTime?    @map("consumed_at") @db.Timestamptz(6)
   user       User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  recoveryDelivery RecoveryDelivery?
   session    AuthSession? @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([sessionId, userId])
@@ -477,6 +493,13 @@ model Membership {
   validFrom   DateTime?       @map("valid_from") @db.Date
   validThrough DateTime?      @map("valid_through") @db.Date
   initialSessionAllowance Int? @map("initial_session_allowance")
+  effectiveValidThrough DateTime? @map("effective_valid_through") @db.Date
+  suspendedFrom DateTime? @map("suspended_from") @db.Date
+  resumeOn DateTime? @map("resume_on") @db.Date
+  terminatedAt DateTime? @map("terminated_at") @db.Timestamptz(6)
+  lifecycleRevision Int @default(0) @map("lifecycle_revision")
+  lifecycle MembershipLifecycleEvent[]
+  suspensions MembershipSuspension[]
 
   bookings Booking[]
 
@@ -651,12 +674,13 @@ enum OnboardingPurpose {
 model ClientOnboarding {
   userId String @id @map("user_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy String @map("created_by") @db.Uuid
+  createdBy String? @map("created_by") @db.Uuid
+  origin OnboardingOrigin @default(ADMIN_CLIENT)
   revision Int @default(1)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   user User @relation("OnboardedUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  admin User @relation("OnboardingAdmin", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin User? @relation("OnboardingAdmin", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
   challenges OnboardingChallenge[]
   @@index([createdBy])
   @@map("client_onboarding")
@@ -693,4 +717,82 @@ model OnboardingDelivery {
   challenge OnboardingChallenge @relation(fields: [challengeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([availableAt, leaseUntil])
   @@map("onboarding_delivery")
+}
+
+// Existing Client onboarding cases retain their Admin provenance.
+enum OnboardingOrigin {
+  ADMIN_CLIENT
+  SELF_REGISTRATION
+  ADMIN_STAFF
+  ADMIN_COACH
+  @@map("onboarding_origin")
+}
+
+model StaffProfile {
+  userId String @id @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayName String @map("display_name")
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@map("staff_profile")
+}
+
+model ClientCoachAssignment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  coachId String @map("coach_id") @db.Uuid
+  assignedBy String @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  reason String @db.VarChar(500)
+  endedAt DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy String? @map("ended_by") @db.Uuid
+  endReason String? @map("end_reason") @db.VarChar(500)
+  actor User @relation("AssignmentActor", fields: [assignedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  endActor User? @relation("AssignmentEndActor", fields: [endedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  coach CoachProfile @relation(fields: [coachId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  @@index([clientId, assignedAt])
+  @@index([coachId, endedAt])
+  @@map("client_coach_assignment")
+}
+
+model RecoveryDelivery {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tokenId String @unique @map("token_id") @db.Uuid
+  ciphertext String?
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseId String? @map("lease_id") @db.Uuid
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  failedAt DateTime? @map("failed_at") @db.Timestamptz(6)
+  token AuthToken @relation(fields: [tokenId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([availableAt,leaseUntil])
+  @@map("recovery_delivery")
+}
+
+model MembershipLifecycleEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  revision Int
+  kind String @db.VarChar(20)
+  actorId String @map("actor_id") @db.Uuid
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  result Json @db.JsonB
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([membershipId,revision])
+  @@index([actorId])
+  @@map("membership_lifecycle_event")
+}
+
+model MembershipSuspension {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ membershipId String @map("membership_id") @db.Uuid
+ startsOn DateTime @map("starts_on") @db.Date
+ resumeOn DateTime? @map("resume_on") @db.Date
+ membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ @@index([membershipId,startsOn])
+ @@map("membership_suspension")
 }

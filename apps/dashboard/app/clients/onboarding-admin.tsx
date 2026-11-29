@@ -5,7 +5,7 @@ import { dateTime } from '../../lib/catalog';
 
 type Status = { status: string; revision?: number; expiresAt?: string | null; canReissueAt?: string | null; delivery?: string | null };
 type Intent = { path: string; body: string; key: string };
-export function OnboardingAdmin({ actorId, clientId }: { actorId: string; clientId?: string }) {
+export function OnboardingAdmin({ actorId, clientId, provisionRole }: { actorId: string; clientId?: string; provisionRole?: 'STAFF' | 'COACH' }) {
   const [status, setStatus] = useState<Status>(), [ready, setReady] = useState(false), [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('');
   const [link, setLink] = useState(''), [expires, setExpires] = useState(''), [created, setCreated] = useState(clientId);
@@ -32,7 +32,7 @@ export function OnboardingAdmin({ actorId, clientId }: { actorId: string; client
   }
   async function refresh() {
     await identity();
-    if (target.current) setStatus(await read('/api/studio/v1/clients/' + target.current + '/onboarding'));
+    if (target.current) setStatus(await read('/api/studio/v1/' + (provisionRole ? 'team/' : 'clients/') + target.current + '/onboarding'));
   }
   useEffect(() => {
     active.current = true;
@@ -76,9 +76,9 @@ export function OnboardingAdmin({ actorId, clientId }: { actorId: string; client
     } catch (cause) {
       if (active.current && current === controller.current) {
         const code = cause instanceof Error ? cause.message : 'DASHBOARD_UNAVAILABLE';
-        if (['INVALID_INPUT', 'CLIENT_IDENTITY_CONFLICT', 'ONBOARDING_CHANGED', 'ONBOARDING_NOT_ELIGIBLE', 'ONBOARDING_RATE_LIMITED',
+        if (['INVALID_INPUT', 'TEAM_IDENTITY_CONFLICT', 'CLIENT_IDENTITY_CONFLICT', 'ONBOARDING_CHANGED', 'ONBOARDING_NOT_ELIGIBLE', 'ONBOARDING_RATE_LIMITED',
           'IDEMPOTENCY_KEY_REUSED', 'IDEMPOTENCY_KEY_EXPIRED'].includes(code)) { intent.current = null; setPending(false); }
-        setError(({ CLIENT_IDENTITY_CONFLICT: 'This identity already exists. Review the existing Client; no account was linked or changed.',
+        setError(({ TEAM_IDENTITY_CONFLICT: 'This identity already exists. Review the existing account.', CLIENT_IDENTITY_CONFLICT: 'This identity already exists. Review the existing Client; no account was linked or changed.',
           ONBOARDING_RATE_LIMITED: 'Wait at least 60 seconds between reissues. At most five replacements per hour are allowed.',
           ONBOARDING_CHANGED: 'Onboarding changed. Refresh and review the latest state.',
           ONBOARDING_NOT_ELIGIBLE: 'This onboarding can no longer perform that action.' } as Record<string, string>)[code]
@@ -88,20 +88,20 @@ export function OnboardingAdmin({ actorId, clientId }: { actorId: string; client
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget);
-    void send('users/invite', { email: data.get('email'), displayName: data.get('displayName') });
+    void send(provisionRole ? 'team/' + (provisionRole === 'STAFF' ? 'staff' : 'coaches') : 'users/invite', { email: data.get('email'), displayName: data.get('displayName') });
   }
   if (denied) return <p role="alert" className="notice error">Your account or access changed. Sign in again.</p>;
   if (!ready) return <section className="panel onboarding-admin"><p role="status">Checking onboarding access…</p>{error && <p role="alert">{error}</p>}</section>;
   const ongoing = status && !['NOT_STARTED', 'COMPLETED', 'REVOKED', 'DISABLED'].includes(status.status);
   return <section className="panel onboarding-admin" aria-busy={busy}>
-    <h2>{target.current ? 'Client onboarding' : 'Invite a Client'}</h2>
-    <p>Share the initial setup link manually. The Client must verify their email separately and set a password before sign-in.</p>
+    <h2>{target.current ? (provisionRole ? 'Account onboarding' : 'Client onboarding') : provisionRole ? (provisionRole === 'STAFF' ? 'Invite a Staff member' : 'Invite a Coach') : 'Invite a Client'}</h2>
+    <p>Share the initial setup link manually. The recipient must verify their email separately and set a password before sign-in.</p>
     {!created && <form onSubmit={create}>
-      <label>Client name<input name="displayName" value={displayName} onChange={event => setDisplayName(event.target.value)} required maxLength={120} disabled={busy || pending} /></label>
+      <label>{provisionRole ? 'Display name' : 'Client name'}<input name="displayName" value={displayName} onChange={event => setDisplayName(event.target.value)} required maxLength={120} disabled={busy || pending} /></label>
       <label>Email<input name="email" type="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} disabled={busy || pending} autoComplete="off" /></label>
       <button className="button primary" disabled={busy || pending}>Create invitation</button>
     </form>}
-    {created && <p><a href={'/clients/' + created}>Open Client profile</a></p>}
+    {created && !provisionRole && <p><a href={'/clients/' + created}>Open Client profile</a></p>}
     {status && <p role="status">{({ NOT_STARTED: 'No onboarding started', INVITED: 'Invited — manual link pending', VERIFY_EMAIL: 'Email verification pending',
       SET_PASSWORD: 'Email verified — password setup pending', COMPLETED: 'Onboarding completed', REVOKED: 'Onboarding revoked', DISABLED: 'Account disabled' } as Record<string, string>)[status.status]}</p>}
     {status?.delivery && <p>Email delivery: {status.delivery.toLowerCase()}. Delivery does not verify email ownership.</p>}
@@ -120,7 +120,7 @@ export function OnboardingAdmin({ actorId, clientId }: { actorId: string; client
       {ongoing && <button className="button secondary" disabled={busy || pending || !!confirm} onClick={() => setConfirm('revoke')}>Revoke onboarding</button>}
     </div>}
     {confirm && <form aria-label={'Confirm ' + confirm} onSubmit={event => {
-      event.preventDefault(); void send('users/' + target.current + '/onboarding/' + confirm, { expectedRevision: status?.revision, reason });
+      event.preventDefault(); void send((provisionRole ? 'team/' : 'users/') + target.current + '/onboarding/' + confirm, { expectedRevision: status?.revision, reason });
     }}>
       <p>{confirm === 'reissue' ? 'The previous link will stop working.' : 'All unfinished setup, email and password authorizations will stop working.'}</p>
       <label>Reason<input name="reason" value={reason} onChange={event => setReason(event.target.value)} required maxLength={500} disabled={busy || pending} /></label>

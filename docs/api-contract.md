@@ -390,3 +390,13 @@ password inputs on pagehide/BFCache restore. The API service response is for the
 proof holder/relay, not an ordinary account access credential.
 
 See [implementation, verification and rollback](s2a-onboarding-implementation.md).
+
+## Implemented Business & Membership Operations — 29 November 2026
+
+The [Milestone 1 operational contracts](milestone-1-operations.md) document the implemented registration-policy, self-registration, Client/Admin recovery, Team provisioning/profile/grant/history, Client–Coach assignment and Membership lifecycle routes. The generated [OpenAPI snapshot](../packages/api-contract/openapi.json) specifies their strict DTOs, conditional invitation disclosures, pagination and response shapes. This dated implementation supersedes earlier registration/recovery stubs while retaining initial Admin bootstrap and later finance/entitlement boundaries.
+
+Admin Membership detail includes a scoped page of upcoming/in-progress confirmed bookings. `GET memberships/:id/confirmed-bookings` supports `after` and `limit` to reach further records. The UI links each to the existing explicit booking-decision screen. A lifecycle conflict returns `CONFIRMED_BOOKINGS_REQUIRE_DECISION`; it performs no booking mutation. Purchase review links prefill the exact Purchase ID in the existing funding viewer.
+
+Activation accepts optional `startsOn` as a current/future Riyadh calendar date. Approval time and original validity are immutable. Derived states add `SCHEDULED`, `SUSPENDED` and `TERMINATED`; they never enable repeat activation. Activation also rechecks the Client’s current active state under its identity lock. Existing idempotency payload hashes remain compatible when `startsOn` is omitted.
+
+Team invitation envelopes retain the established `clientId` identifier field for compatibility with the shared setup UI; on these fixed-role Team routes it identifies the newly provisioned Staff/Coach user. Reissue returns 200 with a once-disclosed invitation, and revoke returns 204 with no body. No setup/recovery secret appears in ordinary directory, history or public acknowledgement responses.

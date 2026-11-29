@@ -239,3 +239,19 @@ The designated Technical Administrator can deploy directly to authorized product
 | M2-T04 | Separate membership and session decisions for refund, funding correction, and purchase cancellation, with same-source and membership checks | O-04/O-05/O-07/O-17. Review before enabling consequences of financial changes. |
 
 The [technical contract review](milestone-2-technical-contracts.md) classifies closure and sequencing. The [implementation plan](milestone-2-implementation-plan.md) maps those contracts to slices. Enabled paths require their applicable owner choices, a versioned effective policy and tested implementation.
+
+
+## Milestone 1 owner clarification — 29 November 2026
+
+The autonomous Business & Membership Operations mission authorizes implementation
+of S1–S4; it does not authorize production or invent unresolved policy. The owner
+explicitly selected: **M1-D01/O-02-I**, registration closed by default; closing
+blocks new starts/resends but permits valid issued proofs to finish. **M1-D02**,
+multiple current Coaches per Client with individual assignment history, independent
+of scheduled-session assignments. **M1-D03/O-08**, lifecycle changes that invalidate
+upcoming/in-progress confirmed bookings must fail until Admin makes separate
+explicit booking decisions; never cancel automatically. These answers supersede
+only those previously unresolved portions. Other financial, attendance, retention,
+production and Admin-bootstrap decisions remain as recorded. The authoritative
+[Milestone 1 tracker](milestone-1-business-operations.md) maps decisions to code and
+validation and distinguishes implementation from product acceptance.

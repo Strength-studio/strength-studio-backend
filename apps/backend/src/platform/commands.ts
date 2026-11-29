@@ -11,7 +11,7 @@ export class Commands {
   constructor(private readonly db: Database, private readonly sessions: Sessions) {}
 
   run(input: {
-    access: AccessContext; action: Action; operation?: string; key?: string; args: readonly unknown[]; targetUser?: string;
+    access: AccessContext; action: Action; operation?: string; key?: string; args: readonly unknown[]; targetUser?: string; targetUsers?: string[];
     revokeTargetSessions?: boolean;
     scope?: (tx: Transaction) => Promise<void>; write: (tx: Transaction) => Promise<Outcome>;
   }): Promise<Outcome & { executed: boolean }> {
