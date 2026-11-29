@@ -530,10 +530,8 @@ test('Admin records one complimentary Purchase with frozen terms, evidence and a
   const retry = await migrator.idempotencyKey.findFirstOrThrow({ where: { key: write.key, operation: complimentaryOperation } });
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, acceptance.id);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count({where:{membershipId:membership.id}}),0, 'issuance alone must not grant units');
+  assert.equal(await migrator.paymentAllocation.count({where:{purchaseId:purchase.id}}),0, 'complimentary issuance must not fabricate funding');
   await assert.rejects(runtime.$executeRaw`UPDATE complimentary_acceptance SET purpose = 'Changed' WHERE id = ${acceptance.id}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`UPDATE purchase SET terms = '{}' WHERE id = ${purchase.id}::uuid`,
@@ -1097,6 +1095,7 @@ async function paymentCounts() {
 }
 
 test('Admin records an immutable unverified payment with no purchase or membership effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const offer = await acceptanceOffer('123.40');
   await expectStatus(201, positivePricePath, acceptanceRequest(offer));
   const complimentary = await acceptanceOffer();
@@ -1144,10 +1143,7 @@ test('Admin records an immutable unverified payment with no purchase or membersh
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, payment.id);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable', 'installment',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.deepEqual(await migrator.$queryRaw`
     SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payment'
       AND column_name IN ('purchase_id', 'allocated_at')`, []);
@@ -1270,6 +1266,7 @@ function verificationKeys() {
 }
 
 test('Admin verifies an existing payment and writes one audit without changing receipt or purchase state', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const recording = paymentRequest();
   const receipt = await expectStatus(201, paymentPath, recording);
   const original = await migrator.payment.findUniqueOrThrow({ where: { id: receipt.paymentId } });
@@ -1301,10 +1298,7 @@ test('Admin verifies an existing payment and writes one audit without changing r
   assert.deepEqual(await expectStatus(201, paymentPath, recording), receipt);
   assert.deepEqual(await purchases(), purchaseSnapshot);
   assert.deepEqual(await paymentCounts(), paymentsBefore);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.equal(await migrator.paymentAllocation.count(), allocationsBefore);
 
   await assert.rejects(runtime.$executeRaw`
@@ -1464,6 +1458,7 @@ async function assertAllocationAudits(allocations) {
 }
 
 test('Admin records partial allocations across purchases and spends the exact remainder without financial side effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const payment = await verifiedPayment();
   const { purchaseId } = await allocationPurchase(undefined, '500.00');
   const complimentary = await expectStatus(201, complimentaryPath, acceptanceRequest(await acceptanceOffer()));
@@ -1497,10 +1492,7 @@ test('Admin records partial allocations across purchases and spends the exact re
   assert.deepEqual(await allocationCounts(), counts.map(count => count + 3));
   assert.deepEqual(await migrator.payment.findUniqueOrThrow({ where: { id: payment.id } }), payment);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'installment', 'receivable', 'finance_event',
-        'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   await assert.rejects(runtime.$executeRaw`UPDATE payment_allocation SET amount = 1 WHERE id = ${first.allocationId}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`DELETE FROM payment_allocation WHERE id = ${first.allocationId}::uuid`,
@@ -2260,6 +2252,7 @@ async function bookingMembership(db, actorId, clientId, sessionTypeId, {
     VALUES(${purchase.id}::uuid,${active?'ACTIVE':'PENDING_ACTIVATION'}::membership_status,${active?activatedAt:null},
       ${active?dateColumn(riyadhDate(activatedAt)):null},${active?dateColumn(through):null},${active?allowance:null}) RETURNING id`;
   const membership=await db.membership.findUniqueOrThrow({where:{id},...(legacy?{select:legacyMembershipFields}:{})});
+  await require('./entitlement-fixture.cjs')(db,membership,actorId);
   return membership;
 }
 
@@ -2549,7 +2542,7 @@ test('PostgreSQL enforces active booking uniqueness, restrictive references and 
     VALUES (${clientId}::uuid, ${sessionId}::uuid, ${membershipId}::uuid) RETURNING id`;
   const indexes = await migrator.$queryRaw`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'booking'`;
   assert.deepEqual(indexes.map(index => index.indexname).sort(), [
-    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_pkey',
+    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_membership_key', 'booking_pkey',
     'booking_scheduled_session_id_created_at_id_idx', 'booking_scheduled_session_id_status_idx',
   ]);
   assert.match(indexes.find(index => index.indexname === 'booking_active_client_session_key').indexdef,

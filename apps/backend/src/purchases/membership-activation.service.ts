@@ -1,3 +1,4 @@
+import { entitlementPolicy } from '../entitlements/entitlement.service';
 import { calendarDate,effectiveStatus,MembershipProjection,projectionFields } from '../memberships/state';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, MembershipStatus, Prisma, PurchaseType } from '@prisma/client';
@@ -111,6 +112,7 @@ export class MembershipActivationService {
             allocatedAmount: funding.allocatedAmount, remainingAmount: funding.remainingAmount, overrideUsed,
           },
         });
+        if(data.initialSessionAllowance!==null)await tx.entitlementEntry.create({data:{membershipId,clientId:candidate.clientId,kind:'INITIAL_GRANT',units:data.initialSessionAllowance,sourceKey:'activation:'+membershipId,activationAuditId:event.id,actorId:access.userId,auditId:event.id,policyRef:entitlementPolicy}});
         return { status: 200, reference: event.id };
       },
     });

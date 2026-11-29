@@ -1090,7 +1090,7 @@ async function dashboardBookingFixture(adminSession) {
   }).format(instant) + 'T00:00:00Z');
   async function activate(clientId, kind, expired = false) {
     const offer = await fixture.package.create({ data: { code: 'DASH-BOOK-' + randomUUID().slice(0, 8).toUpperCase() } });
-    const activatedAt = new Date(Date.now() - (expired ? 4 * 86400_000 : 0));
+    const activatedAt = new Date(Date.now() - (expired ? 4 * 86400_000 : 86400_000));
     const initialSessionAllowance = kind === 'SESSION' ? 2 : null;
     const version = await fixture.packageVersion.create({ data: {
       packageId: offer.id, version: 1, name: (expired ? 'Expired ' : '') + kind + ' booking package', description: 'Private fixture terms',
@@ -1105,6 +1105,7 @@ async function dashboardBookingFixture(adminSession) {
       membership: { create: { status: 'ACTIVE', activatedAt, validFrom: dateInRiyadh(activatedAt),
         validThrough: dateInRiyadh(new Date(+activatedAt + (expired ? 0 : 5 * 86400_000))), initialSessionAllowance } },
     }, select: { membership: true } });
+    await require('../../backend/test/entitlement-fixture.cjs')(fixture,membership,adminId);
     return membership;
   }
   const membership = await activate(clientId, 'SESSION');
@@ -1415,7 +1416,7 @@ test('Attendance in Chrome supports Coach submission and Admin read-only review,
     await browser.go(schedulingPage);
     const reviewLink = `document.querySelector('a[href="${attendanceLink(own.id)}"]')`;
     const riyadhDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: 'Asia/Riyadh' }).format(own.startsAt);
-    await browser.until(`document.querySelector('form[aria-label="Schedule filters"] input[name=from]')`, 'Admin scheduling filters');
+    await browser.until(`document.querySelector('form[aria-label="Schedule filters"] input[name=from]:enabled')`, 'Admin scheduling filters');
     await browser.evaluate(`(() => {
       const filter = document.querySelector('form[aria-label="Schedule filters"]');
       filter.elements.from.value = ${JSON.stringify(riyadhDate)};
@@ -1469,7 +1470,7 @@ test('Attendance return and reaffirmation relay preserves participant history an
   await relay(admin, 413, record + '/return', { ...intent, payload: { reason: 'x'.repeat(17_000) } });
   await relay(admin, 405, record + '/return', { allow: 'POST' });
   await relay(admin, 405, record + '/return', { method: 'PATCH', payload, allow: 'POST' });
-  await relay(admin, 404, record + '/verify', intent);
+  await relay(admin, 403, record + '/verify', intent);
   await relay(admin, 404, record + '/return/extra', intent);
   await relay(admin, 400, record + '?limit=2&limit=3');
   assert.equal(upstreamRequests, before);
@@ -2295,3 +2296,46 @@ async function loadPackageChoice(browser,id){
  await browser.until(`(()=>{if(document.querySelector('select[name=packageVersionId] option[value="${id}"]'))return true;
  const more=[...document.querySelectorAll('button')].find(b=>b.textContent==='Load more packages');if(more&&!more.disabled)more.click();return false;})()`,'package choice through pagination');
 }
+
+test('S5 relay enforces exact paths, actor/CSRF, Admin verification and Client ledger privacy', async()=>{
+ const f=await dashboardAttendanceFixture(30),m=await fixture.membership.findUniqueOrThrow({where:{id:f.confirmed.membershipId}});
+ const adminId=(await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('admin')}})).id;
+ const path=attendanceDetail(f.own.id)+'/participants/'+f.confirmed.id+'/verify';
+ const body={membershipId:m.id,expectedScheduleRevision:f.own.revision,expectedRevision:1};
+ const post={method:'POST',payload:body,headers:{'x-studio-actor':adminId}};
+ await relay(f.coach,204,attendanceDetail(f.own.id)+'/submit',{method:'POST',payload:{expectedScheduleRevision:f.own.revision,entries:[{bookingId:f.confirmed.id,expectedRevision:0,outcome:'ATTENDED'}]}});
+ await relay(f.admin,405,path,{allow:'POST'});await relay(f.admin,400,path+'?extra=yes',post);
+ await relay(f.admin,403,path,{...post,source:'https://wrong.example'});await relay(f.admin,403,path,{...post,headers:{'x-studio-actor':randomUUID()}});
+ await relay(f.coach,403,'attendance/verification-queue');
+ const pending=await relay(f.admin,200,'attendance/verification-queue?membershipId='+m.id);assert.equal(pending.items.length,1);
+ const key=randomUUID();await relay(f.admin,204,path,{...post,key});await relay(f.admin,204,path,{...post,key});await relay(f.admin,409,path,post);
+ const client=await signIn('client'),other=await signIn('clientSecond');
+ const view=await relay(client,200,'entitlements/memberships/'+m.id);assert.equal(view.balance,1);assert.equal(view.entries.length,2);assert.doesNotMatch(JSON.stringify(view),/auditId|reason|agreement|payment|commission|sourceKey/);
+ await relay(other,404,'entitlements/memberships/'+m.id);await relay(client,403,'attendance/verification-queue');
+});
+test('S5 in Chrome verifies with explicit confirmation, recovers a lost response and shows own Client balance/history',browserTest,async()=>{
+ const f=await dashboardAttendanceFixture(30),m=await fixture.membership.findUniqueOrThrow({where:{id:f.confirmed.membershipId}});
+ await relay(f.coach,204,attendanceDetail(f.own.id)+'/submit',{method:'POST',payload:{expectedScheduleRevision:f.own.revision,entries:[{bookingId:f.confirmed.id,expectedRevision:0,outcome:'ATTENDED'}]}});
+ await withChrome(origin,clientName('client'),async browser=>{
+  for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/attendance');const row=`document.querySelector('[data-booking-id="${f.confirmed.id}"]')`;
+  await browser.until(`${row} && ${row}.textContent.includes('Balance 2')`,'pending exact-Membership review');
+  await browser.evaluate(`window.s5Fetch=window.fetch;window.s5Attempts=[];window.s5Lost=false;window.fetch=async (input,options)=>{const result=await window.s5Fetch(input,options);if(String(input).endsWith('/verify')){window.s5Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(result.ok&&!window.s5Lost){window.s5Lost=true;throw new TypeError('Synthetic lost result');}}return result;};true`);
+  browser.answerNextDialog(false);await browser.evaluate(`${row}.querySelector('button').click();true`);
+  assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),0);
+  await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'review restored after cancelled confirmation');
+  browser.answerNextDialog(true);await browser.evaluate(`${row}.querySelector('button').click();true`);
+  await browser.until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry the same verification'&&!b.disabled)`,'same request recovery');
+  assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),1);
+  await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same verification').click();true`);
+  await browser.until(`document.body.textContent.includes('Attendance verified.')&&!${row}`,'verified row leaves pending queue');
+  const attempts=await browser.evaluate('window.s5Attempts');assert.equal(attempts.length,2);assert.equal(attempts[0].key,attempts[1].key);assert.equal(attempts[0].body,attempts[1].body);
+  const client=await signIn('client');for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/entitlements');const member=`document.querySelector('[data-membership-id="${m.id}"]')`;
+  await browser.until(`${member}?.textContent.includes('ledger balance 1')`,'Client own remaining units');
+  await browser.evaluate(`${member}.querySelector('button').click();true`);
+  await browser.until(`document.body.textContent.includes('CONSUMPTION')&&document.body.textContent.includes('INITIAL_GRANT')`,'immutable usage history');
+  assert.equal(await browser.evaluate(`document.body.textContent.includes('Separate Admin entitlement decision')`),false);
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s5-client-history.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+});

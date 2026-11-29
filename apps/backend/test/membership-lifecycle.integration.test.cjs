@@ -574,7 +574,7 @@ test('M1 lifecycle dates, authorization, expired extension and audit rollback re
     admin,
     randomUUID(),
   );
-  await db.$executeRaw`UPDATE membership SET activated_at=clock_timestamp()-interval '30 days',valid_from=current_date-30,valid_through=current_date-1 WHERE id=${id}::uuid`;
+  await db.$executeRaw`WITH decision_clock AS MATERIALIZED (SELECT clock_timestamp() AS instant) UPDATE membership SET activated_at=decision_clock.instant-interval '30 days',valid_from=(decision_clock.instant AT TIME ZONE 'Asia/Riyadh')::date-30,valid_through=(decision_clock.instant AT TIME ZONE 'Asia/Riyadh')::date-1 FROM decision_clock WHERE id=${id}::uuid`;
   const original = await db.membership.findUniqueOrThrow({ where: { id } });
   assert.equal(
     (await ok(200, `/memberships/${id}`, undefined, admin, undefined, 'GET'))

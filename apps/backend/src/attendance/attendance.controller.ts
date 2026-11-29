@@ -3,7 +3,7 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbidden
   ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags,
   ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { failure, RequireAction, StudioRequest } from '../platform/http';
-import { AttendanceDetailDto, AttendanceHistoryDto, AttendanceQuery, ReaffirmAttendanceDto, ReturnAttendanceDto, SubmitAttendanceDto } from './attendance.dto';
+import { AttendanceDetailDto, AttendanceHistoryDto, AttendanceQuery, VerifyAttendanceDto, ReaffirmAttendanceDto, ReturnAttendanceDto, SubmitAttendanceDto } from './attendance.dto';
 import { AttendanceService } from './attendance.service';
 
 @ApiTags('Attendance')
@@ -58,6 +58,15 @@ export class AttendanceController {
     @Body() dto: ReaffirmAttendanceDto, @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
     if (!req.is('application/json') || Object.keys(req.query).length) throw failure(400, 'INVALID_INPUT');
     await this.attendance.reaffirm({ access: req.access!, requestId: req.requestId, key }, id, bookingId, dto);
+  }
+
+  @Post(':sessionId/participants/:bookingId/verify') @RequireAction('attendance.verify') @HttpCode(204)
+  @ApiParam({name:'sessionId',schema:{type:'string',format:'uuid'}}) @ApiParam({name:'bookingId',schema:{type:'string',format:'uuid'}})
+  @ApiHeader({name:'Idempotency-Key',required:true}) @ApiOperation({summary:'Verify the latest ATTENDED revision and debit its exact Membership atomically (Admin, test capture only)'})
+  @ApiNoContentResponse() @ApiBadRequestResponse() @ApiConflictResponse()
+  async verify(@Param('sessionId',ParseUUIDPipe)id:string,@Param('bookingId',ParseUUIDPipe)bookingId:string,@Body()dto:VerifyAttendanceDto,@Headers('idempotency-key')key:string|undefined,@Req()req:StudioRequest){
+    if(!req.is('application/json')||Object.keys(req.query).length)throw failure(400,'INVALID_INPUT');
+    await this.attendance.verify({access:req.access!,requestId:req.requestId,key},id,bookingId,dto);
   }
 
   @Post(':sessionId/submit') @RequireAction('attendance.submit') @HttpCode(204)

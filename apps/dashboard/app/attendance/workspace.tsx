@@ -162,7 +162,7 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
                   setSelected(current => checked ? [...current, row.bookingId] : current.filter(id => id !== row.bookingId));
                 }} />}</td>}
             <td>{row.clientDisplayName}{row.bookingStatus === 'CANCELLED' && ' · Booking cancelled'}</td>
-            <td>{row.reviewStatus === 'RETURNED' ? 'Returned' : row.reviewStatus === 'PENDING_REVIEW' ? 'Pending review' : 'Unsubmitted'}
+            <td>{row.reviewStatus === 'VERIFIED' ? 'Verified' : row.reviewStatus === 'RETURNED' ? 'Returned' : row.reviewStatus === 'PENDING_REVIEW' ? 'Pending review' : 'Unsubmitted'}
               {row.submittedAt && <><br /><time dateTime={row.submittedAt}>{dateTime(row.submittedAt)}</time></>}</td>
             <td>{row.revision > 0 && <button type="button" className="button quiet" disabled={busy}
               aria-expanded={recordId === row.bookingId} onClick={() => setRecordId(row.bookingId)}>
@@ -258,7 +258,7 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
           <p>Returned by Admin {revision.reviewDecision.adminId} · <time dateTime={revision.reviewDecision.decidedAt}>
             {dateTime(revision.reviewDecision.decidedAt)}</time></p>
           <p><strong>Return reason:</strong> {revision.reviewDecision.reason}</p>
-        </> : <p>Pending review</p>}
+        </> : revision.verification ? <p>Verified by Admin {revision.verification.adminId} · {dateTime(revision.verification.verifiedAt)} · Membership {revision.verification.membershipId}</p> : <p>Pending review</p>}
       </li>)}
     </ol> : <p>No attendance history.</p>)}
     {history?.nextCursor && <button className="button secondary" disabled={busy}

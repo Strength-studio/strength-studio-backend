@@ -130,3 +130,18 @@ The 29 November 2026 additive migrations add the following to the integrated S2-
 | `membership_suspension` | Retained local-date intervals; an open interval can close once. No rewriting/reopening or runtime deletion |
 
 Runtime grants remain narrow; reviewed SECURITY DEFINER functions handle fixed-role account insertion and proof-bound credentials. No general identity/password/verified-email write privilege, revenue record, session deduction or financial adjustment is introduced. [Operational migration notes](milestone-1-operations.md#api-and-database-contracts) describe upgrade and recovery boundaries.
+
+## Implemented S5 records
+
+`attendance_verification`: unique Booking, unique exact revision, exact Membership,
+Admin, schedule revision, verified timestamp and applied `M23-S5-ATTENDED-v1`.
+Restrictive composite FKs bind Booking/Membership and revision/Booking. One accepted
+verification per Booking; returned/reaffirmed revisions remain in original tables.
+
+`entitlement_entry`: Membership, signed integer units, kind, durable unique source
+key, actor, audit, policy, timestamp, conditional reason and exactly one typed
+activation/verification/original-reversal source. One initial grant per Membership,
+one debit per verification and one inverse per original. SQL enforces source
+shapes, activation provenance, same-Membership inverse and nonnegative aggregate
+under the Membership lock. A deferred constraint pairs verification and debit.
+Tables have SELECT/INSERT only for `studio_api`; reporting/worker/PUBLIC denied.

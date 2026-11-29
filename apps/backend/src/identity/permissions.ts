@@ -1,6 +1,6 @@
 import { Role, StaffPermission } from '@prisma/client';
 
-export type Action = 'coach.clients.read' | 'account.self' | 'client.manage' | 'user.manage' | 'staff.grant.manage'
+export type Action = 'attendance.verify' | 'entitlement.read' | 'entitlement.adjust' | 'coach.clients.read' | 'account.self' | 'client.manage' | 'user.manage' | 'staff.grant.manage'
   | 'membership.manage' | 'studio.configure' | 'membership.activate' | 'membership.activate_exception' | 'commission.read'
   | 'catalog.read' | 'catalog.manage' | 'audit.read' | 'purchase.accept_record' | 'purchase.funding.read'
   | 'payment.record' | 'payment.verify' | 'payment.allocate'
@@ -17,6 +17,7 @@ export const staffPermissions = new Map(
 );
 
 const adminActions = new Set<Action>([
+  'attendance.verify', 'entitlement.read', 'entitlement.adjust',
   'account.self', 'client.manage', 'user.manage', 'staff.grant.manage', 'studio.configure',
   'membership.manage', 'membership.activate', 'membership.activate_exception', 'commission.read',
   'catalog.read', 'catalog.manage', 'audit.read', 'purchase.accept_record', 'purchase.funding.read',
@@ -31,7 +32,7 @@ export function hasAction(role: Role, grants: StaffPermission[], action: Action)
   if (role === Role.ADMIN) return adminActions.has(action);
   if (role === Role.COACH) return action === 'coach.clients.read' || action === 'schedule.read_own' || action === 'attendance.read' || action === 'attendance.submit'
     || action === 'attendance.reaffirm';
-  if (role === Role.CLIENT) return action === 'catalog.read';
+  if (role === Role.CLIENT) return action === 'catalog.read' || action === 'entitlement.read';
   if (role !== Role.STAFF || !staffActions.has(action)) return false;
   const permission = staffPermissions.get(action);
   return permission !== undefined && grants.includes(permission);

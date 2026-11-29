@@ -111,3 +111,15 @@ Client can manage invitations or obtain an Admin disclosure. Public endpoints
 consume only exact-stage onboarding capabilities and never grant arbitrary role,
 identity linking, account reactivation or pre-ACTIVE sessions. S1-B1 display-name
 and disablement behavior remains independent. See [implemented contracts](api-contract.md#implemented-s2-a-admin-client-onboarding).
+
+## Implemented S5 permissions
+
+| Action | Admin | Staff | Coach | Client |
+|---|---|---|---|---|
+| attendance.verify / verification queue | Yes, test capture gate for writes | Denied | Denied | Denied |
+| entitlement.read | Studio records | Denied | Denied | Own Membership/ledger, safe fields only |
+| entitlement.adjust / exact reversal | Yes, reason and immutable audit | Denied | Denied | Denied |
+
+Existing assigned-Coach attendance history now includes verification status and
+actor/time. It confers no adjustment, financial or verification authority. Legacy
+grants remain ineffective. No commission permission or private data path changes.

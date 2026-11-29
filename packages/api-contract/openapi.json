@@ -1,6 +1,332 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/attendance/verification-queue": {
+      "get": {
+        "operationId": "AttendanceQueueController_queue",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_REVIEW",
+                "RETURNED",
+                "VERIFIED"
+              ]
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "coachId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceQueuePageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin attendance review queue with exact Membership eligibility",
+        "tags": [
+          "Attendance"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships": {
+      "get": {
+        "operationId": "EntitlementController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}": {
+      "get": {
+        "operationId": "EntitlementController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}/adjustments": {
+      "post": {
+        "operationId": "EntitlementController_adjust",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}/entries/{entryId}/reverse": {
+      "post": {
+        "operationId": "EntitlementController_reverse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReversalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
     "/api/v1/users/invite": {
       "post": {
         "operationId": "OnboardingController_invite",
@@ -3319,6 +3645,78 @@
         ]
       }
     },
+    "/api/v1/attendance/sessions/{sessionId}/participants/{bookingId}/verify": {
+      "post": {
+        "operationId": "AttendanceController_verify",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bookingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify the latest ATTENDED revision and debit its exact Membership atomically (Admin, test capture only)",
+        "tags": [
+          "Attendance"
+        ]
+      }
+    },
     "/api/v1/attendance/sessions/{sessionId}/submit": {
       "post": {
         "description": "Requires database time at or after scheduled start. Production capture remains gated pending the O-09 deadline.",
@@ -4618,6 +5016,435 @@
       }
     },
     "schemas": {
+      "AttendanceReturnDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adminId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "RETURNED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "adminId",
+          "decision",
+          "reason",
+          "decidedAt"
+        ]
+      },
+      "AttendanceVerificationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adminId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "adminId",
+          "verifiedAt",
+          "membershipId",
+          "policyRef"
+        ]
+      },
+      "AttendanceQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTypeName": {
+            "type": "string"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachDisplayName": {
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduleRevision": {
+            "type": "number"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING_REVIEW",
+              "RETURNED",
+              "VERIFIED"
+            ]
+          },
+          "reviewDecision": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceReturnDto"
+              }
+            ]
+          },
+          "verification": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceVerificationView"
+              }
+            ]
+          },
+          "balance": {
+            "type": "number",
+            "nullable": true
+          },
+          "ineligibleReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "bookingId",
+          "clientId",
+          "clientDisplayName",
+          "membershipId",
+          "sessionId",
+          "sessionTypeName",
+          "coachId",
+          "coachDisplayName",
+          "startsAt",
+          "scheduleRevision",
+          "revision",
+          "submittedAt",
+          "reviewStatus",
+          "reviewDecision",
+          "verification",
+          "balance",
+          "ineligibleReason"
+        ]
+      },
+      "AttendanceQueuePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendanceQueueItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "verificationEnabled": {
+            "type": "boolean"
+          },
+          "serverTime": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "verificationEnabled",
+          "serverTime"
+        ]
+      },
+      "EntitlementMembershipView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "object",
+            "nullable": true
+          },
+          "validThrough": {
+            "type": "object",
+            "nullable": true
+          },
+          "allowance": {
+            "type": "object",
+            "nullable": true
+          },
+          "balance": {
+            "type": "object",
+            "nullable": true
+          },
+          "usedSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "usableSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "requiresGrantReview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "purchaseId",
+          "packageName",
+          "kind",
+          "status",
+          "validFrom",
+          "validThrough",
+          "allowance",
+          "balance",
+          "usedSessions",
+          "usableSessions",
+          "requiresGrantReview"
+        ]
+      },
+      "EntitlementPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementMembershipView"
+            }
+          },
+          "nextCursor": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "EntitlementEntryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "verificationId": {
+            "type": "object",
+            "nullable": true
+          },
+          "reversesId": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "units",
+          "createdAt",
+          "verificationId",
+          "reversesId"
+        ]
+      },
+      "EntitlementDetailView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "object",
+            "nullable": true
+          },
+          "validThrough": {
+            "type": "object",
+            "nullable": true
+          },
+          "allowance": {
+            "type": "object",
+            "nullable": true
+          },
+          "balance": {
+            "type": "object",
+            "nullable": true
+          },
+          "usedSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "usableSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "requiresGrantReview": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementEntryView"
+            }
+          },
+          "nextCursor": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "purchaseId",
+          "packageName",
+          "kind",
+          "status",
+          "validFrom",
+          "validThrough",
+          "allowance",
+          "balance",
+          "usedSessions",
+          "usableSessions",
+          "requiresGrantReview",
+          "entries",
+          "nextCursor"
+        ]
+      },
+      "AdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "integer",
+            "minimum": -2147483647,
+            "maximum": 2147483647
+          },
+          "expectedBalance": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADJUSTMENT",
+              "CORRECTION"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "units",
+          "expectedBalance",
+          "kind",
+          "reason"
+        ]
+      },
+      "ReversalDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "InviteDto": {
         "type": "object",
         "properties": {
@@ -6424,7 +7251,8 @@
             "enum": [
               "UNSUBMITTED",
               "PENDING_REVIEW",
-              "RETURNED"
+              "RETURNED",
+              "VERIFIED"
             ]
           },
           "submittedAt": {
@@ -6459,6 +7287,9 @@
           "returnEnabled": {
             "type": "boolean"
           },
+          "verificationEnabled": {
+            "type": "boolean"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -6476,41 +7307,9 @@
           "serverTime",
           "submissionEnabled",
           "returnEnabled",
+          "verificationEnabled",
           "items",
           "nextCursor"
-        ]
-      },
-      "AttendanceReturnDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "adminId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              "RETURNED"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "decidedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "adminId",
-          "decision",
-          "reason",
-          "decidedAt"
         ]
       },
       "AttendanceHistoryItemDto": {
@@ -6552,6 +7351,15 @@
                 "$ref": "#/components/schemas/AttendanceReturnDto"
               }
             ]
+          },
+          "verification": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceVerificationView"
+              }
+            ]
           }
         },
         "required": [
@@ -6561,7 +7369,8 @@
           "submissionKind",
           "submittedById",
           "submittedAt",
-          "reviewDecision"
+          "reviewDecision",
+          "verification"
         ]
       },
       "AttendanceHistoryDto": {
@@ -6645,6 +7454,30 @@
           "expectedRevision",
           "reviewedReturnId",
           "outcome"
+        ]
+      },
+      "VerifyAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "expectedScheduleRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "expectedScheduleRevision",
+          "expectedRevision",
+          "membershipId"
         ]
       },
       "SubmissionEntryDto": {

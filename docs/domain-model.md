@@ -95,3 +95,19 @@ erDiagram
 - **Private commission audit is a distinct access surface.** Commission records, distributions, and their audit use a restricted schema. Staff profiles do not need a separate table. Waitlist can use the participant model if enabled. A general ledger, branch entity, and push device registration are outside the initial build.
 
 See [business rules](business-rules.md) for states and locks, and [permissions](permission-matrix.md) for access boundaries.
+
+## Implemented S5 relationships
+
+```mermaid
+erDiagram
+ MEMBERSHIP ||--o{ ENTITLEMENT_ENTRY : derives_balance
+ AUDIT_LOG ||--o| ENTITLEMENT_ENTRY : authorizes_initial_grant
+ BOOKING ||--o| ATTENDANCE_VERIFICATION : verifies_once
+ ATTENDANCE_REVISION ||--o| ATTENDANCE_VERIFICATION : exact_revision
+ MEMBERSHIP ||--o{ ATTENDANCE_VERIFICATION : exact_booking_source
+ ATTENDANCE_VERIFICATION ||--o| ENTITLEMENT_ENTRY : consumes_for_SESSION
+ ENTITLEMENT_ENTRY o|--o| ENTITLEMENT_ENTRY : exact_reversal
+```
+
+The immutable activation audit bridges legacy sources. Missing/mismatched grants
+remain quarantined. Original allowance is evidence, not an independent balance.

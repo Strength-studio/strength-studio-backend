@@ -15,6 +15,13 @@ export function useOperations(actor: Actor) {
     [pending, setPending] = useState(false);
   function setMessage(value: string) {
     const errors: Record<string, string> = {
+      INSUFFICIENT_ENTITLEMENT: 'There are insufficient units on this exact Membership. Resolve through a separate approved entitlement decision, then retry.',
+      ENTITLEMENT_BALANCE_CHANGED: 'The balance changed. Refresh and review before submitting again.',
+      ENTITLEMENT_GRANT_REVIEW_REQUIRED: 'The original grant requires Admin reconciliation; units remain unavailable.',
+      ATTENDANCE_STATE_CONFLICT: 'Attendance was returned or already verified. Refresh its latest history.',
+      MEMBERSHIP_EXPIRED: 'This Membership has expired. Verification was rejected without a debit.',
+      MEMBERSHIP_SUSPENDED: 'This Membership is suspended. Verification was rejected without a debit.',
+      MEMBERSHIP_TERMINATED: 'This Membership was terminated. Verification was rejected without a debit.',
       INVALID_INPUT: 'Check the form fields and try again.',
       TEAM_IDENTITY_CONFLICT:
         'This email already belongs to an account. Review that account before provisioning.',

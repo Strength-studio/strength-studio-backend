@@ -90,3 +90,27 @@ Use the [scoped FK and ownership map](data-dictionary.md#scoped-foreign-keys-and
 - Exercise every denied commission surface in the [permission matrix](permission-matrix.md). Lose Redis after enqueue and restore from backup with delivery disabled.
 
 Reference: [PostgreSQL explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html), [range exclusions](https://www.postgresql.org/docs/current/rangetypes.html).
+
+## Implemented S5 accounting boundary — 29 November 2026
+
+The owner's M2/M3 mission authorizes ATTENDED verification and atomic rejection
+of insufficient/ineligible entitlement. For this initial scope current expiry,
+suspension/termination and the full served interval/type must all be eligible;
+service-time-only late-expiry exceptions remain disabled. SESSION verification
+consumes exactly one unit from the Booking's immutable Membership; TIME consumes
+none. Production capture/deadline and other O-09 exception gates remain closed.
+
+Balances derive only from append-only entitlement entries. Activation creates
+one frozen initial grant tied to its activation audit. Evidence-matching legacy
+grants are adopted; missing/mismatched sources are quarantined, with zero usable
+units and an explicit review flag. No historical attendance is auto-verified.
+Expiry changes usability without deleting units; an approved extension uses the
+existing lifecycle contract. Explicit adjustments/reversals retain original facts.
+
+Confirmation headroom = ledger balance minus confirmed, non-cancelled-session
+Bookings without a verification. Verification replaces one outstanding commitment
+with one consumption; it never counts both. Occupancy remains independent.
+All writes use Membership-before-session locks, post-lock validation and database
+time; decision/debit/audit/idempotency commit atomically. Deferred SQL constraints
+reject a SESSION verification without its debit. Domain uniqueness survives HTTP
+retry expiry. Runtime roles cannot update/delete verification/ledger records.

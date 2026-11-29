@@ -113,6 +113,8 @@ enum AuditAction {
   ATTENDANCE_SUBMITTED
   ATTENDANCE_RETURNED
   ATTENDANCE_REAFFIRMED
+  ATTENDANCE_VERIFIED
+  ENTITLEMENT_ADJUSTED
 
   @@map("audit_action")
 }
@@ -135,6 +137,8 @@ enum AuditTarget {
   BOOKING
   ATTENDANCE_REVISION
   ATTENDANCE_REVIEW_DECISION
+  ATTENDANCE_VERIFICATION
+  ENTITLEMENT_ENTRY
 
   @@map("audit_target")
 }
@@ -167,6 +171,8 @@ model User {
   paymentAllocations PaymentAllocation[]
   membershipChanges MembershipLifecycleEvent[]
   attendanceRevisions AttendanceRevision[]
+  attendanceVerifications AttendanceVerification[]
+  entitlementEntries EntitlementEntry[]
   attendanceReviewDecisions AttendanceReviewDecision[]
 
   @@map("app_user")
@@ -180,6 +186,7 @@ model ClientProfile {
   purchases   Purchase[]
   payments    Payment[]
   bookings    Booking[]
+  entitlementEntries EntitlementEntry[]
   coachAssignments ClientCoachAssignment[]
 
   @@map("client_profile")
@@ -291,6 +298,8 @@ model AuditLog {
   @@index([actorId])
   @@index([targetType, targetId, createdAt])
   @@index([requestId])
+  entitlementEvidence EntitlementEntry[] @relation("EntitlementAudit")
+  initialGrants EntitlementEntry[] @relation("GrantAudit")
   @@map("audit_log")
 }
 
@@ -498,6 +507,8 @@ model Membership {
   resumeOn DateTime? @map("resume_on") @db.Date
   terminatedAt DateTime? @map("terminated_at") @db.Timestamptz(6)
   lifecycleRevision Int @default(0) @map("lifecycle_revision")
+  entitlementEntries EntitlementEntry[]
+  attendanceVerifications AttendanceVerification[]
   lifecycle MembershipLifecycleEvent[]
   suspensions MembershipSuspension[]
 
@@ -528,6 +539,7 @@ model Booking {
   membership         Membership       @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   // booking_id is unique in SQL. Prisma represents the compound relation as a list.
+  verification AttendanceVerification?
   attendanceParticipants AttendanceParticipant[]
 
   @@unique([id, scheduledSessionId], map: "booking_id_scheduled_session_id_key")
@@ -578,6 +590,7 @@ model AttendanceRevision {
   submittedAt    DateTime @map("submitted_at") @db.Timestamptz(6)
   participant AttendanceParticipant @relation(fields: [bookingId], references: [bookingId], onDelete: Restrict, onUpdate: NoAction)
   submittedBy User @relation(fields: [submittedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  verification AttendanceVerification?
   reviewDecision AttendanceReviewDecision?
 
   @@unique([bookingId, revision])
@@ -795,4 +808,54 @@ model MembershipSuspension {
  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
  @@index([membershipId,startsOn])
  @@map("membership_suspension")
+}
+
+
+model AttendanceVerification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String @unique @map("booking_id") @db.Uuid
+  revisionId String @unique @map("revision_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  scheduleRevision Int @map("schedule_revision")
+  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamptz(6)
+  policyRef String @map("policy_ref")
+  booking Booking @relation(fields:[bookingId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  revision AttendanceRevision @relation(fields:[revisionId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  membership Membership @relation(fields:[membershipId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  admin User @relation(fields:[adminId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  entry EntitlementEntry?
+  @@index([membershipId])
+  @@index([adminId])
+  @@map("attendance_verification")
+}
+
+model EntitlementEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  kind String @db.VarChar(24)
+  units Int
+  sourceKey String @unique @map("source_key")
+  activationAuditId String? @unique @map("activation_audit_id") @db.Uuid
+  verificationId String? @unique @map("verification_id") @db.Uuid
+  reversesId String? @unique @map("reverses_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  auditId String @map("audit_id") @db.Uuid
+  policyRef String @map("policy_ref")
+  reason String? @db.VarChar(1000)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  client ClientProfile @relation(fields:[clientId],references:[userId],onDelete:Restrict,onUpdate:NoAction)
+  membership Membership @relation(fields:[membershipId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  actor User @relation(fields:[actorId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  audit AuditLog @relation("EntitlementAudit", fields:[auditId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  activationAudit AuditLog? @relation("GrantAudit", fields:[activationAuditId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  verification AttendanceVerification? @relation(fields:[verificationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  original EntitlementEntry? @relation("EntitlementReversal",fields:[reversesId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  reversal EntitlementEntry? @relation("EntitlementReversal")
+  @@index([membershipId,createdAt,id])
+  @@index([clientId])
+  @@index([actorId])
+  @@index([auditId])
+  @@map("entitlement_entry")
 }

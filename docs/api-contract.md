@@ -400,3 +400,44 @@ Admin Membership detail includes a scoped page of upcoming/in-progress confirmed
 Activation accepts optional `startsOn` as a current/future Riyadh calendar date. Approval time and original validity are immutable. Derived states add `SCHEDULED`, `SUSPENDED` and `TERMINATED`; they never enable repeat activation. Activation also rechecks the Client’s current active state under its identity lock. Existing idempotency payload hashes remain compatible when `startsOn` is omitted.
 
 Team invitation envelopes retain the established `clientId` identifier field for compatibility with the shared setup UI; on these fixed-role Team routes it identifies the newly provisioned Staff/Coach user. Reissue returns 200 with a once-disclosed invitation, and revoke returns 204 with no body. No setup/recovery secret appears in ordinary directory, history or public acknowledgement responses.
+
+## Implemented S5 attendance verification and session ledger — 29 November 2026
+
+`GET /attendance/verification-queue` is Admin-only (`attendance.verify`). Filters:
+`status` (PENDING_REVIEW default, RETURNED, VERIFIED), Client/Coach/Membership UUID,
+`from` inclusive / `until` exclusive UTC timestamps and `limit` 1–100 / scoped
+`after` Booking cursor. It returns persisted revision/Booking/Membership context,
+server-clock eligibility and balance, source history links and capture availability.
+
+`POST /attendance/sessions/{sessionId}/participants/{bookingId}/verify` requires
+Admin, JSON, Idempotency-Key, expected schedule/revision and exact `membershipId`.
+Success 204 means decision, one SESSION debit (TIME: none), audit and retry result
+committed together. Latest pending ATTENDED only. Returned/unsubmitted/stale,
+cancelled, changed attribution, currently expired/suspended/terminated/scheduled,
+invalid service interval/type, missing initial grant or insufficient units fails
+atomically. No production configuration enables capture. Replaying the successful
+key returns the original result under current authorization; a new key cannot
+verify the same Booking twice. Return/reaffirmation history remains immutable;
+verified revisions cannot be returned/reaffirmed through ordinary commands.
+
+`GET /entitlements/memberships` and `GET /entitlements/memberships/{id}` use
+`entitlement.read`: Admin or own Client. List accepts optional Admin `clientId`
+and scoped cursor/limit. Detail paginates immutable entries and exposes original
+allowance, net verified usage, ledger balance, usable balance, lifecycle/validity
+and missing-grant review state. TIME has null numerical fields. Client responses
+exclude internal reasons, audit, agreement and financial information.
+
+`POST /entitlements/memberships/{id}/adjustments` requires Admin-only
+`entitlement.adjust`, signed nonzero integer `units`, `expectedBalance`, kind
+ADJUSTMENT/CORRECTION and reason. `POST .../{id}/entries/{entryId}/reverse`
+requires a reason and appends one exact same-Membership inverse; no duplicate
+or negative resulting balance. These are separate explicit service decisions,
+never automatic financial or attendance corrections. All writes require JSON,
+no query and Idempotency-Key; adjustments return 201 `{entryId}`.
+
+Dashboard `/attendance` provides the Admin queue, filters, immutable history,
+individual explicit confirmation and same-key recovery. `/entitlements` provides
+own Client views and Admin adjustments/reversals. No bulk verification is exposed.
+New relay writes require exact Origin/Host, session CSRF and actor binding, bounded
+JSON, exact path/method/query and current backend authorization. Account changes
+conceal the workspace and deny further commands.

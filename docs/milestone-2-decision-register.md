@@ -255,3 +255,28 @@ only those previously unresolved portions. Other financial, attendance, retentio
 production and Admin-bootstrap decisions remain as recorded. The authoritative
 [Milestone 1 tracker](milestone-1-business-operations.md) maps decisions to code and
 validation and distinguishes implementation from product acceptance.
+
+## M2/M3 implementation authorization — 29 November 2026
+
+The owner explicitly authorized the M2/M3 program and subsequently authorized
+using unmerged PR #8's exact head in separate milestone worktrees/Draft PRs. The
+mission settles the bounded S5 behavior: latest ATTENDED only, one SESSION unit,
+TIME without units, atomically reject insufficient/ineligible/currently expired
+or suspended/terminated Memberships, preserve exact Booking/Membership, separate
+reasoned adjustments, immutable source ledger and no production capture. This
+supersedes planning-only gates for that exact scope, not unapproved options in
+the historical O-09 workshop. Deadlines, new outcomes/chargeability, full attendance
+correction, cancelled-record transitions, notification recipients and retention
+remain unresolved. The new [program report](milestones-2-3-implementation-report.md)
+tracks all O-01–O-17 and M1 decisions and the delivery evidence.
+
+### M23-D01–D03 — subsequent explicit owner answers
+
+The owner approved: O-08 Client booking/change **request** workflows with no
+reservation before Admin approval and no confirmed Booking mutation before the
+change decision; waitlist/timed holds stay disabled. O-04 excess authorized payment
+converts to credit only through an explicit separate Admin decision; manual-credit
+cash refunds remain gated. O-11 internal-test in-app events/recipients: own Client
+Membership lifecycle, booking decisions, installment changes and verified attendance;
+assigned Coach schedule changes and attendance returns. Real email and production
+delivery remain disabled. See the dated program report for the precise boundary.
