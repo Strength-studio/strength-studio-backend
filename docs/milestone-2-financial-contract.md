@@ -45,6 +45,7 @@ cross-Client transfer is accepted.
 | CREDIT_APPLY | 0 | − | + | 0 | 0 |
 | CREDIT_DECREASE | 0 | − | 0 | 0 | 0 |
 | RECEIVABLE_ADJUSTMENT (approved reduction) | 0 | 0 | 0 | − | 0 |
+| PAYMENT_ADJUSTMENT (reasoned authorized receipt-principal correction) | Signed delta | 0 | 0 | 0 | Signed delta |
 | PAYMENT_REVERSAL (authorized source correction) | − | 0 | 0 | 0 | − |
 | REFUND_PAID, source UNAPPLIED | − | 0 | 0 | 0 | − |
 | REFUND_PAID, source CREDIT | 0 | − | 0 | 0 | − |
@@ -110,3 +111,14 @@ independent conservation/receivable reconciliation tests. Bounded scoped reads,
 functional Admin/Client workflows and browser confirmation/retry tests accompany
 the migration. Roll forward or drain financial writers before rollback; never
 remove source records, posting history or applied migration evidence.
+
+Receipt-principal corrections preserve the original reported amount and physical
+identity root. A source-linked Admin-initiated/authorized correction records a
+signed delta and reviewed external evidence/reference or explicit reasoned
+exception. It never edits the original receipt, verification or authorization and
+never performs an external refund. The effective authorized principal, cash and
+unapplied projections use that delta. Reject reductions that would consume funds
+already allocated/converted/refunded/reserved; those dependencies need separate
+explicit resolution first. An exact source-linked reversal restores the original
+effect once. New effective principal stays within positive SAR precision/caps.
+This is a financial-posting correction, not an editable receipt-facts workflow.

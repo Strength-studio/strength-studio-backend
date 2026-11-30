@@ -158,3 +158,14 @@ S5 introduces the Admin verification queue at `/attendance` and own Client/Admin
 session history at `/entitlements`. Verification remains test-gated; no production
 attendance or external delivery is enabled. Current implemented contracts appear
 in the dated S5 section of the [API contract](docs/api-contract.md).
+
+## M2 financial integrity checkpoint
+
+`/financial-integrity` provides explicit receipt authorization, source-linked credit,
+correction and externally reconciled refund workflows; `/finance` provides immutable
+installments and receivables. Clients receive own safe history. See the
+[implementation report](docs/milestones-2-3-implementation-report.md) and
+[financial contract](docs/milestone-2-financial-contract.md). Run all backend
+integration files with `pnpm test:integration`; run built Dashboard HTTP/Chrome
+suites with `STUDIO_TEST_CHROME=/path/to/chrome pnpm test:dashboard`. Use disposable
+loopback PostgreSQL fixtures. Production activity remains unauthorized.

@@ -9,7 +9,7 @@ type Client = { id: string; displayName: string; email: string; accountState: st
 type Page<T> = { items: T[]; nextCursor: string | null };
 type AuditEvent = { id: string; createdAt: string; actorId: string | null; action: string; targetType: string; targetId: string; requestId: string | null; reason: string | null };
 const cents = (value: string) => { const [whole, fraction = ''] = value.split('.'); return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')); };
-type Receipt = { intent?: CatalogWrite; id?: string; verify?: CatalogWrite; verified?: boolean; allocate?: CatalogWrite; allocated?: boolean };
+type Receipt = { intent?: CatalogWrite; id?: string; verify?: CatalogWrite; verified?: boolean; authorize?: CatalogWrite; authorized?: boolean; allocate?: CatalogWrite; allocated?: boolean };
 
 export function CommercialWorkspace() {
   const [accessFailure, setAccessFailure] = useState<401 | 403 | null>(null);
@@ -28,6 +28,8 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
   const [agreementMethod, setAgreementMethod] = useState('SIGNED_AGREEMENT');
   const [agreementEvidence, setAgreementEvidence] = useState(''), [purpose, setPurpose] = useState('');
   const [amount, setAmount] = useState(''), [method, setMethod] = useState('BANK_TRANSFER');
+  const [authorizationReason,setAuthorizationReason]=useState('');
+  const [namespaceId,setNamespaceId]=useState(''),[identifier,setIdentifier]=useState('');
   const [reference, setReference] = useState(''), [evidence, setEvidence] = useState('');
   const [purchaseId, setPurchaseId] = useState(''), [paymentId, setPaymentId] = useState('');
   const [funding, setFunding] = useState<PurchaseFunding | null>(null), [membership, setMembership] = useState<MembershipState | null>(null);
@@ -130,7 +132,7 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
     await reading(async () => {
       const checkpoint = receipt.current;
       checkpoint.intent ??= newWrite('payments', { clientId, intakeId: crypto.randomUUID(), amount, currency: 'SAR', method,
-        receivedAt: new Date().toISOString(), ...(reference.trim() ? { reference: reference.trim() } : {}), ...(evidence.trim() ? { evidence: evidence.trim() } : {}) });
+        receivedAt: new Date().toISOString(), ...(namespaceId||identifier?{receiptNamespaceId:namespaceId,receiptIdentifier:identifier}:{}), ...(reference.trim() ? { reference: reference.trim() } : {}), ...(evidence.trim() ? { evidence: evidence.trim() } : {}) });
       setPaymentStarted(true);
       if (!checkpoint.id) {
         let result: { paymentId?: string };
@@ -147,13 +149,18 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
         const intent = checkpoint.verify;
         await current(signal => write(intent, signal)); checkpoint.verified = true;
       }
-      if (!checkpoint.allocated) {
-        checkpoint.allocate ??= newWrite(`payments/${checkpoint.id}/allocations`, { purchaseId, amount: JSON.parse(checkpoint.intent.body).amount });
-        const intent = checkpoint.allocate;
-        await current(signal => write(intent, signal)); checkpoint.allocated = true;
-      }
       await refresh();
-      setNotice('Payment recorded, verified and allocated. Membership activation is a separate Admin action.');
+      setNotice('Receipt recorded and verified. Review its evidence and duplicate identity before separate spending authorization.');
+    });
+  }
+
+  async function authorizeAndAllocate(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();if(!receipt.current.verified||!authorizationReason.trim()||!window.confirm('Authorize this verified receipt for spending, then allocate the displayed amount to this purchase?'))return;
+    await reading(async()=>{
+      const checkpoint=receipt.current;
+      if(!checkpoint.authorized){checkpoint.authorize??=newWrite(`payments/${checkpoint.id}/authorize`,{evidenceExceptionReason:authorizationReason.trim()});const intent=checkpoint.authorize;await current(signal=>write(intent,signal));checkpoint.authorized=true;}
+      if(!checkpoint.allocated){checkpoint.allocate??=newWrite(`payments/${checkpoint.id}/allocations`,{purchaseId,amount:JSON.parse(checkpoint.intent!.body).amount});const intent=checkpoint.allocate;await current(signal=>write(intent,signal));checkpoint.allocated=true;}
+      await refresh();setNotice('Payment explicitly authorized and allocated. Membership activation is a separate Admin action.');
     });
   }
 
@@ -188,7 +195,7 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
       </form>
     </> : <>
       <p>Purchase ID: <code data-purchase-id="">{purchaseId}</code> · Client: {client?.displayName}</p>
-      {paymentId && <p>Payment ID: <code data-payment-id="">{paymentId}</code> · {receipt.current.allocated ? 'Allocated' : receipt.current.verified ? 'Verified; allocation pending' : 'Recorded; verification pending'}</p>}
+      {paymentId && <p>Payment ID: <code data-payment-id="">{paymentId}</code> · {receipt.current.allocated ? 'Allocated' : receipt.current.verified ? 'Verified; spending authorization pending' : 'Recorded; verification pending'}</p>}
       {paymentId && <a href="/purchase-funding" target="_blank" rel="noopener noreferrer">Review the purchase in Purchase funding using its ID</a>}
       <p className="muted">Keep this workflow open until finished. Copy the identifiers before leaving; this browser does not store agreement or receipt details after navigation.</p>
       {!funding && complimentary && <div>
@@ -201,10 +208,16 @@ function CommercialWorkflow({ onAccessFailure }: { onAccessFailure: (status: 401
           <option value="CASH">Cash</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MADA">Mada</option><option value="STC_PAY">STC Pay</option></select></label>
         <label>Payment reference (optional)<input name="reference" maxLength={200} value={reference} onChange={event => setReference(event.target.value)} disabled={busy || paymentStarted} /></label>
         <label>Payment evidence (optional)<textarea name="evidence" maxLength={2000} value={evidence} onChange={event => setEvidence(event.target.value)} disabled={busy || paymentStarted} /></label>
+        <label>Controlled receipt namespace ID (optional)<input value={namespaceId} disabled={busy||paymentStarted} onChange={e=>setNamespaceId(e.target.value)}/></label><label>Exact physical receipt identifier (with namespace)<input value={identifier} maxLength={200} disabled={busy||paymentStarted} onChange={e=>setIdentifier(e.target.value)}/></label>
         <button className="button primary" disabled={busy || !/^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/.test(amount) || /^0(?:\.0+)?$/.test(amount)}>
-          {paymentStarted ? 'Retry remaining payment steps' : 'Record, verify and allocate payment'}</button>
+          {paymentStarted ? 'Retry receipt verification' : 'Record and verify payment'}</button>
       </form>}
-      {funding && <><dl className="terms"><div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div><div><dt>Allocated</dt><dd>{money(funding.allocatedAmount)}</dd></div>
+      {receipt.current.verified&&(!receipt.current.allocated||!!error)&&<form onSubmit={authorizeAndAllocate}>
+        <label>Evidence and duplicate-source review<input name="authorizationReason" required maxLength={1000} value={authorizationReason} disabled={busy||!!receipt.current.authorize} onChange={e=>setAuthorizationReason(e.target.value)}/></label>
+        <p>Receipt {paymentId} · {amount} SAR · purchase {purchaseId}. This provisional intake requires a reasoned evidence review.</p>
+        <button disabled={busy||!authorizationReason.trim()}>Authorize and allocate verified payment</button>
+      </form>}
+      {funding && (complimentary||receipt.current.allocated)&&<><dl className="terms"><div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div>{funding.effectiveObligationAmount&&<div><dt>Corrected obligation</dt><dd>{money(funding.effectiveObligationAmount)}</dd></div>}<div><dt>Allocated</dt><dd>{money(funding.allocatedAmount)}</dd></div>
         <div><dt>Remaining</dt><dd>{money(funding.remainingAmount)}</dd></div><div><dt>Funding status</dt><dd>{funding.fundingStatus}</dd></div></dl>
         <MembershipActivation key={activationRevision} funding={funding} membership={membership} signal={transport.current.signal}
           onBusy={value => { if (active.current) setBusy(value); }} onAccessFailure={failed}

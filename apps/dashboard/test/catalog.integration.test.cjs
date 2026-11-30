@@ -568,6 +568,40 @@ test('real catalog commands preserve roles, history and conflict codes through t
   assert((await relay(admin, 200, path + '/management')).items.some(item => item.sessionTypes.some(type => type.id === sessionTypeId)));
 });
 
+test('S7 financial relays enforce exact paths, CSRF, actor binding and own Client redaction',async()=>{
+ const f=await s1Fixture(),headers={'x-studio-actor':f.adminUser.id},path='finance/clients/'+f.client.id+'/credit',body={amount:'25.00',reason:'Private internal credit reason'};
+ await relay(f.admin,405,path,{allow:'POST'});await relay(f.admin,403,path,{method:'POST',payload:body,headers,source:'https://wrong.example'});await relay(f.admin,403,path,{method:'POST',payload:body,headers:{'x-studio-actor':randomUUID()}});await relay(f.admin,400,path,{method:'POST',payload:{...body,balance:'999'},headers});
+ const lot=await relay(f.admin,201,path,{method:'POST',payload:body,headers}),client=await signIn('client'),other=await signIn('clientSecond');
+ const safe=await relay(client,200,'finance/credit-lots/'+lot.creditLotId);assert.equal(safe.balanceAmount,'25.00');assert.doesNotMatch(JSON.stringify(safe),/Private internal|actorId|reason|auditId|commission/);
+ await relay(other,404,'finance/credit-lots/'+lot.creditLotId);await relay(await signIn('coach'),403,'finance/credit-lots');await relay(client,403,'finance/reconciliation');await relay(f.admin,404,'finance/refunds/not-a-uuid');
+ const html=await(await fetch(origin+'/financial-integrity',{headers:{cookie:f.admin.cookie}})).text();assert.match(html,/Financial integrity/);assert(!html.includes(f.admin.cookie.split('=')[1]));
+});
+test('S7 in Chrome confirms manual credit, recovers a lost result once and shows own Client credit without Admin controls',browserTest,async()=>{
+ const f=await s1Fixture();
+ await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/financial-integrity');
+  const form=`[...document.querySelectorAll('form')].find(f=>f.querySelector('h3')?.textContent==='Grant manual noncash credit')`;
+  await browser.until(`${form}?.querySelector('fieldset:not(:disabled)')`,'credit controls');
+  await browser.evaluate(`(()=>{const f=${form};for(const [name,value] of Object.entries({clientId:'${f.client.id}',amount:'12.34',reason:'Private credit approval note'})){const e=f.querySelector('[name='+name+']');e.value=value;}return true;})()`);
+  await browser.evaluate(`window.dispatchEvent(new Event('focus'));true`);
+  await browser.until(`document.querySelector('.m1-operations:not([hidden])')`,'same identity revalidated');
+  assert.equal(await browser.evaluate(`${form}.querySelector('[name=clientId]').value`),f.client.id);
+  await browser.evaluate(`window.s7Fetch=window.fetch;window.s7Attempts=[];window.s7Lost=false;window.fetch=async(input,options)=>{const r=await window.s7Fetch(input,options);if(String(input).endsWith('/credit')){window.s7Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(r.ok&&!window.s7Lost){window.s7Lost=true;throw new TypeError('Lost credit result');}}return r;};true`);
+  browser.answerNextDialog(true);await browser.evaluate(`${form}.requestSubmit();true`);
+  const retry=`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same financial request')`;
+  await browser.until(`${retry}&&!${retry}.disabled`,'same credit recovery');await browser.evaluate(`${retry}.click();true`);
+  await browser.until(`!${retry}`,'credit result confirmed');
+  const attempts=await browser.evaluate('window.s7Attempts');assert.equal(attempts.length,2);assert.equal(attempts[0].key,attempts[1].key);assert.equal(attempts[0].body,attempts[1].body);
+  const posts=await fixture.financeEntry.findMany({where:{clientId:f.client.id,reason:'Private credit approval note'}});assert.equal(posts.length,1);assert.equal(posts[0].amount.toFixed(2),'12.34');
+  const client=await signIn('client');for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);
+  await browser.go('/financial-integrity');await browser.until(`document.querySelector('select:not(:disabled)')`,'own financial history');
+  await browser.evaluate(`(()=>{const e=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'credit-lots');e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  await browser.until(`document.querySelector('tbody')?.textContent.includes('${posts[0].creditLotId}')`,'own credit lot');
+  assert.equal(await browser.evaluate(`document.body.textContent.includes('Private credit approval note')||document.body.textContent.includes('Grant manual noncash credit')`),false);
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s7-own-credit.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+});
 const fundingPage = '/purchase-funding';
 const fundingRoute = id => 'purchases/' + id + '/funding';
 const activationRoute = id => 'purchases/' + id + '/activate-membership';
@@ -599,9 +633,11 @@ async function fundingFixtures() {
         intakeId: randomUUID(), clientId: client.id, recordedById: admin.id, amount: allocated, currency: 'SAR',
         method: 'CASH', status: 'VERIFIED', receivedAt: new Date(), verifiedById: admin.id, verifiedAt: new Date(),
       } });
-      await fixture.$executeRaw`
-        INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-        VALUES (${payment.id}::uuid, ${purchase.id}::uuid, ${allocated}::numeric, ${admin.id}::uuid)`;
+      await require('../../backend/test/payment-authorization-fixture.cjs')(fixture,payment.id,admin.id);
+      if(name==='overfunded')await fixture.$executeRaw`ALTER TABLE payment_allocation DISABLE TRIGGER payment_guard_allocation`;
+      try {await fixture.$executeRaw`
+        INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by,currency)
+        VALUES (${payment.id}::uuid, ${purchase.id}::uuid, ${allocated}::numeric, ${admin.id}::uuid,'SAR')`;}finally{if(name==='overfunded')await fixture.$executeRaw`ALTER TABLE payment_allocation ENABLE TRIGGER payment_guard_allocation`;}
     }
   }
   return purchases;
@@ -922,8 +958,10 @@ test('Membership activation in Chrome reports stale funding and can refresh befo
       currency: 'SAR', method: 'CASH', status: 'VERIFIED', receivedAt: new Date(),
       verifiedById: purchase.acceptedById, verifiedAt: new Date(),
     } });
-    await fixture.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-      VALUES (${payment.id}::uuid, ${purchase.id}::uuid, 1, ${purchase.acceptedById}::uuid)`;
+    await require('../../backend/test/payment-authorization-fixture.cjs')(fixture,payment.id,purchase.acceptedById);
+    await fixture.$executeRaw`ALTER TABLE payment_allocation DISABLE TRIGGER payment_guard_allocation`;
+    try{await fixture.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by,currency)
+      VALUES (${payment.id}::uuid, ${purchase.id}::uuid, 1, ${purchase.acceptedById}::uuid,'SAR')`;}finally{await fixture.$executeRaw`ALTER TABLE payment_allocation ENABLE TRIGGER payment_guard_allocation`;}
     await browser.evaluate(`document.querySelector('.activation-confirmation button[type=submit]').click(); true`);
     const alert = text => `document.querySelector('[role=alert]')?.textContent.includes("${text}")`;
     await browser.until(alert('Activation could not proceed'), 'stale funding error');
@@ -1619,6 +1657,7 @@ test('S1-A commercial page and relay enforce Admin, exact methods, CSRF, input a
   const verify = { method: 'POST', key: randomUUID(), payload: {} };
   await relay(f.admin, 200, `payments/${paymentId}/verify`, verify);
   await relay(f.admin, 200, `payments/${paymentId}/verify`, verify);
+  await relay(f.admin,200,`payments/${paymentId}/authorize`,{method:'POST',payload:{evidenceExceptionReason:'Explicit fixture source evidence and duplicate review'}});
   assert.equal((await relay(f.admin, 409, `payments/${paymentId}/allocations`, { method: 'POST', payload: { purchaseId, amount:'20.01' } })).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
   const allocation = { method:'POST', key:randomUUID(), payload:{ purchaseId, amount:'20.00' } };
   const allocated = await relay(f.admin,201,`payments/${paymentId}/allocations`,allocation);
@@ -1632,7 +1671,7 @@ test('S1-A commercial page and relay enforce Admin, exact methods, CSRF, input a
     const page=await relay(f.admin,200,`purchases/${purchaseId}/audit?limit=2`+(cursor?'&after='+cursor:''));
     events.push(...page.items);cursor=page.nextCursor;
   } while(cursor);
-  assert.equal(events.length,5);
+  assert.equal(events.length,6);
   assert(events.every(x=>Object.keys(x).sort().join(',')==='action,actorId,createdAt,id,reason,requestId,targetId,targetType'));
   for(const role of ['auditOnly','client','coach']) await relay(await signIn(role),403,`purchases/${purchaseId}/audit`);
   await relay(f.admin,400,`purchases/${purchaseId}/audit?limit=51`);
@@ -1657,7 +1696,7 @@ test('S1-A in Chrome resumes every interrupted command and read, activates expli
     await set('clientId',f.client.id,'change');await set('packageVersionId',f.version.id,'change');
     await set('agreementEvidence','Signed synthetic agreement');await set('purpose','S1-A browser regression');
     await browser.evaluate(`(()=>{window.s1Fetch=window.fetch;window.s1Requests=[];window.s1Fail='acceptance';window.fetch=async(input,options)=>{
-      const url=String(input);const stage=url==='/api/studio/v1/purchases/positive-price'?'acceptance':url==='/api/studio/v1/payments'?'record':/payments\\/[^/]+\\/verify$/.test(url)?'verify':/payments\\/[^/]+\\/allocations$/.test(url)?'allocate':/activate-membership$/.test(url)?'activation':/\\/funding$/.test(url)?'funding':/\\/membership$/.test(url)?'membership':/\\/audit[?]/.test(url)?'audit':null;
+      const url=String(input);const stage=url==='/api/studio/v1/purchases/positive-price'?'acceptance':url==='/api/studio/v1/payments'?'record':/payments\\/[^/]+\\/verify$/.test(url)?'verify':/payments\\/[^/]+\\/authorize$/.test(url)?'authorize':/payments\\/[^/]+\\/allocations$/.test(url)?'allocate':/activate-membership$/.test(url)?'activation':/\\/funding$/.test(url)?'funding':/\\/membership$/.test(url)?'membership':/\\/audit[?]/.test(url)?'audit':null;
       if(stage)window.s1Requests.push({stage,key:options?.headers?.['Idempotency-Key'],body:options?.body});
       if(stage&&stage===window.s1Csrf){window.s1Csrf=null;return Response.json({code:'CSRF_DENIED'},{status:403});}
       const result=await window.s1Fetch(input,options);if(stage&&stage===window.s1Fail&&result.ok){window.s1Fail=null;throw new TypeError('Synthetic lost response');}return result;};return true})()`);
@@ -1666,17 +1705,21 @@ test('S1-A in Chrome resumes every interrupted command and read, activates expli
     assert.equal(await fixture.purchase.count({where:{packageVersionId:f.version.id}}),1);
     await browser.until(button('Retry same acceptance'),'retry acceptance');
     await browser.until(`document.querySelector('[name=amount]:enabled')`,'payment form');
-    for(const stage of ['record','verify','allocate','funding','membership']) {
+    for(const stage of ['record','verify']) {
       if(stage==='verify') {
         await browser.evaluate(`window.s1Csrf='verify';true`);
-        await browser.until(button('Retry remaining payment steps'),'CSRF rejection');
+        await browser.until(button('Retry receipt verification'),'CSRF rejection');
         await browser.until(`document.querySelector('[role=alert]')?.textContent.includes('CSRF_DENIED') && document.querySelector('[data-payment-id]')`,'preserved workflow after CSRF rejection');
       }
       await browser.evaluate(`window.s1Fail=${JSON.stringify(stage)};true`);
-      await browser.until(button(stage==='record'?'Record, verify and allocate payment':'Retry remaining payment steps'),stage+' submit');
-      await browser.until(`document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Retry remaining payment steps'&&!b.disabled)`,stage+' retry');
+      await browser.until(button(stage==='record'?'Record and verify payment':'Retry receipt verification'),stage+' submit');
+      await browser.until(`document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Retry receipt verification'&&!b.disabled)`,stage+' retry');
     }
-    await browser.until(button('Retry remaining payment steps'),'final payment recovery');
+    await browser.until(button('Retry receipt verification'),'final payment recovery');
+    await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`,'separate authorization form');
+    await set('authorizationReason','Explicit browser source evidence and duplicate review');
+    for(const stage of ['authorize','allocate','funding','membership']){browser.answerNextDialog(true);await browser.evaluate(`window.s1Fail=${JSON.stringify(stage)};true`);await browser.until(button('Authorize and allocate verified payment'),stage+' submit');await browser.until(`document.querySelector('[role=alert]') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Authorize and allocate verified payment'&&!b.disabled)`,stage+' retry');}
+    browser.answerNextDialog(true);await browser.until(button('Authorize and allocate verified payment'),'final authorized allocation recovery');
     await browser.until(`document.querySelector('.membership-activation')?.textContent.includes('Pending activation')`,'explicit activation remains pending');
     const purchase=await fixture.purchase.findFirstOrThrow({where:{packageVersionId:f.version.id}});
     assert.equal(await fixture.membership.count({where:{purchaseId:purchase.id}}),0);
@@ -1692,10 +1735,10 @@ test('S1-A in Chrome resumes every interrupted command and read, activates expli
     await browser.until(button('Refresh history'),'audit request');
     await browser.until(`document.querySelector('[role=alert]')`,'audit retryable');
     await browser.until(button('Refresh history'),'audit retry');
-    await browser.until(`document.querySelectorAll('.commercial-audit li').length===5`,'complete audit');
+    await browser.until(`document.querySelectorAll('.commercial-audit li').length===6`,'complete audit');
     if (process.env.STUDIO_TEST_SCREENSHOTS) await require('node:fs/promises').writeFile(resolve(process.env.STUDIO_TEST_SCREENSHOTS,'s1a-completed.png'), Buffer.from(await browser.screenshot(),'base64'));
     const requests=await browser.evaluate('window.s1Requests');
-    for(const stage of ['acceptance','record','verify','allocate','activation']) {
+    for(const stage of ['acceptance','record','verify','authorize','allocate','activation']) {
       const attempts=requests.filter(x=>x.stage===stage);assert(attempts.length>=2,stage);assert.equal(new Set(attempts.map(x=>x.key)).size,1,stage+' key');assert.equal(new Set(attempts.map(x=>x.body)).size,1,stage+' body');
     }
     assert.equal(requests.filter(x=>x.stage==='allocate').length,2,'read failures must not replay acknowledged allocation');
@@ -1739,7 +1782,8 @@ test('S1-A in Chrome pages active Clients and packages and requires a reasoned p
     await set('clientId',f.client.id,'change');await set('packageVersionId',target.versions[0].id,'change');await set('agreementMethod','VERBAL_AGREEMENT','change');
     await set('agreementEvidence','Synthetic verbal agreement');await set('purpose','Pagination and partial funding');
     await click('Record purchase acceptance');await browser.until(`document.querySelector('[name=amount]:enabled')`,'payment');
-    await set('amount','10.00');await click('Record, verify and allocate payment');
+    await set('amount','10.00');await click('Record and verify payment');
+    await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`,'separate source review');await set('authorizationReason','Explicit fixture evidence and duplicate review');browser.answerNextDialog(true);await click('Authorize and allocate verified payment');
     await browser.until(`document.querySelector('.membership-activation')`,'activation');
     await click('Activate membership');
     assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].find(x=>x.textContent==='Confirm activation').disabled`),true);
@@ -1762,6 +1806,7 @@ async function commercialSet(browser, name, value, event = 'input') {
 }
 
 async function commercialClick(browser, label) {
+  if(label==='Authorize and allocate verified payment')browser.answerNextDialog(true);
   await browser.until(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(label)});
     if(!b||b.disabled)return false;b.click();return true})()`,label);
 }
@@ -1785,7 +1830,10 @@ async function completeCommercialPayment(browser, f) {
   await commercialSet(browser,'purpose','S1-A review regression');
   await commercialClick(browser,'Record purchase acceptance');
   await browser.until(`document.querySelector('[name=amount]:enabled')`, 'purchase accepted');
-  await commercialClick(browser,'Record, verify and allocate payment');
+  await commercialClick(browser,'Record and verify payment');
+  await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`,'authorization review');
+  await commercialSet(browser,'authorizationReason','Explicit review of receipt evidence and duplicate source');
+  await commercialClick(browser,'Authorize and allocate verified payment');
   await browser.until(`document.querySelector('.membership-activation')?.textContent.includes('Pending activation')`, 'payment complete');
   return browser.evaluate(`document.querySelector('[data-purchase-id]').textContent`);
 }
@@ -1798,7 +1846,7 @@ test('S1-A in Chrome clears the entire commercial workflow after activation is d
   await withChrome(origin,userPrefix,async browser=>{
     const purchaseId=await completeCommercialPayment(browser,f);
     await commercialClick(browser,'Refresh history');
-    await browser.until(`document.querySelectorAll('.commercial-audit li').length===4`, 'loaded commercial audit');
+    await browser.until(`document.querySelectorAll('.commercial-audit li').length===5`, 'loaded commercial audit');
     await commercialClick(browser,'Activate membership');
     await browser.evaluate(`window.s1StaleConfirmation=document.querySelector('.activation-confirmation');true`);
     const coach=await signIn('coach');
@@ -2357,6 +2405,7 @@ test('S6 in Chrome records an immutable schedule, revises a due date with reason
  await withChrome(origin,userPrefix,async browser=>{
   for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);
   await browser.go('/finance');const row=`document.querySelector('[data-purchase-id="${purchaseId}"]')`;
+  for(let n=0;n<8;n++){await browser.until(`document.querySelector('[data-purchase-id] button:not(:disabled)')`,'receivables ready');if(await browser.evaluate(`!!${row}`))break;await commercialClick(browser,'Load more receivables');}
   await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'purchase receivable');await browser.evaluate(`${row}.querySelector('button').click();true`);
   await browser.until(`document.querySelector('form[aria-label="Installment schedule"] [name="amount-0"]')`,'schedule entry');
   async function set(selector,value){await browser.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);}
@@ -2369,7 +2418,7 @@ test('S6 in Chrome records an immutable schedule, revises a due date with reason
   browser.answerNextDialog(true);await browser.evaluate(`document.querySelector(${JSON.stringify(form)}).requestSubmit();true`);
   await browser.until(`document.querySelector('[data-installment-id="${first.id}"]')?.textContent.includes('Effective due 2090-02-01')`,'revised date preserves original');
   const client=await signIn('client');for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);
-  await browser.go('/finance');await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'own purchase summary');await browser.evaluate(`${row}.querySelector('button').click();true`);
+  await browser.go('/finance');for(let n=0;n<8;n++){await browser.until(`document.querySelector('[data-purchase-id] button:not(:disabled)')`,'own receivables ready');if(await browser.evaluate(`!!${row}`))break;await commercialClick(browser,'Load more receivables');}await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'own purchase summary');await browser.evaluate(`${row}.querySelector('button').click();true`);
   await browser.until(`document.querySelector('[data-installment-id="${first.id}"]')?.textContent.includes('Original due 2026-01-01')`,'own historical installment');
   assert.equal(await browser.evaluate(`!!document.querySelector('form[aria-label="Installment schedule"], form[aria-label="Revise installment 1 due date"]')`),false);assert.equal(await browser.evaluate(`document.body.textContent.includes('Private reason')`),false);
   if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s6-client-installments.png'),Buffer.from(await browser.screenshot(),'base64'));

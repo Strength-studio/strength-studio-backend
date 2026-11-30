@@ -1,3 +1,4 @@
+import {financialPath,financialRelay} from '../../../../../lib/financial-relay';
 import { integrityPath, integrityRelay } from '../../../../../lib/integrity-relay';
 import { operationsPath, operationsRelay } from '../../../../../lib/operations-relay';
 import { NextRequest, NextResponse } from 'next/server';
@@ -44,6 +45,7 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (financialPath(parts)) return financialRelay(request,parts);
   if (integrityPath(parts)) return integrityRelay(request, parts);
   if (operationsPath(parts)) return operationsRelay(request, parts);
   if (onboardingRoute(request.method, parts)) return onboardingRelay(request, parts);
@@ -116,6 +118,7 @@ export function HEAD(request: NextRequest, route: Route) {
 
 export async function OPTIONS(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (financialPath(path)) return financialRelay(request,path);
   if (integrityPath(path)) return integrityRelay(request, path);
   if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
@@ -138,6 +141,7 @@ export function PATCH(request: NextRequest, route: Route) {
 
 export async function PUT(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (financialPath(path)) return financialRelay(request,path);
   if (integrityPath(path)) return integrityRelay(request, path);
   if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);

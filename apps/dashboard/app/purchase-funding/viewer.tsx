@@ -89,7 +89,7 @@ export function FundingViewer({initialPurchaseId=''}:{initialPurchaseId?:string}
       <h2 id="funding-summary-heading">Funding summary</h2>
       <dl className="terms">
         <div><dt>Purchase ID</dt><dd>{funding.purchaseId}</dd></div>
-        <div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div>
+        <div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div>{funding.effectiveObligationAmount&&<div><dt>Corrected obligation</dt><dd>{money(funding.effectiveObligationAmount)}</dd></div>}
         <div><dt>Allocated amount</dt><dd>{money(funding.allocatedAmount)}</dd></div>
         <div><dt>Remaining amount</dt><dd>{money(funding.remainingAmount)}</dd></div>
         <div><dt>Funding status</dt><dd><span className={'badge ' + fundingLabels[funding.fundingStatus][1]}>

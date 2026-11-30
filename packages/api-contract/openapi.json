@@ -327,6 +327,893 @@
         ]
       }
     },
+    "/api/v1/finance/reconciliation": {
+      "get": {
+        "operationId": "IntegrityController_reconciliation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Independent source totals and discrepancies; no automatic repair or revenue claim."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/receipt-namespaces": {
+      "get": {
+        "operationId": "IntegrityController_namespacesList",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      },
+      "post": {
+        "operationId": "IntegrityController_namespaceCreate",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptNamespaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/receipt-namespaces/{id}/disable": {
+      "post": {
+        "operationId": "IntegrityController_namespaceDisable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/clients/{id}/credit": {
+      "post": {
+        "operationId": "IntegrityController_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/payments/{id}/convert-credit": {
+      "post": {
+        "operationId": "IntegrityController_convert",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/credit-lots/{id}/apply": {
+      "post": {
+        "operationId": "IntegrityController_apply",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditApplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/credit-lots/{id}/decrease": {
+      "post": {
+        "operationId": "IntegrityController_decrease",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/allocations/{id}/reallocate": {
+      "post": {
+        "operationId": "IntegrityController_reallocate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReallocateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/correction-requests": {
+      "post": {
+        "operationId": "IntegrityController_requestCorrection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections": {
+      "post": {
+        "operationId": "IntegrityController_createCorrection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections/{id}/initiate": {
+      "post": {
+        "operationId": "IntegrityController_initiateCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections/{id}/decision": {
+      "post": {
+        "operationId": "IntegrityController_decideCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds": {
+      "post": {
+        "operationId": "IntegrityController_requestRefund",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/decision": {
+      "post": {
+        "operationId": "IntegrityController_decideRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/execution": {
+      "post": {
+        "operationId": "IntegrityController_executeRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundExecutionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/resolution": {
+      "post": {
+        "operationId": "IntegrityController_resolveRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundResolveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/returned": {
+      "post": {
+        "operationId": "IntegrityController_returnRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/{collection}": {
+      "get": {
+        "operationId": "IntegrityController_list",
+        "parameters": [
+          {
+            "name": "collection",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped cursor page; exact safe field contract is documented in milestone-2-financial-contract.md."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/{collection}/{id}": {
+      "get": {
+        "operationId": "IntegrityController_detail",
+        "parameters": [
+          {
+            "name": "collection",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
     "/api/v1/attendance/verification-queue": {
       "get": {
         "operationId": "AttendanceQueueController_queue",
@@ -2491,6 +3378,77 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/authorize": {
+      "post": {
+        "operationId": "PaymentController_authorize",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "paymentId",
+                    "status"
+                  ],
+                  "properties": {
+                    "paymentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "AUTHORIZED"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Explicitly authorize a verified receipt after evidence/duplicate review (Admin only)",
+        "tags": [
+          "Payments"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/allocations": {
       "post": {
         "description": "Admin only. Records an allocation to an existing purchase for the same Client.",
@@ -2556,7 +3514,7 @@
             "bearer": []
           }
         ],
-        "summary": "Allocate verified payment funds to a purchase",
+        "summary": "Allocate authorized payment funds to a purchase",
         "tags": [
           "Payments"
         ]
@@ -5458,19 +6416,27 @@
             ]
           },
           "originalAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "obligationAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "settledAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "outstandingAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "overdueAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "requiresReview": {
+            "type": "boolean"
           },
           "planId": {
             "type": "string",
@@ -5572,19 +6538,27 @@
             ]
           },
           "originalAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "obligationAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "settledAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "outstandingAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "overdueAmount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "requiresReview": {
+            "type": "boolean"
           },
           "planId": {
             "type": "string",
@@ -5715,6 +6689,361 @@
           "expectedRevision",
           "dueOn",
           "reason"
+        ]
+      },
+      "ReceiptNamespaceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "BANK_TRANSFER",
+              "MADA",
+              "STC_PAY"
+            ]
+          },
+          "identityVerified": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Explicitly confirms review of the issuer/receiving-account or controlled receipt-series identity scope."
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "method",
+          "identityVerified"
+        ]
+      },
+      "FinanceReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "FinanceMoneyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          }
+        },
+        "required": [
+          "reason",
+          "amount"
+        ]
+      },
+      "CreditApplyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "purchaseId"
+        ]
+      },
+      "ReallocateDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "purchaseId"
+        ]
+      },
+      "CorrectionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "INCREASE",
+              "DECREASE"
+            ]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "UNALLOCATE",
+              "REVERSE_ENTRY",
+              "REVERSE_PAYMENT",
+              "RECEIVABLE_ADJUSTMENT",
+              "PAYMENT_ADJUSTMENT"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "10.00"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allocationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "kind"
+        ]
+      },
+      "FinanceDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ]
+      },
+      "RefundRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "UNAPPLIED",
+              "CREDIT"
+            ]
+          },
+          "creditLotId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "paymentId",
+          "bucket"
+        ]
+      },
+      "RefundDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ]
+      },
+      "RefundExecutionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "BANK_TRANSFER",
+              "MADA",
+              "STC_PAY"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "method"
+        ]
+      },
+      "RefundResolveDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "payoutNamespace": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "UNCERTAIN",
+              "PAID",
+              "PARTIAL",
+              "UNPAID",
+              "VOIDED"
+            ]
+          },
+          "actualAmount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "payoutAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "state"
+        ]
+      },
+      "RefundReturnDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "payoutNamespace": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "returnedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "returnedAt"
         ]
       },
       "AttendanceReturnDto": {
@@ -6958,6 +8287,15 @@
       "RecordPaymentDto": {
         "type": "object",
         "properties": {
+          "receiptNamespaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiptIdentifier": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Exact issuer identifier; preserve case, zeroes and separators."
+          },
           "clientId": {
             "type": "string",
             "format": "uuid"
@@ -7051,6 +8389,15 @@
           "status"
         ]
       },
+      "AuthorizePaymentDto": {
+        "type": "object",
+        "properties": {
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
       "AllocatePaymentDto": {
         "type": "object",
         "properties": {
@@ -7132,7 +8479,11 @@
           "allocatedAmount": {
             "type": "string",
             "example": "200.00",
-            "description": "Total of existing allocations with two fractional digits."
+            "description": "Net authorized cash and explicit credit settlement with two fractional digits."
+          },
+          "effectiveObligationAmount": {
+            "type": "string",
+            "description": "Current obligation after separately authorized receivable corrections; omitted when equal to the frozen price."
           },
           "remainingAmount": {
             "type": "string",

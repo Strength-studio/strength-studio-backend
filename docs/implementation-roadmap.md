@@ -74,3 +74,8 @@ matrix are in the [program report](milestones-2-3-implementation-report.md). S5 
 atomic Admin verification and the exact-Membership ledger in disposable/test scope;
 production capture remains closed. Historical planning and acceptance evidence
 above retains its original scope and dates.
+
+30 November 2026: S6 installment and S7 financial integrity implementations are in
+the dedicated M2 branch. The [program report](milestones-2-3-implementation-report.md)
+records checkpoint validation and remaining M3 work. Formal acceptance and production
+authorization remain separate.

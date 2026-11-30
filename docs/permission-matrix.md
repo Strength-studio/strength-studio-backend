@@ -131,3 +131,13 @@ Staff and Coach denied, including legacy FINANCE_READ/INSTALLMENT_MANAGE grants.
 `installment.manage`: Admin-only plan creation and reasoned due-date revision.
 `payment.allocate` remains Admin-only with exact receipt/purchase/installment
 ownership. No grant is implicitly activated. General reports/exports remain S11.
+
+## 30 November 2026 — M2 financial integrity
+
+Admin alone authorizes receipts, manages receipt namespaces, grants/converts/applies/
+decreases credit, initiates and decides corrections, reallocates sources, decides/
+claims/reconciles refunds and reads reconciliation. Staff require the independent
+`payment.correction.request` grant and can request only; no balance effect or finance
+read is implied. Clients read only their own safe payment/credit/posting/refund
+records and may request their own unapplied receipt refund. Coaches have no finance
+authority. Browser writes also require current actor, Origin/Host, CSRF and retry key.

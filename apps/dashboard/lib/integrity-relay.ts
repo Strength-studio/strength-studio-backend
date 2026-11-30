@@ -210,6 +210,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
       'outstandingAmount',
       'overdueAmount',
       'planId',
+      'requiresReview',
     ];
     const purchase = (p: any) => ({
       ...fields(p, purchaseFields),
@@ -221,6 +222,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
           'effectiveDueOn',
           'dueRevision',
           'scheduledAmount',
+          'obligationAmount',
           'paidAmount',
           'outstandingAmount',
           'status',

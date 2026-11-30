@@ -31,6 +31,7 @@ const permissions = [
   'catalog.manage',
   'audit.read',
   'payment.record',
+  'payment.correction.request',
 ];
 export function TeamWorkspace({ actor }: { actor: Actor }) {
   const ops = useOperations(actor),

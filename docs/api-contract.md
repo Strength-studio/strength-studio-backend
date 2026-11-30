@@ -467,3 +467,30 @@ locks; installment settlement is counted once in purchase funding. Positive
 allocation to a SAR 0 purchase is rejected. No automatic allocation, due-date
 change, Membership activation or service effect occurs. Overdue begins only when
 the effective due date precedes the backend Riyadh date and an amount remains.
+
+## Implemented M2 financial integrity (30 November 2026)
+
+Bearer/current-session rules apply. Every POST requires JSON, no query parameters
+and `Idempotency-Key`. Money is a positive exact SAR string; reasons are trimmed
+nonblank text up to 1,000 characters. See `integrity.dto.ts` and the generated
+OpenAPI for exact request fields; see the financial contract for source/effect rules.
+
+- `POST /payments/:id/authorize`: independent Admin receipt authorization;
+  `evidenceExceptionReason` is required for provisional identity.
+- `GET /finance/{payments,credit-lots,history,corrections,refunds}` and `/:id`:
+  bounded UUID cursor pages (`after`, `limit` up to 100, optional Admin `clientId`);
+  Clients receive own safe fields only; corrections are Admin-only.
+- `GET/POST /finance/receipt-namespaces`, `POST /:id/disable`: Admin identity scopes.
+- `POST /finance/clients/:id/credit`, `/payments/:id/convert-credit`,
+  `/credit-lots/:id/{apply,decrease}` and `/allocations/:id/reallocate`: explicit
+  Admin source-linked financial operations.
+- `POST /finance/correction-requests`: independently granted Staff requests;
+  `/corrections`, `/:id/initiate`, `/:id/decision`: separate Admin authority.
+- `POST /finance/refunds`, `/:id/{decision,execution,resolution,returned}`:
+  request/reserve/claim/reconcile/returned-cash journey; manual-credit cashout denied.
+- `GET /finance/reconciliation`: Admin-only independent source discrepancies/totals.
+
+The finite Dashboard relay projects safe response fields; its writes additionally
+require Origin/Host, CSRF and the exact current `X-Studio-Actor`. No external payout
+is initiated by these routes. Malformed historical purchase terms show
+`requiresReview:true` with null amounts; no value is invented.

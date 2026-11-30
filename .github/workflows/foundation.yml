@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -29,6 +29,11 @@ jobs:
           docker compose -f compose.dev.yml up -d --wait
           pnpm db:migrate
       - run: pnpm verify
+      - name: Dashboard HTTP and Chrome regression
+        run: |
+          export STUDIO_TEST_CHROME="$(command -v google-chrome)"
+          test -n "$STUDIO_TEST_CHROME"
+          pnpm test:dashboard
       - name: Check OpenAPI snapshot
         run: |
           pnpm openapi

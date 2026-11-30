@@ -126,3 +126,15 @@ Settlement counts once; both receipt and target caps apply under locks. An amoun
 becomes overdue on the Riyadh day after its effective due date only while unpaid.
 SAR 0 issuance cannot receive positive allocation. Separate financial and service
 corrections remain explicit; no installment action grants or consumes sessions.
+
+## 30 November 2026 — M2 financial integrity
+
+Verification preserves receipt evidence; a separate explicit Admin authorization is
+required before new spending. Receipt identity claims retain their reviewed issuer
+scope across correction. Money is derived from immutable source-linked postings,
+with serialized Client/SAR source and target caps. Credit conversion is explicit;
+manual credit remains noncash/non-expiring. Refund approval reserves availability,
+execution is claimed once, uncertain outcomes retain holds, and only proven external
+payout/return evidence posts cash effects. Corrections and finance never implicitly
+change Membership, Booking, attendance, entitlement or commission. See
+[money source/effect contract](milestone-2-financial-contract.md).

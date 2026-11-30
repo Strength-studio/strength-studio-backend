@@ -15,6 +15,7 @@ const effective = [
   'catalog.manage',
   'audit.read',
   'payment.record',
+  'payment.correction.request',
 ];
 export function operationsPath(p: string[]) {
   return (

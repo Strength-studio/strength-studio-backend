@@ -122,3 +122,14 @@ erDiagram
  INSTALLMENT o|--o{ PAYMENT_ALLOCATION : targets_exact_installment
  PURCHASE ||--o{ PAYMENT_ALLOCATION : counts_settlement_once
 ```
+
+## 30 November 2026 — M2 money provenance
+
+Client → finance account → payment → independent authorization → allocation →
+purchase/optional installment. Payment → CASH credit lot; Admin grant → MANUAL
+credit lot. Both lots have immutable application/decrease/inverse entries. Correction
+request → Admin initiation → decision → exact compensation; each decision retains
+the immutable original. Payment/optional CASH lot → refund case → reservation →
+single execution claim → observed resolution → payout entry → capped returned-cash
+entry. `financial_posting` combines these original sources once. No finance relation
+automatically mutates service entitlement.

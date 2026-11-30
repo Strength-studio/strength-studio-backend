@@ -157,3 +157,17 @@ SELECT/INSERT only; deferred checks enforce a complete exact-total plan even for
 later inserts. `payment_allocation.installment_id` is optional for unscheduled
 purchases, required by the guarded workflow for scheduled ones. `installment_position`
 is a derived read view, not a mutable balance. No historical target is invented.
+
+## 30 November 2026 — M2 financial integrity additions
+
+`finance_account` is a serialization guard, with no mutable money balance.
+`receipt_namespace`, `payment_identity_claim` and `payment_authorization` preserve
+reviewed physical identity and independent spend authority. `credit_lot` preserves
+MANUAL/CASH origin; `financial_correction`, `correction_initiation` and
+`correction_decision` preserve formal approval. `refund_case`, `refund_decision`,
+`refund_execution` and `refund_resolution` retain reservations, claims and actual
+external outcomes. Immutable `finance_entry` records compensations/credit/payouts,
+source keys, actor, policy/audit correlation and original entry references.
+`financial_posting` is the canonical source-normalizing read view; `payment_position`,
+`credit_position`, `purchase_position`, `installment_position` and `refund_hold`
+derive conserved balances. Exact effects and recovery are in the financial contract.

@@ -182,6 +182,7 @@ async function payment(amount = '100.00', clientId = users.CLIENT.id) {
     reference: randomUUID(),
   });
   await ok(200, '/payments/' + paymentId + '/verify', {});
+  await ok(200,'/payments/'+paymentId+'/authorize',{evidenceExceptionReason:'Explicit fixture source review'});
   return paymentId;
 }
 const allocate = (paymentId, purchaseId, amount, installmentId) =>
@@ -514,8 +515,9 @@ test('migration preserves existing receipt/allocation sources without inventing 
     migration = new URL(urls.migration);
   api.pathname = migration.pathname = '/' + upgradeName;
   await owner.$executeRawUnsafe(
-    `CREATE DATABASE "${upgradeName}" TEMPLATE strength_studio`,
+    `CREATE DATABASE "${upgradeName}"`,
   );
+  require('./migrate-baseline.cjs')(api,migration);
   const historical = new PrismaClient({ datasourceUrl: migration.href });
   try {
     for (const [label, u] of Object.entries(users)) {

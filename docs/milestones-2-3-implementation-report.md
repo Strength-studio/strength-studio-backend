@@ -180,3 +180,67 @@ passed; S6 relay/Chrome passed **2/2**; repeated OpenAPI generation was identica
 The original 185-case broader run's sole fixture failure is resolved and retested.
 No source/application assertion was weakened. Bounded-history review, diff review
 and whitespace checks passed. The final program regression will rerun all suites.
+
+
+## S7 resumed checkpoint — 30 November 2026
+
+Recovered the interrupted S7 implementation in the existing M2 worktree. Prior
+backend regression evidence is 213/213; prior Dashboard evidence was 69/70. The
+failed credit browser case exposed shared focus revalidation remounting uncontrolled
+form drafts. Revalidation now conceals the workspace while retaining same-actor
+drafts; a changed identity still clears access and pending intent. Financial
+commands capture their body before the confirmation dialog. The browser regression
+now explicitly checks draft preservation across focus and lost-response same-key
+recovery. Current run results and review SHA follow when complete.
+
+S7 adds explicit Admin payment authorization (verification alone is nonspendable),
+reviewed physical receipt namespaces and global source claims, immutable compensating
+postings, Staff-granted correction requests with separate Admin initiation/decision,
+manual and cash-backed credit, explicit reallocation, reserved refunds with a single
+execution claim, uncertainty/partial payout reconciliation and evidenced returns.
+`financial_posting` normalizes original sources without duplicating a writable
+balance. `/financial-integrity` provides Admin actions and own Client safe history;
+`/finance` integrates eligible funding and preserves malformed historical purchases
+as requires-review rows with unknown amounts, leaving valid purchases accessible.
+No external payout or entitlement/lifecycle change occurs as a finance side effect.
+
+Migration `20261129130000_m2_financial_integrity` preserves original sources and
+legacy allocations, quarantines absent historical authorization, protects exact
+source/target caps, source-linked compensation, append-only privileges, audit pairing
+and durable identities. Review the financial contract before applying it. Roll
+forward; drain writers before a binary rollback and retain all evidence. The local
+test template is preserved; migrations run only against isolated disposable clones.
+
+CI previously ran only Foundation integration. The integration script now includes
+all backend integration files serially, and CI additionally runs the Dashboard HTTP
+and Chrome suites. CI results remain pending until a remote run completes.
+
+S7 resumed verification: both production builds (including TypeScript) and Prisma
+validation passed. Complete backend units/integration passed **213/213**, complete
+Dashboard HTTP/Chrome passed **70/70**, zero failures/skips. After the malformed
+purchase amount display/type change, affected S6/S7 Dashboard cases passed **4/4**.
+The Client credit screenshot was inspected. OpenAPI was regenerated; final stable
+hash, whitespace/credential review, commit and Draft PR are recorded at closeout.
+Source integrity cases include fresh migrations, historical schema construction,
+concurrent allocation/credit/refund/correction races, immutable originals, scoped
+Client reads, Staff/Coach denials and transactional audit rollback. No remote CI
+pass is claimed before an actual run. M3 begins only from this M2 checkpoint.
+
+Exact resumed commands use Node 22.23.5 and the existing private disposable PG17
+configuration at `/home/kraken/strength-studio-m23-20261129/test.env` (never commit it):
+
+```sh
+pnpm build
+node --env-file=/path/to/test.env --test --test-concurrency=1 apps/backend/test/*.unit.test.cjs apps/backend/test/*.integration.test.cjs
+STUDIO_TEST_CHROME=/path/to/chrome node --env-file=/path/to/test.env --experimental-websocket --test --test-concurrency=1 apps/dashboard/test/*.integration.test.cjs
+STUDIO_TEST_CHROME=/path/to/chrome node --env-file=/path/to/test.env --experimental-websocket --test --test-name-pattern='S6|S7' apps/dashboard/test/catalog.integration.test.cjs
+pnpm openapi
+```
+
+Final S7 closeout: the network-failed identity recheck conceals data and offers a
+reload on the financial workspace; successful same-actor rechecks retain drafts.
+After this final UI guard change, affected S6/S7 and M1 Chrome workflows passed
+**10/10**, zero failures/skips; both builds passed. Repeated OpenAPI SHA-256 is
+`544fb4c575eec8aeea376a0e480bfbc74338ed61786fa48803d8c7962f9c91da`.
+Staged whitespace and changed-file credential-pattern review passed. The M2
+implementation is internally verified; formal owner acceptance remains pending.
