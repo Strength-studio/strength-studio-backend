@@ -68,6 +68,7 @@ function ActionForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if(disabled)return;
         const form = e.currentTarget;
         const values = Object.fromEntries(
           [...new FormData(form)]
@@ -124,7 +125,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
     [rows, setRows] = useState<Row[]>([]),
     [next, setNext] = useState<string | null>(null),
     [selected, setSelected] = useState<Row>(),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(!staff),
     [report, setReport] = useState<Row>();
   const disabled = busy || ops.busy || ops.pending;
   async function load(after?: string) {

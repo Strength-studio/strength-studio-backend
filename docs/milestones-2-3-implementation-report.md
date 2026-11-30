@@ -253,3 +253,9 @@ and 69/70 Dashboard cases, failing only the initial cold Chrome process launch
 now gives process startup 30 seconds while retaining all 6-second application
 assertion waits. This does not retry or weaken any application/security assertion.
 The changed startup helper is checked with the affected Client history case.
+
+S7 browser follow-up — 30 November 2026: initialize Client finance loading as busy
+and refuse submissions while disabled. Browser acceptance now clicks an enabled
+submit button, preserving real browser disabled-field semantics. This closes the
+initial-effect timing window that could otherwise omit form fields. Both affected
+S7 HTTP/Chrome cases passed; duplicate-credit and identical retry assertions remain.
