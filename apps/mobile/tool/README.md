@@ -1,4 +1,4 @@
-# S12 visual preview (synthetic only)
+# M4 visual preview (synthetic only)
 
 `preview.dart` is a separate design-review entry point, never imported by production
 `lib/main.dart`. It uses MockClient and memory-only credentials. It cannot reach a
@@ -14,3 +14,12 @@ Open loopback `http://127.0.0.1:38541/?scene=login&lang=en`. Scenes: `login`, `c
 `coach`, `components`; language `en` or `ar`. Test phone widths around 320/390 and
 wide views at 1100. The app's production build command still targets `lib/main.dart`
 and requires a separately approved HTTPS API; no fixture switch is added to it.
+
+Final journey/reliability captures are in the M4 report's `s13-evidence`,
+`s14-evidence` and `s15-evidence` folders. The latter verifies live route translation
+and small Arabic form validation. Server-provided names stay unchanged when UI
+language changes. Preview fixtures are deliberately bounded and do not cover every
+acceptance state. Use the [S16 handoff](../../../docs/milestone-4/qa/s16-qa-handoff.md)
+for real API/device testing; unsigned CI compilation is separate from acceptance.
+On a resource-constrained host, compile main and preview serially; optional
+`--no-wasm-dry-run` skips only the preview's speculative Wasm compatibility check.

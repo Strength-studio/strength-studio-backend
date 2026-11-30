@@ -177,6 +177,9 @@ are at `/operations-center`; [recovery rehearsal](infra/backup/README.md) accept
 only disposable loopback databases. Draft PRs remain unmerged; production email,
 production capture, off-VPS backup setup, deployment and store release are gated.
 
-M4 S12 mobile design/navigation foundation is tracked in its separate stacked Draft
-PR and [audit/implementation report](docs/milestone-4-implementation-report.md).
-The supplied identity now anchors the Flutter theme; full M4 acceptance is pending.
+M4 S12–S15 mobile implementation and S16 QA/release preparation are tracked in the
+separate stacked Draft PR and [implementation report](docs/milestone-4-implementation-report.md).
+The supplied identity anchors Client/Coach journeys. The [58-case QA handoff](docs/milestone-4/qa/s16-qa-handoff.md)
+and [environment/networking inventory](docs/milestone-4/qa/s16-environment-and-networking.md)
+are ready; physical Android/iOS and full M4 acceptance remain pending approved
+nonproduction infrastructure and the documented acceptance gates.
