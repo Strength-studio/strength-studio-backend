@@ -18,20 +18,27 @@ class Records extends StatefulWidget {
     required this.path,
     required this.copy,
     required this.row,
+    this.collection = 'items',
+    this.summary,
+    this.emptyMessage,
   });
   final StudioApi api;
   final String path;
   final Copy copy;
   final Widget Function(Json) row;
+  final String collection;
+  final Widget Function(Json)? summary;
+  final String? emptyMessage;
   @override
   State<Records> createState() => _RecordsState();
 }
 
 class _RecordsState extends State<Records> {
   List<Json> rows = [];
+  Json? snapshot;
   String? next;
   Object? error;
-  bool busy = true;
+  bool busy = true, retryMore = false;
   int generation = 0;
   @override
   void initState() {
@@ -42,7 +49,11 @@ class _RecordsState extends State<Records> {
   @override
   void didUpdateWidget(covariant Records old) {
     super.didUpdateWidget(old);
-    if (old.path != widget.path || old.api != widget.api) load(clear: true);
+    if (old.path != widget.path ||
+        old.api != widget.api ||
+        old.collection != widget.collection) {
+      load(clear: true);
+    }
   }
 
   Future<void> load({bool more = false, bool clear = false}) async {
@@ -52,8 +63,10 @@ class _RecordsState extends State<Records> {
     setState(() {
       busy = true;
       error = null;
+      retryMore = false;
       if (clear) {
         rows = [];
+        snapshot = null;
         next = null;
       }
     });
@@ -64,12 +77,21 @@ class _RecordsState extends State<Records> {
       );
       if (!mounted || request != generation) return;
       setState(() {
-        rows = [if (more) ...rows, ...items(data)];
+        rows = [
+          if (more) ...rows,
+          ...items(data is Map ? {'items': data[widget.collection]} : data),
+        ];
+        snapshot = data is Map ? Map<String, dynamic>.from(data) : null;
         next = data is Map ? data['nextCursor'] as String? : null;
         error = null;
       });
     } catch (e) {
-      if (mounted && request == generation) setState(() => error = e);
+      if (mounted && request == generation) {
+        setState(() {
+          error = e;
+          retryMore = more;
+        });
+      }
     } finally {
       if (mounted && request == generation) setState(() => busy = false);
     }
@@ -101,13 +123,17 @@ class _RecordsState extends State<Records> {
             action: StudioButton(
               label: c.t('Try again', 'حاول مجدداً'),
               secondary: true,
-              onPressed: busy ? null : () => load(),
+              onPressed: busy ? null : () => load(more: retryMore),
             ),
           ),
+        if (snapshot != null && widget.summary != null)
+          widget.summary!(snapshot!),
         ...rows.map(widget.row),
         if (!busy && rows.isEmpty && error == null)
           StudioEmpty(
-            message: c.t('No records to show.', 'لا توجد سجلات للعرض.'),
+            message:
+                widget.emptyMessage ??
+                c.t('No records to show.', 'لا توجد سجلات للعرض.'),
           ),
         if (next != null)
           StudioButton(

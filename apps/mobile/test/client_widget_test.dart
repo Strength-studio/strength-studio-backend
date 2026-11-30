@@ -72,6 +72,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bookings'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Request with a Membership'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Request with a Membership'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Own session package'));

@@ -2,6 +2,8 @@
 // Never imported by lib/main.dart or selected by the production build command.
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart' show SemanticsBinding;
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +24,7 @@ class _PreviewCredentials implements Credentials {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SemanticsBinding.instance.ensureSemantics();
   final scene = Uri.base.queryParameters['scene'] ?? 'login';
   final ar = Uri.base.queryParameters['lang'] == 'ar';
   final role = scene == 'coach' ? 'COACH' : 'CLIENT';
@@ -61,6 +64,8 @@ Future<void> main() async {
               'validThrough': '2026-12-30',
               'balance': 8,
               'usedSessions': 4,
+              'allowance': 12,
+              'usableSessions': 8,
             },
             {
               'id': 'synthetic-time-membership',
@@ -88,6 +93,115 @@ Future<void> main() async {
           ],
           'nextCursor': null,
         });
+      }
+      if (r.url.path.endsWith('me/client-profile')) {
+        return json({
+          'id': 'synthetic-CLIENT',
+          'displayName': ar ? 'سارة التجريبية' : 'Sara Preview',
+          'email': 'preview@example.invalid',
+        });
+      }
+      if (r.url.path.endsWith('notifications/preferences')) {
+        return json({'locale': ar ? 'ar' : 'en', 'emailEnabled': false});
+      }
+      if (r.url.path.endsWith('notifications')) {
+        return json({
+          'items': [
+            {
+              'id': 'synthetic-note',
+              'category': 'BOOKING',
+              'resourceId': 'synthetic-booking',
+              'title': ar ? 'تم اتخاذ قرار بشأن الحجز' : 'Booking decision',
+              'text': ar
+                  ? 'راجع التفاصيل بأمان داخل حسابك.'
+                  : 'Review the details securely in your account.',
+              'readAt': null,
+              'createdAt': '2026-11-30T09:00:00Z',
+            },
+          ],
+          'unreadCount': 1,
+          'nextCursor': null,
+        });
+      }
+      if (r.url.path.endsWith('client-workflows/sessions')) {
+        return json({
+          'items': [
+            {
+              'id': 'synthetic-session',
+              'sessionTypeName': ar ? 'تدريب القوة' : 'Strength training',
+              'startsAt': '2026-12-01T09:00:00Z',
+              'coachName': ar ? 'المدرب التجريبي' : 'Preview Coach',
+              'availableSeats': 2,
+            },
+          ],
+          'nextCursor': null,
+        });
+      }
+      if (r.url.path.endsWith('sessions/synthetic-session/memberships')) {
+        return json({
+          'items': [
+            {
+              'membershipId': 'synthetic-membership',
+              'packageLabel': ar ? 'باقة القوة' : 'Strength sessions',
+              'validFrom': '2026-11-01',
+              'validThrough': '2026-12-30',
+              'eligible': true,
+            },
+          ],
+        });
+      }
+      if (r.url.path.endsWith('client-workflows/changes')) {
+        return json({
+          'items': [
+            {
+              'kind': 'RESCHEDULE',
+              'status': 'PENDING',
+              'reason': ar ? 'طلب موعد جديد' : 'A new time requested',
+              'sourceStartsAt': '2026-12-01T09:00:00Z',
+              'targetStartsAt': '2026-12-02T09:00:00Z',
+            },
+          ],
+          'nextCursor': null,
+        });
+      }
+      if (r.url.path.endsWith('finance/purchases') ||
+          r.url.path.endsWith('finance/purchases/synthetic-purchase')) {
+        return json(
+          r.url.path.endsWith('finance/purchases')
+              ? {
+                  'items': [
+                    {
+                      'id': 'synthetic-purchase',
+                      'packageName': ar ? 'باقة القوة' : 'Strength sessions',
+                      'outstandingAmount': '180.00',
+                      'settledAmount': '20.00',
+                      'overdueAmount': '0.00',
+                    },
+                  ],
+                  'nextCursor': null,
+                }
+              : {
+                  'packageName': ar ? 'باقة القوة' : 'Strength sessions',
+                  'originalAmount': '200.00',
+                  'obligationAmount': '200.00',
+                  'outstandingAmount': '180.00',
+                  'settledAmount': '20.00',
+                  'overdueAmount': '0.00',
+                  'installments': [
+                    {
+                      'sequence': 1,
+                      'originalDueOn': '2026-12-15',
+                      'effectiveDueOn': '2026-12-15',
+                      'scheduledAmount': '100.00',
+                      'outstandingAmount': '80.00',
+                      'paidAmount': '20.00',
+                      'status': 'PARTIALLY_PAID',
+                    },
+                  ],
+                  'allocations': [],
+                  'nextCursor': null,
+                },
+        );
       }
       if (r.url.path.endsWith('scheduling/my-sessions')) {
         return json({

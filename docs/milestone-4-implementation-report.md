@@ -1,7 +1,7 @@
 # Milestone 4 — mobile UI/UX implementation report
 
-30 November 2026. S12 Design System and Navigation Foundation is implemented for
-review. S13–S16 remain unimplemented in this milestone; M4 is not complete and no
+30 November 2026. S12 foundation and S13 Client implementation are complete within
+the supported internal-test scope. S14–S16 continue below; M4 is not complete and no
 production/release or physical-device acceptance is claimed.
 
 ## Verified baseline and repository
@@ -163,3 +163,65 @@ Review the audit and design specification first, then the reusable components an
 navigation/privacy changes, then the unchanged workflow tests plus new foundation
 cases. S12 design/code review is the next handoff; S13–S16 are not started by this
 execution. Native CI evidence is separate from physical-device acceptance.
+
+## S13 Client continuation — 30 November 2026
+
+Owner instruction: check where work stopped and carry on after the concrete S12
+handoff. Verified S12 HEAD `641b2d7`, clean worktree, open Draft #11 and both final CI
+runs green before continuing. Scope/API plan: [S13](milestone-4/s13-client-plan.md).
+
+Client UI is extracted into `client.dart` and typed detail/form/profile widgets in
+`client_views.dart`; `main.dart` retains authentication/lifecycle/role dispatch.
+The existing five destinations remain. Home provides own account actions, server
+unread count, exact Membership summaries and recent Booking history. SESSION balances,
+usage and usable-now values come from the server; TIME has no session units. Own ledger
+uses paginated `entries`. Booking sections separate availability, own history and
+change history. Availability dates stay fixed for the current view. Exact eligible
+Membership selection and original request/confirmation bodies remain. Cancellation
+no longer depends on an unrelated availability request; rescheduling supports every
+bounded target page. Validated reason/target forms keep the original Membership and
+leave confirmed Bookings unchanged until Admin decision.
+
+Finance now distinguishes per-purchase obligation/settlement/outstanding/overdue,
+installment due/status/recent revisions and separately paginated allocation history.
+The purchase nextCursor paginates allocations, not installments: this fixes the old
+repeated-installment behavior. Credit is per-source balance/available/held, not an
+invented account total. Refund requested/approved/actual payout are distinct. Refund
+input supports Arabic numeral normalization with exact decimal strings and no
+floating-point conversion; positive format/reason validation precedes explicit
+confirmation. Server authority/headroom and unchanged immutable command retry remain
+final. No success is shown for an ambiguous result; new writes stay blocked until
+same-key/body retry resolves it. Unknown historical prices remain unavailable.
+
+Inbox uses authoritative unreadCount, all/unread filters, read/unread and finite
+category navigation to own lists. Locale updates preserve the current email choice;
+external email remains paused. Profile GET `me/client-profile` displays only own name/
+email and adds language, neutral recovery and logout; no self-edit API is invented.
+Shared Records supports safe snapshot headers/typed collections and retries a failed
+pagination request with its original cursor while retaining loaded history. Navigation
+scroll contexts are keyed to their view/filter within the identity-scoped Navigator.
+
+Executed: Flutter analysis zero issues; **46/46 Flutter tests passed**, zero failures/
+skips; main web release compile **58.2s**, separate synthetic preview compile **57.2s**.
+Fourteen new cases cover server balances/TIME, Membership history/logout privacy,
+correct purchase/allocation pagination, unknown prices, cancellation validation/no
+availability dependency, second-page rescheduling, Arabic refund amount validation/
+ambiguous same-body/key retry, credit/refund distinctions, own inbox navigation,
+read-only profile/language/recovery, small Arabic/large-text layouts, failed-page
+cursor retry and safe profile failure/retry. All 32 prior cases remain; the original
+Client booking test adds scrolling to the new layout and preserves every authority/
+body/idempotency assertion. Backend/API/relay/schema and StudioApi are unchanged;
+no additional local backend regression is needed for this UI-only slice. Final
+inherited full CI will run at the final continuation head.
+
+Seven actual compiled Flutter captures with synthetic records are in
+`docs/milestone-4/s13-evidence`: English Home (phone/wide), Arabic Memberships,
+Booking availability, inbox/profile and English finance. Visual review checked
+hierarchy, exact values, date direction and account actions. They are not physical-
+device or live-backend acceptance. Private evidence: `/home/kraken/strength-studio-m4-s13-20261130`.
+
+Dependencies remain explicit: no global next-Booking index or Client aggregate credit/
+debt endpoint; do not derive those from a partial page. Full due-date history and
+refund entries exceed currently bounded API payloads and are not claimed complete.
+Self-profile editing is unsupported. S14/S15/S16 continue separately; the pending
+real-device/API access question does not authorize production access or signing.
