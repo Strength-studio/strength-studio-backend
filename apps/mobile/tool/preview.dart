@@ -79,6 +79,31 @@ Future<void> main() async {
           'nextCursor': null,
         });
       }
+      if (r.url.path.endsWith(
+        'entitlements/memberships/synthetic-membership',
+      )) {
+        return json({
+          'id': 'synthetic-membership',
+          'packageName': ar ? 'باقة القوة' : 'Strength sessions',
+          'kind': 'SESSION',
+          'status': 'ACTIVE',
+          'validFrom': '2026-11-01',
+          'validThrough': '2026-12-30',
+          'balance': 8,
+          'usedSessions': 4,
+          'allowance': 12,
+          'usableSessions': 8,
+          'entries': [
+            {
+              'id': 'synthetic-entry',
+              'kind': 'CONSUMPTION',
+              'delta': -1,
+              'createdAt': '2026-11-28T09:00:00Z',
+            },
+          ],
+          'nextCursor': null,
+        });
+      }
       if (r.url.path.endsWith('client-workflows/bookings')) {
         return json({
           'items': [

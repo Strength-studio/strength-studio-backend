@@ -33,6 +33,58 @@ class Preferences implements LanguagePreferences {
 }
 
 void main() {
+  testWidgets(
+    'missing Membership kind never invents time access or session units',
+    (tester) async {
+      await tester.pumpWidget(
+        frame(
+          clientMembership({
+            'packageName': 'Incomplete record',
+          }, const Copy(false)),
+        ),
+      );
+      expect(find.text('Membership type unavailable'), findsOneWidget);
+      expect(find.text('Time-based access · no session units'), findsNothing);
+      expect(find.text('Remaining sessions'), findsNothing);
+    },
+  );
+
+  test('API configuration accepts approved HTTPS and debug loopback only', () {
+    for (final host in ['localhost', '127.0.0.1', '10.0.2.2']) {
+      final base = Uri.parse('http://$host:3000/api/v1/');
+      expect(
+        () => StudioApi(base: base, credentials: MemoryCredentials()),
+        throwsA(isA<ApiFailure>()),
+      );
+      StudioApi(
+        base: base,
+        credentials: MemoryCredentials(),
+        allowLocalHttp: true,
+      ).dispose();
+    }
+    StudioApi(
+      base: Uri.parse('https://staging.example.invalid/api/v1/'),
+      credentials: MemoryCredentials(),
+    ).dispose();
+    for (final raw in [
+      '',
+      'https://staging.example.invalid/',
+      'http://192.0.2.1/api/v1/',
+      'https://user:secret@example.invalid/api/v1/',
+      'https://example.invalid/api/v1/?credential=synthetic',
+      'https://example.invalid/api/v1/#fragment',
+    ]) {
+      expect(
+        () => StudioApi(
+          base: Uri.parse(raw),
+          credentials: MemoryCredentials(),
+          allowLocalHttp: true,
+        ),
+        throwsA(isA<ApiFailure>()),
+      );
+    }
+  });
+
   test(
     'late stored language cannot replace explicit choice; writes stay ordered',
     () async {

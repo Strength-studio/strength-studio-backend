@@ -51,6 +51,8 @@ Widget clientMembership(Json r, Copy c, {Widget? action}) => StudioSummary(
     Text(
       r['kind'] == 'SESSION'
           ? c.t('Session package', 'باقة جلسات')
+          : r['kind'] != 'TIME'
+          ? c.t('Membership type unavailable', 'نوع العضوية غير متاح')
           : c.t(
               'Time-based access · no session units',
               'عضوية زمنية · دون وحدات جلسات',
