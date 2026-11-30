@@ -38,6 +38,7 @@ export default async function AttendancePage({ searchParams }: {
       <div className="brand"><strong>Strength Studio</strong></div>
       <nav aria-label="Studio navigation">
         <a href="/">Dashboard</a>
+        <a href="/notifications">Notifications</a>
         {coach ? <a href="/attendance">My sessions</a> : <a href="/scheduling">Scheduling</a>}
       </nav>
     </aside>

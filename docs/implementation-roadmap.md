@@ -79,3 +79,13 @@ above retains its original scope and dates.
 the dedicated M2 branch. The [program report](milestones-2-3-implementation-report.md)
 records checkpoint validation and remaining M3 work. Formal acceptance and production
 authorization remain separate.
+
+## 30 November 2026 implementation checkpoint
+
+S5–S11 are implemented for the authorized internal-test boundary in stacked Draft
+PRs #9 (M2) and #10 (M3), based on still-unmerged M1 Draft #8. The live
+[implementation report](milestones-2-3-implementation-report.md) supersedes older
+future-tense slice notes. S11 adds Admin persisted queues/report/audit/export,
+honest schema/provider/recovery readiness, and encrypted disposable backup/restore
+rehearsal with retention dry-run. Production readiness, independent human review,
+formal M1 acceptance and native real-device/release acceptance remain open gates.

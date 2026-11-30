@@ -494,3 +494,46 @@ The finite Dashboard relay projects safe response fields; its writes additionall
 require Origin/Host, CSRF and the exact current `X-Studio-Actor`. No external payout
 is initiated by these routes. Malformed historical purchase terms show
 `requiresReview:true` with null amounts; no value is invented.
+
+## M3 notification API (internal-test boundary)
+
+`GET /notifications` accepts bounded `after`, `limit` and optional `unread=true/false`
+and returns own safe `items,nextCursor,unreadCount`. `POST /notifications/:id/read`
+sets `{read:boolean}` with current session and retry key. `GET/POST
+/notifications/preferences` reads/sets `{locale:ar|en,emailEnabled:boolean}`.
+`GET /notifications/failures` is Admin-only; `POST /notifications/:id/replay`
+requires Admin, a reason and a failed IN_APP job in the explicitly enabled isolated
+test instance. Default dispatch and replay return NOTIFICATION_DELIVERY_PAUSED.
+Every POST requires JSON, no query fields, and Idempotency-Key. No external
+dispatch endpoint exists. Email remains paused. See the notification contract.
+
+## M3 own Client booking requests
+
+`GET /client-workflows/sessions` requires offset `from,until` (at most 90 days),
+bounded `limit,after`, and returns upcoming safe session capacity/Coach display
+without roster. `GET /client-workflows/sessions/:id/memberships` returns only the
+current Client's eligibility choices. `GET/POST /client-workflows/bookings` reads own
+history/requests a PENDING booking with exact `scheduledSessionId,membershipId`.
+`POST /client-workflows/bookings/:id/changes` accepts `kind:CANCEL|RESCHEDULE`,
+reason and exact `targetSessionId` for rescheduling only. `GET /client-workflows/changes`
+is own safe history. Admin alone reads `/pending-changes` and posts
+`/changes/:id/decision` with APPROVED/REJECTED and reason. Every POST requires JSON,
+no query parameters and retry key. Change approval uses the original exact Membership
+and commits all service/audit effects or none. See the Client booking contract.
+
+## M3 Admin operations center
+
+`GET /api/v1/operations/queues` accepts finite `kind`, canonical queue-scoped `after`
+and `limit` (1–100). `GET /operations/report` returns one persisted snapshot with SAR
+strings, lifecycle counts and visibly excluded invalid frozen purchase prices.
+`GET /operations/audit` exposes only allowlisted operational events/primitive fields;
+`GET /operations/readiness` distinguishes process/schema availability from paused
+external delivery and unattested production recovery. All require active Admin
+`operations.read`; explicit Staff grants do not activate these surfaces.
+
+`POST /operations/exports` requires Admin `operations.export`, Idempotency-Key,
+`type` (REPORT/QUEUES/AUDIT), reason and bounded query fields where applicable.
+The immutable audited JSON snapshot is returned by `GET /operations/exports/:id`
+only to the current exporting Admin. Retries return the original export. Dashboard
+`/operations-center` uses a finite same-origin relay and private attachment download.
+See [operations contract](milestone-3-operations-contract.md).

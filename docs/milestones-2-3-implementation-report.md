@@ -1,6 +1,9 @@
 # Milestones 2 and 3 implementation report
 
-29 November 2026. Work in progress; no milestone is claimed complete by this record.
+30 November 2026. S5–S11 implementation is complete within the authorized internal-test
+scope. Formal milestone acceptance, independent human review and production/release
+readiness remain separate gates. Dated checkpoints below retain historical evidence;
+the closeout records the final regression and review state.
 
 ## Authorized baseline and review structure
 
@@ -9,8 +12,8 @@ as the integration base, with one worktree and Draft PR per milestone. M1 formal
 acceptance remains pending. Main is `1fb9c220a4f234f3eb21d87019376b95b7635c7a`.
 M2: `codex/milestone-2-integrity-20261129`, worktree `Strength Studio Milestone 2`,
 stacked on M1. M3: `codex/milestone-3-platform-20261129`, worktree
-`Strength Studio Milestone 3`, to advance from the completed M2 checkpoint before
-its implementation. Requested PR numbers are #9 and #10; GitHub assigns numbers.
+`Strength Studio Milestone 3`, stacked on the completed M2 checkpoint.
+Draft PRs are #9 and #10 respectively; both remain unmerged.
 Original branches, worktrees and untracked handover files are preserved.
 
 ## Decision dependency matrix
@@ -254,8 +257,308 @@ now gives process startup 30 seconds while retaining all 6-second application
 assertion waits. This does not retry or weaken any application/security assertion.
 The changed startup helper is checked with the affected Client history case.
 
+
+## S8 checkpoint — 30 November 2026
+
+M3 branch `codex/milestone-3-platform-20261129` advanced without rewriting history
+from M2 `2a8bdc3`. Durable recipient outbox insertion is transactional with approved
+source audit events. PostgreSQL `SKIP LOCKED` leases, fenced acknowledgements,
+expired-lease recovery, capped retry/backoff and explicit terminal failure preserve
+work across worker failure. Inbox insertion and delivery acknowledgement are atomic
+and unique per recipient/source/channel. No Redis dependency is introduced: this
+uses the same PostgreSQL delivery boundary already present in onboarding, so Redis
+loss cannot discard its authoritative jobs. A future queue may carry wake-up hints.
+
+`20261130100000_m3_notifications` adds outbox, own inbox and preferences with
+restrictive FKs, source uniqueness, immutable runtime source columns and no delete
+privileges. No historical event backfill or arbitrary payload copying occurs.
+Approved recipients/categories are M23-D03 only; templates contain generic safe
+Arabic/English text and version 1. Internal reasons, money, proof/token material,
+commission and unrelated identities are excluded. Own read/unread and locale/email
+preferences are scoped/current-session checked. No mandatory category policy or
+reminder cadence is invented; operational inbox messages cannot be disabled.
+
+`/notifications` provides inbox pagination, unread count, language/preferences and
+Admin paused/failure inspection with reasoned, audited internal-job replay. The
+finite relay preserves Origin/Host, CSRF, current actor, body/query bounds and same-key
+retry. RTL applies to Arabic messages. All external email jobs remain PAUSED; only
+an explicitly supplied isolated-test transport can exercise email behavior. No
+production dispatch timer, SMTP credentials, real adapter or public dispatch route
+exists. This completes the approved internal-test boundary; live email setup remains
+blocked by sender/provider/custody/mandatory-category decisions and authorization.
+
+Executed checks: both builds passed; **12/12** focused backend integration cases
+passed, including actual domain-audit/outbox rollback, source uniqueness, concurrent
+claim, stale lease acknowledgement, capped transport failures, safe bilingual fake
+email, default pause, disabled-recipient suppression, own-only read/unread/cursors,
+Admin replay and runtime mutation/delete denial. Dashboard HTTP/Chrome cases passed
+**2/2**, including own inbox, read persistence, Arabic preference and no private-note
+leakage. New-schema clone upgrade ran in the fixtures; fresh/full program regression
+and remote CI follow at final closeout. No exactly-once external delivery claim.
+
+S8 closeout: Prisma schema validation and repeated OpenAPI generation passed
+(stable SHA-256 `0d97611488cdcb3adeb5def3cf134e0cbc019b3fc7d41b1761a026f2bb120fdc`).
+The final source-uniqueness fixture rerun passed 12/12; the final Dashboard build
+passed after explanatory copy cleanup. RTL screenshot inspected; staged whitespace
+and credential-pattern scans passed. Both M2 remote verify runs at `2a8bdc3` now
+passed, including all backend and Dashboard/Chrome checks. Production gates remain.
+
+
+## S9 Client checkpoint — 30 November 2026
+
+Implemented own Client session availability, exact-Membership choices and PENDING
+Booking requests using the existing BookingService eligibility/locks. Requests
+reserve no seats or units; separate Admin approval remains mandatory. New immutable
+cancellation/rescheduling requests preserve the original Booking until an explicit
+Admin decision. Approval rechecks source state, verification absence, database time,
+lifecycle/allowance and target capacity; cancellation and same-Membership replacement
+commit atomically with the decision/audits/notifications. Failed target validation
+rolls everything back. Rejection preserves service state and own history excludes
+Admin notes. Waitlist, timed holds and automatic substitution remain absent.
+
+Migration `20261130110000_m3_client_booking` adds source-linked immutable request and
+decision evidence, restrictive FKs, guarded active-Client requests and deferred exact
+replacement pairing. Runtime cannot edit/delete either history. No existing Booking,
+Membership, grant or financial history is backfilled or rewritten. Roll forward;
+disable new change writers before any binary rollback and retain evidence.
+
+`/booking-workflows` provides scoped Client request/history forms and Admin change
+review with original/target context, reasons, explicit confirmation, same-key lost
+result recovery and conflict feedback. Lists paginate; the relay has finite exact
+paths, field/query bounds, current actor, Origin/Host and CSRF. Booking decisions
+also use S8 approved safe notifications.
+
+The Flutter placeholder is replaced with a Client application: secure-storage
+refresh authority scoped to the configured HTTPS API, access in memory, single-flight
+rotation, consumed-token persistence before refresh, late-result fencing and safe
+logout; explicit same-body/key retry for ambiguous commands; Arabic/English/RTL and
+accessible loading/empty/error states; own Membership/ledger history pagination,
+used/remaining units (none for TIME), own installment/payment/credit/refund views,
+unapplied refund requests, own inbox/read status/preferences and exact Membership
+booking/change requests. Recovery uses the existing public enumeration-safe API and
+does not claim email was delivered. Public registration stays closed. Android storage
+backup is disabled; release signing is deliberately unconfigured. Provisional bundle
+identities are development-only. No native release or deployment is claimed.
+
+Executed checks: both application builds/TypeScript passed; **11/11** Client booking
+integration cases and **2/2** Dashboard HTTP/Chrome cases passed after final query/UI
+changes; Flutter analysis has zero issues, **17/17** API/widget tests passed, including
+concurrent refresh, refresh ambiguity, logout races, source-preserving retry, exact
+Membership selection, language preference preservation and RTL. Web release compile
+passed (Flutter 3.50.1 / Dart 3.14.0). Android debug compile was attempted locally and
+blocked by no Android SDK; Linux cannot run the iOS/Xcode compile. The public
+repository CI now includes analysis/tests/web and native Android debug/iOS unsigned
+simulator compile jobs on prepared runners; those results remain pending. Device,
+secure-storage integration and owner release acceptance remain separate.
+
+S9 closeout: final affected backend 11/11 and Dashboard 2/2 passed, zero failures/skips.
+Prisma validation and repeated OpenAPI generation passed (stable SHA-256
+`4ead1ab1071f7e59eea0ad2af8e406e048a62474c051c655e4d3a01e5bdc93c1`).
+All 17 final mobile API/widget cases passed and analysis reported no issues; web
+release compile passed. Staged whitespace and credential-pattern scans passed.
+CI adds prepared Linux Android and macOS unsigned simulator compiles to resolve
+native-toolchain validation without connecting to production or store accounts.
+Native results remain pending. A code-native studio monogram replaces scaffold icons.
+
+## S10 checkpoint — 30 November 2026
+
+Flutter Coach accounts now have their own assigned schedule, current Client-assignment
+list and inbox navigation. Assigned/served session roster and immutable history reuse
+the existing scoped API, including safe Client display, Booking status and
+unsubmitted/pending/returned/verified evidence. ATTENDED submission uses exact server
+schedule/participant revisions and the server capture/time boundary. Reaffirmation
+shows the exact latest return reason and requires explicit acknowledgement of that
+return ID before a new ATTENDED revision. Neither action grants verification,
+Membership, Booking decision, finance or commission authority. Availability requests
+remain absent because their policy is unapproved. Dashboard Coach attendance gains
+inbox navigation; existing operational pages are retained.
+
+Shared mobile record pagination was extracted for Client/Coach use. Account identity
+now keys the Navigator: logout/account change removes all pushed pages and dialogs.
+A lifecycle overlay conceals the entire Navigator rather than only its home route.
+The new privacy regression proves a pushed roster disappears on logout.
+
+Executed: both application builds/TypeScript passed, existing affected entitlement/
+role backend regression **22/22** and Attendance/inbox Dashboard regression **6/6**
+passed. Mobile analysis has zero issues; all **20/20** API/widget tests passed,
+including exact Coach submission, required latest-return acknowledgement and pushed-
+route logout privacy. Flutter web release compile passed. Prior S9 remote Android
+debug and unsigned iOS simulator compile jobs passed; complete S10 native reruns and
+program regression follow. No schema/API/business-policy change is introduced by S10.
+
+One simultaneous M3 CI verify run passed; the other exhausted the 30-second overall
+browser case envelope during its initial cold Chrome launch. Startup now disables
+first-run/background/component-network work and has a 60-second overall case envelope
+matching the already bounded 30-second launch allowance plus application interaction.
+All 6-second application condition waits and security assertions are unchanged. The
+final full Dashboard regression and remote CI will verify this harness adjustment.
+
+## S11 checkpoint — 30 November 2026
+
+The Admin operations center now provides bounded, filtered persisted queues for
+Booking/change review, pending/returned Attendance, expired/suspended Memberships,
+receipt verification, authorized unapplied funds, overdue installments, refund
+review/uncertainty, financial corrections and failed/paused notifications. Links
+open existing decision workflows. Reports use canonical sources in one SQL snapshot,
+exact SAR strings, explicit invalid-price exclusions and separate receipt,
+authorization, settlement, credit, hold, payout and debt totals. Ledger totals cover
+all statuses and are labeled accordingly. Operational audit uses explicit action
+and primitive-field allowlists. Admin reasoned JSON exports preserve their original
+immutable bounded snapshot and require the current exporting Admin to download.
+Readiness exposes safe migration metadata while marking production backup
+UNATTESTED, email PAUSED and deployment NOT_AUTHORIZED.
+
+The encrypted recovery harness accepts only disposable loopback test databases.
+It streams a PostgreSQL custom dump into AES-256-GCM ciphertext, authenticates the
+manifest with a separate derived MAC key, and authenticates ciphertext before
+creating a fresh restore target. External keys/files have private permissions.
+It compares 17 source counts plus canonical financial/ledger totals and restores
+runtime append-only privileges. Wrong keys and altered ciphertext fail before
+creating any database. Retention only proposes the union of 30 daily/12 ISO-week/
+12 monthly selections; no archive is deleted. Production daily/off-VPS jobs,
+key custody, alerts and RPO/RTO remain owner setup gates.
+
+Executed S11 targeted regression: **9/9 backend** and **2/2 Dashboard HTTP/Chrome**
+passed; encrypted nonempty backup/restore and **3/3 Python unit checks** passed.
+The final restored fixture contained 26 migrations, 19 audits, 6 users, 1 Booking,
+1 Membership, 1 ledger entry, 4 receipts, 2 purchases, 1 allocation, 1 credit lot,
+1 authorization, 1 financial posting, 1 refund, 4 outbox rows and 3 exports.
+Restored ledger units 5, credit 10.0000, receivable 180.0000 and settlement 20.0000
+matched the idle source. Runtime append-only privilege verification passed.
+This local rehearsal does not attest production backup availability or RTO.
+
+## Program closeout and acceptance limits
+
+| Slice | Implemented outcome | Internal-test acceptance |
+|---|---|---|
+| S5 | Attendance verification and atomic entitlement ledger | Backend and browser regression |
+| S6 | Installments, due revisions and receivables | Backend and browser regression |
+| S7 | Financial integrity, corrections, credits and refund reservation/reconciliation | Backend and browser regression; no external cash movement |
+| S8 | Transactional outbox and scoped bilingual inbox | Leases/retries/redaction/browser regression; email paused |
+| S9 | Own Client booking/change requests and Flutter workflows | Backend, browser and mobile tests; native CI compiles |
+| S10 | Assigned Coach attendance/return workflows | Scope/revision and mobile tests; native CI rerun |
+| S11 | Admin queues/report/audit/export and recovery rehearsal | Backend/browser and encrypted isolated restore |
+
+Final local backend verification passed **15/15 unit and 230/230 integration** cases,
+including fresh/upgrade migration and encrypted restore. Flutter analysis has no
+issues and all **20/20** API/widget tests passed. Python backup checks passed **3/3**.
+The initial full Dashboard run passed 75/76 and exposed the S7 initial-loading
+window; its bounded fix passed both affected cases. Complete corrected Dashboard
+regression is recorded in the closeout below. Current remote CI evidence is linked
+on Draft PR #10 and summarized in its final description.
+
+All work stays in reviewable commits and stacked Draft PRs. No production database,
+real delivery, external payment, protected branch, PR merge, deployment, store
+signing or store submission was performed. Implementer review is complete for the
+changed authority/immutability/redaction paths; independent human review is still
+pending and is not represented as performed. Formal M1 acceptance, production
+attendance timing, SMTP/provider/sender/mandatory notification policies, backup
+storage/custody/monitoring and real-device/native release acceptance remain open.
 S7 browser follow-up — 30 November 2026: initialize Client finance loading as busy
 and refuse submissions while disabled. Browser acceptance now clicks an enabled
 submit button, preserving real browser disabled-field semantics. This closes the
 initial-effect timing window that could otherwise omit form fields. Both affected
 S7 HTTP/Chrome cases passed; duplicate-credit and identical retry assertions remain.
+
+
+Final schema validation passed. Two OpenAPI regenerations were byte-identical
+(SHA-256 `2533f813dae8ad18cfe548a7a5335b5bb86ada28a4bbbcda532578c458ebd6ff`).
+The second prior S9 iOS CI job was never acquired by a hosted runner (GitHub macOS
+capacity annotation); it ran no build steps. The first S9 iOS simulator compile
+passed. Final S10/S11 native CI is a fresh run, with no signing or store access.
+
+CI runner follow-up: pin Linux to Ubuntu 24.04 for the documented PostgreSQL/Android
+toolchain. Use the supported `macos-15-intel` simulator runner after observed hosted
+arm64 capacity failures; this is unsigned compiler validation, with no release
+architecture/device claim. Runner label source:
+https://github.com/actions/runner-images/issues/13045 .
+
+
+## Final delivery inventory
+
+| Slice | Status | Backend | Database | Dashboard | Mobile | Tests | Documentation |
+|---|---|---|---|---|---|---|---|
+| S5 | Internal-test complete | Exact ATTENDED verification and entitlement commands | Immutable source-linked grants/consumption/inverses | Attendance and own ledger | Client ledger and Coach submission integrated in S9/S10 | Integration/concurrency/Chrome | API, rules, schema, report |
+| S6 | Internal-test complete | Agreed installments and receivables | Schedule/due-date/allocation sources | Finance journey | Own installment history | Integration/Chrome | API, financial contracts |
+| S7 | Internal-test complete | Authorization, compensation, credit, reserved refunds, reconciliation | Conserved canonical postings and append-only sources | Explicit reasoned finance workflows | Own safe credit/refund views | Integration/concurrency/Chrome | Financial source/effect contract |
+| S8 | Internal-test complete | Transactional outbox/leases/retries/inbox | Additive outbox/inbox/preferences migration | Own inbox/Admin failures | Bilingual own inbox | Lease/failure/redaction/Chrome | Notification contract |
+| S9 | Internal-test complete | Exact own Booking/change requests and Admin decisions | Immutable change request/decision | Client/Admin request review | Flutter Client workflows | Integration/concurrency/Chrome/API/widgets | Client contract/mobile guide |
+| S10 | Internal-test complete | Existing assigned Coach authority reused | No new migration | Existing attendance plus inbox | Coach schedule/roster/return workflow | Scoped backend/Chrome/API/widgets | Coach contract |
+| S11 | Internal-test complete | Persisted queues/report/audit/export/readiness | Immutable export and safe migration metadata | Admin operations center | Existing mobile scope retained | Integration/Chrome/encrypted restore/Python | Operations/recovery contracts |
+
+Final local commands (Node 22.23.5, isolated PostgreSQL 17; private `.env` and
+external backup key/toolchain configuration, never production):
+
+- `pnpm verify`: database generation, backend/Dashboard builds, **15 passed / 0 failed /
+  0 skipped unit**, **230 passed / 0 failed / 0 skipped integration**.
+- `pnpm test:dashboard`: full corrected HTTP/Chrome run **76 passed / 0 failed /
+  0 skipped** (158.94 seconds).
+- `flutter analyze` in `apps/mobile`: zero issues.
+- `flutter test` in `apps/mobile`: **20 passed / 0 failed / 0 skipped**.
+- `flutter build web --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/`:
+  passed at S10; subsequent mobile changes are documentation only.
+- `python -m unittest discover -s infra/backup` with pinned cryptography 50.0.2:
+  **3 passed / 0 failed / 0 skipped**.
+- `node --env-file=.env apps/backend/node_modules/prisma/build/index.js validate --schema apps/backend/prisma/schema.prisma`:
+  passed. `pnpm openapi` twice: unchanged stable snapshot hash above.
+- `git diff --check` and tracked-file comparison against actual private configured
+  signing/CSRF keys: passed, zero credential matches.
+
+Local Android debug compilation was attempted but no SDK is installed. Local iOS
+compilation was not run because this host is Linux; prepared CI performs unsigned
+simulator compilation and Android debug compilation. Real device/keychain integration,
+SMTP delivery, actual payouts, production restore/RPO/RTO and store acceptance were
+not run because they require the explicitly gated infrastructure/owner acceptance.
+
+Repository review state: M1 base `e1bd6b48a55e5e61259a9c924a2ef0227f9f684b` remains
+Draft #8; M2 final code `c2cfab8438b67743098ebe86ea0c219d42876ef4` is Draft #9;
+M3 merges that M2 history and contains S8 `69e255b`, S9 `9c8bbbd`, S10 `1464fa4`,
+S11 `b33918d`, integration merge `86a8669` and runner pin `32f364f`.
+The final documentation commit follows those code checkpoints. Exact current HEAD
+is available through `git rev-parse HEAD` and the Draft PR head. Both milestone trees
+are clean at delivery; the original worktree retains its original two untracked
+handover files and original branch/HEAD.
+
+Review without changing any branch or database:
+
+```sh
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" status --short
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" log --oneline e1bd6b4..HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" diff --stat e1bd6b4...HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" rev-parse HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" log --oneline c2cfab8..HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" diff --stat c2cfab8...HEAD
+gh pr view 9 --repo Strength-studio/strength-studio-backend
+gh pr view 10 --repo Strength-studio/strength-studio-backend
+```
+
+Review [Draft #9](https://github.com/Strength-studio/strength-studio-backend/pull/9)
+first, then [Draft #10](https://github.com/Strength-studio/strength-studio-backend/pull/10).
+These commands do not authorize merging either PR.
+
+Remaining risks and next work: the large stacked change needs independent human
+review and formal M1 business acceptance before any integration decision. Mobile
+bundle identities/signing and physical-device secure-storage/lifecycle acceptance
+remain release work. The local recovery rehearsal uses an idle fixture; it does
+not prove production off-VPS storage, consistent comparison during live writes,
+key custody, monitoring or recovery duration. PostgreSQL outbox dispatch remains
+explicit internal-test infrastructure without a production scheduler or SMTP
+provider. Bounded JSON exports are snapshots, not unbounded accounting statements.
+Historical invalid purchase terms stay quarantined for explicit review.
+
+Owner next actions: review/accept the M1 baseline and M2/M3 business behavior, assign
+an independent reviewer, decide production attendance deadlines and notification
+provider/sender/mandatory/reminder policies, approve backup storage/key custody and
+mobile bundle/release targets. Next developer: address review findings, run real
+device acceptance with approved nonproduction API, configure/rehearse approved
+external delivery and off-VPS recovery with production actions still disabled, then
+prepare a separately authorized deployment/release plan. No additional production
+authority is inferred from this internal-test implementation.
+
+
+Corrected full Dashboard closeout: **76/76 passed**, zero failures, cancellations or
+skips. This run included S7 loading/credit retry, S8 inbox, S9 Booking changes,
+S11 operations/export/readiness and all prior authentication/role/CSRF/relay cases.
+Private test logs and encrypted rehearsal artifacts remain outside the repository
+under `/home/kraken/strength-studio-m23-20261129`; signing/CSRF keys and database
+credentials are not part of the handoff or commit history.

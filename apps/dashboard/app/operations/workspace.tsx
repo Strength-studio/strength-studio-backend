@@ -222,6 +222,7 @@ export function OperationsNavigation() {
   return (
     <nav className="button-row">
       <a href="/">Dashboard</a>
+      <a href="/notifications">Notifications</a>
       <a href="/clients">Clients</a>
       <a href="/team">Team and assignments</a>
       <a href="/memberships">Memberships</a>

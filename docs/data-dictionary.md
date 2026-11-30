@@ -171,3 +171,29 @@ source keys, actor, policy/audit correlation and original entry references.
 `financial_posting` is the canonical source-normalizing read view; `payment_position`,
 `credit_position`, `purchase_position`, `installment_position` and `refund_hold`
 derive conserved balances. Exact effects and recovery are in the financial contract.
+
+## M3 notification persistence
+
+`notification_outbox`: immutable audit/recipient/category/resource/version/channel,
+unique audit+recipient+channel, mutable bounded attempts and fenced lease/state.
+`notification_inbox`: unique delivered IN_APP source and own mutable read timestamp.
+`notification_preference`: own locale ar/en, optional email opt-in (transport paused).
+Restrictive FKs retain evidence. No credentials, arbitrary payloads or internal
+notes are copied into notifications.
+
+## M3 booking changes
+
+`booking_change_request`: immutable original Booking/Client, CANCEL or RESCHEDULE,
+optional exact target session, own reason and source audit. One undecided request is
+allowed per locked Booking. `booking_change_decision`: one immutable Admin decision
+and audit per request, optional unique exact replacement Booking. Deferred SQL pairing
+requires original cancellation and correct confirmed replacement on approval.
+
+## M3 operational exports and readiness
+
+`operational_export` is append-only: UUID, exporting Admin, unique exact audit link,
+QUEUES/REPORT/AUDIT kind, bounded JSON object (at most 1 MiB), creation timestamp.
+Runtime has SELECT/INSERT only. `studio_schema_readiness()` exposes only expected
+migration application, unfinished count and required-table presence; it does not
+grant runtime access to migration internals. Operational queue/report projections
+reuse canonical ledger/financial sources, not editable aggregate records.

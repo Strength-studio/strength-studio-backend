@@ -69,6 +69,10 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+ REPORT_EXPORTED
+ BOOKING_CHANGE_REQUESTED
+ BOOKING_CHANGE_DECIDED
+  NOTIFICATION_REPLAYED
   CLIENT_INVITED
   TEAM_INVITED
   TEAM_PROFILE_UPDATED
@@ -135,6 +139,9 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+ OPERATIONAL_EXPORT
+ BOOKING_CHANGE_REQUEST
+  NOTIFICATION
   ONBOARDING_REQUEST
   COACH_ASSIGNMENT
   USER
@@ -167,6 +174,11 @@ enum AuditTarget {
 }
 
 model User {
+ operationalExports OperationalExport[]
+ bookingChangeDecisions BookingChangeDecision[]
+  notificationJobs NotificationOutbox[]
+  notificationInbox NotificationInbox[]
+  notificationPreference NotificationPreference?
   id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   normalizedEmail String         @unique @map("normalized_email")
@@ -215,6 +227,7 @@ model User {
 }
 
 model ClientProfile {
+ bookingChangeRequests BookingChangeRequest[]
   userId      String   @id @map("user_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   displayName String   @map("display_name")
@@ -321,6 +334,10 @@ model PolicyRevision {
 }
 
 model AuditLog {
+ operationalExport OperationalExport?
+ bookingChangeRequest BookingChangeRequest?
+ bookingChangeDecision BookingChangeDecision?
+  notificationJobs NotificationOutbox[]
   id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   actorId         String?     @map("actor_id") @db.Uuid
@@ -451,6 +468,7 @@ model SchedulingSettings {
 }
 
 model ScheduledSession {
+ changeTargets BookingChangeRequest[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sessionTypeId String @map("session_type_id") @db.Uuid
   coachId String @map("coach_id") @db.Uuid
@@ -581,6 +599,8 @@ enum BookingStatus {
 }
 
 model Booking {
+ changeRequests BookingChangeRequest[] @relation("ChangeOriginal")
+ changeReplacement BookingChangeDecision? @relation("ChangeReplacement")
   id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   clientId           String           @map("client_id") @db.Uuid
   scheduledSessionId String           @map("scheduled_session_id") @db.Uuid
@@ -1279,4 +1299,97 @@ model FinanceEntry {
   @@index([originalAllocationId])
  @@index([actorId])
   @@map("finance_entry")
+}
+
+model NotificationOutbox {
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ inbox NotificationInbox?
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ auditId String @map("audit_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ category String @db.VarChar(32)
+ templateVersion Int @default(1) @map("template_version")
+ resourceId String @map("resource_id") @db.Uuid
+ channel String @db.VarChar(12)
+ state String @db.VarChar(12)
+ attempts Int @default(0)
+ availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+ leaseId String? @map("lease_id") @db.Uuid
+ leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+ failureCode String? @map("failure_code") @db.VarChar(40)
+ deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@unique([auditId,recipientId,channel])
+ @@index([state,availableAt,createdAt,id],map:"notification_dispatch")
+ @@index([recipientId,id],map:"notification_recipient")
+ @@map("notification_outbox")
+}
+model NotificationInbox {
+ source NotificationOutbox @relation(fields:[id],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ id String @id @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ readAt DateTime? @map("read_at") @db.Timestamptz(6)
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([recipientId,id],map:"notification_inbox_page")
+ @@map("notification_inbox")
+}
+model NotificationPreference {
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ userId String @id @map("user_id") @db.Uuid
+ locale String @default("en") @db.VarChar(2)
+ emailEnabled Boolean @default(false) @map("email_enabled")
+ updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+ @@map("notification_preference")
+}
+
+model BookingChangeRequest {
+ source Booking @relation("ChangeOriginal",fields:[bookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ client ClientProfile @relation(fields:[clientId],references:[userId],onDelete:Restrict,onUpdate:NoAction)
+ targetSession ScheduledSession? @relation(fields:[targetSessionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ decision BookingChangeDecision?
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ kind String @db.VarChar(12)
+ targetSessionId String? @map("target_session_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([clientId,id],map:"booking_change_own")
+ @@index([bookingId,id],map:"booking_change_source")
+ @@map("booking_change_request")
+}
+model BookingChangeDecision {
+ request BookingChangeRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ replacementBooking Booking? @relation("ChangeReplacement",fields:[replacementBookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ requestId String @unique @map("request_id") @db.Uuid
+ decision String @db.VarChar(12)
+ replacementBookingId String? @unique @map("replacement_booking_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([actorId],map:"booking_change_decision_actor")
+ @@map("booking_change_decision")
+}
+
+model OperationalExport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ kind String @db.VarChar(12)
+ content Json @db.JsonB
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([actorId,id],map:"operational_export_actor")
+ @@map("operational_export")
 }

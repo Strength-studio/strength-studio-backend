@@ -138,3 +138,31 @@ execution is claimed once, uncertain outcomes retain holds, and only proven exte
 payout/return evidence posts cash effects. Corrections and finance never implicitly
 change Membership, Booking, attendance, entitlement or commission. See
 [money source/effect contract](milestone-2-financial-contract.md).
+
+## M3 notification policy
+
+Only M23-D03 approved event categories/recipients enqueue. Operational in-app
+messages remain available; locale and optional email preference do not authorize
+real delivery. Mandatory category lists, retention, reminder cadence and production
+SMTP/sender decisions remain open. Dispatch is at least once with fenced state and
+unique inbox insertion; no exactly-once external delivery is promised.
+
+## M3 Client booking requests
+
+Own requests remain PENDING without a seat/unit reservation until Admin approval.
+Cancellation/rescheduling requests leave original Bookings untouched. Admin rejection
+changes no service state; approval atomically rechecks exact Membership/lifecycle,
+future valid session, attendance and capacity, retaining original evidence. Rescheduling
+uses the same Membership and creates the explicit confirmed replacement; failures
+preserve the original and undecided request. No waitlist, hold or automatic change.
+
+## M3 operational reporting boundary
+
+Operational queues link persisted workflow states to their existing decision screen;
+a queue never approves, charges, consumes, pays or repairs. Reports distinguish
+recorded/verified/authorized receipts, purchase settlement, spendable unapplied funds,
+credit, refund holds, actual/returned payout and debt. Receipts are not revenue.
+Unknown frozen prices require review and are excluded from known sums. Ledger totals
+span all Membership statuses and do not claim current usability. Admin exports are
+immutable bounded snapshots with explicit reasons and current-actor downloads.
+Production delivery, attendance deadlines and recovery readiness remain owner gates.

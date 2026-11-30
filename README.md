@@ -153,7 +153,7 @@ It tracks the integrated S1–S4 implementation, owner decisions, validation evi
 and explicit acceptance status. See the [operational guide](docs/milestone-1-operations.md)
 for registration, recovery, Team permissions/assignments and Membership workflows.
 
-M2/M3 work in progress: [program report](docs/milestones-2-3-implementation-report.md).
+M2/M3 internal-test implementation report: [program report](docs/milestones-2-3-implementation-report.md).
 S5 introduces the Admin verification queue at `/attendance` and own Client/Admin
 session history at `/entitlements`. Verification remains test-gated; no production
 attendance or external delivery is enabled. Current implemented contracts appear
@@ -169,3 +169,10 @@ installments and receivables. Clients receive own safe history. See the
 integration files with `pnpm test:integration`; run built Dashboard HTTP/Chrome
 suites with `STUDIO_TEST_CHROME=/path/to/chrome pnpm test:dashboard`. Use disposable
 loopback PostgreSQL fixtures. Production activity remains unauthorized.
+
+30 November continuation: S5–S11 implementation is complete within the authorized
+internal-test boundary; final regression/CI evidence is tracked in the
+[program report](docs/milestones-2-3-implementation-report.md). Admin operations
+are at `/operations-center`; [recovery rehearsal](infra/backup/README.md) accepts
+only disposable loopback databases. Draft PRs remain unmerged; production email,
+production capture, off-VPS backup setup, deployment and store release are gated.

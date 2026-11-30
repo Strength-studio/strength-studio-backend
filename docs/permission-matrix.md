@@ -141,3 +141,33 @@ claims/reconciles refunds and reads reconciliation. Staff require the independen
 read is implied. Clients read only their own safe payment/credit/posting/refund
 records and may request their own unapplied receipt refund. Coaches have no finance
 authority. Browser writes also require current actor, Origin/Host, CSRF and retry key.
+
+## M3 notifications
+
+Each current authenticated account reads only its own inbox/preferences and changes
+only own read state/preferences. Admin alone inspects delivery operations and
+replays failed internal jobs in the isolated test harness; Staff/Coach/Client cannot
+inspect another recipient or replay. No notification grants financial or attendance
+verification authority. Production/external dispatch remains paused.
+
+## M3 Client booking authority
+
+`booking.request` is Client-only and always binds Client identity from the current
+session. It permits own availability/choices/history and pending requests, never
+Admin approval or immediate cancellation. Staff/Coach/Admin have no own-Client action
+through this surface. Existing Admin `booking.approve` separately governs change
+review/decisions. Client body/query identity injection is rejected.
+
+M3 Coach mobile integration reuses `schedule.read_own`, `coach.clients.read`, scoped
+`attendance.read/submit/reaffirm` and own inbox. It adds no financial, commission,
+Booking decision, Admin verification or entitlement authority. Current/served
+assignment remains server-checked; production capture stays closed.
+
+## M3 operations and recovery
+
+`operations.read` and `operations.export` are active-Admin only. Staff, Client and
+Coach are denied even with obsolete report/export grants. Export downloads require
+the exporting Admin's current active session. Operational audit excludes commission,
+authentication and proof actions and strips unrecognized details. No Admin page or
+API starts a backup, restores a database, sends email or deploys code. Disposable
+backup tooling requires an explicit private loopback test configuration.

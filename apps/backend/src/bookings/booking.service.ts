@@ -133,11 +133,12 @@ export class BookingService {
     }, { isolationLevel: 'RepeatableRead' });
   }
 
-  async create(ctx: WriteContext, dto: CreateBookingDto) {
+  async create(ctx: WriteContext, dto: CreateBookingDto, self = false) {
     const clientId = dto.clientId.toLowerCase();
     const scheduledSessionId = dto.scheduledSessionId.toLowerCase();
     const membershipId = dto.membershipId.toLowerCase();
-    const action = 'booking.assist';
+    if(self&&dto.clientId.toLowerCase()!==ctx.access.userId)throw failure(403,'FORBIDDEN');
+    const action = self ? 'booking.request' : 'booking.assist';
     const result = await this.commands.run({
       ...ctx, action, args: [clientId, scheduledSessionId, membershipId],
       write: async tx => {
@@ -216,7 +217,7 @@ export class BookingService {
     }
   }
 
-  private async session(tx: Transaction, id: string) {
+  async session(tx: Transaction, id: string) {
     const row = await tx.scheduledSession.findUnique({ where: { id }, select: sessionFields });
     if (!row) throw failure(404, 'SCHEDULED_SESSION_NOT_FOUND');
     return row;
@@ -226,7 +227,7 @@ export class BookingService {
     return session.cancelledAt ? 0 : tx.booking.count({ where: { ...confirmed, scheduledSessionId: session.id } });
   }
 
-  private async requireAvailability(tx: Transaction, session: Session, clientId: string, membershipId: string, now: Date) {
+  async requireAvailability(tx: Transaction, session: Session, clientId: string, membershipId: string, now: Date) {
     if (session.cancelledAt) throw failure(409, 'SESSION_CANCELLED');
     if (session.startsAt <= now) throw failure(409, 'SCHEDULE_START_IN_PAST');
     const membership = await tx.membership.findUnique({ where: { id: membershipId }, select: membershipFields });

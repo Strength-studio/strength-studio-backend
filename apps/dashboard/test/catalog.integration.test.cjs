@@ -81,7 +81,7 @@ before(async () => {
   const port = socket.address().port;
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   origin = 'http://127.0.0.1:' + port;
-  backendConfig={...loadConfig({ ...process.env,DATABASE_URL:runtime.href,DASHBOARD_ORIGIN:origin }),host:'127.0.0.1',port:0,attendanceCaptureForTesting:true};
+  backendConfig={...loadConfig({ ...process.env,DATABASE_URL:runtime.href,DASHBOARD_ORIGIN:origin }),host:'127.0.0.1',port:0,attendanceCaptureForTesting:true,notificationsForTesting:true};
   api=await startApp(backendConfig);
   backendConfig.port=new URL(await api.getUrl()).port*1;
   api.getHttpServer().on('request', () => { upstreamRequests++; });
@@ -301,7 +301,7 @@ test('Client relay enforces the method and path matrix before sending upstream r
   }
 });
 
-const browserTest = { skip: !process.env.STUDIO_TEST_CHROME, timeout: 30_000 };
+const browserTest = { skip: !process.env.STUDIO_TEST_CHROME, timeout: 60_000 };
 
 async function browserSignIn(browser, name) {
   // The form is rendered before hydration. Wait for its React handler to accept the submit and reset it.
@@ -2422,5 +2422,84 @@ test('S6 in Chrome records an immutable schedule, revises a due date with reason
   await browser.until(`document.querySelector('[data-installment-id="${first.id}"]')?.textContent.includes('Original due 2026-01-01')`,'own historical installment');
   assert.equal(await browser.evaluate(`!!document.querySelector('form[aria-label="Installment schedule"], form[aria-label="Revise installment 1 due date"]')`),false);assert.equal(await browser.evaluate(`document.body.textContent.includes('Private reason')`),false);
   if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s6-client-installments.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+});
+
+
+test('S8 inbox relay enforces ownership, exact methods, CSRF and Admin-only operations',async()=>{
+ const user=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('client')}}),a=await fixture.auditLog.create({data:{actorId:user.id,action:'CATALOG_CREATED',targetType:'PACKAGE',targetId:randomUUID(),redactedDetails:{}}});
+ const job=await fixture.notificationOutbox.create({data:{auditId:a.id,recipientId:user.id,resourceId:randomUUID(),category:'MEMBERSHIP',channel:'IN_APP',state:'PENDING',availableAt:new Date(0)}});
+ await api.get(require('../../backend/dist/notifications/notification.service.js').Notifications).dispatch(1);
+ const client=await signIn('client'),other=await signIn('clientSecond'),id=user.id,path='notifications/'+job.id+'/read',headers={'x-studio-actor':id};
+ assert((await relay(client,200,'notifications')).items.some(x=>x.id===job.id));
+ await relay(client,405,path,{allow:'POST'});await relay(client,403,path,{method:'POST',payload:{read:true},headers,source:'https://wrong.example'});await relay(client,400,path,{method:'POST',payload:{read:true,recipientId:id},headers});
+ const otherUser=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('clientSecond')}});await relay(other,404,path,{method:'POST',payload:{read:true},headers:{'x-studio-actor':otherUser.id}});
+ await relay(client,204,path,{method:'POST',payload:{read:true},headers});await relay(client,403,'notifications/failures');await relay(client,400,'notifications?limit=101');
+});
+test('S8 in Chrome reads own bilingual inbox and saves preferences without external delivery',browserTest,async()=>{
+ const user=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('client')}}),a=await fixture.auditLog.create({data:{actorId:user.id,action:'CATALOG_CREATED',targetType:'PACKAGE',targetId:randomUUID(),reason:'Private admin note',redactedDetails:{}}});
+ const job=await fixture.notificationOutbox.create({data:{auditId:a.id,recipientId:user.id,resourceId:randomUUID(),category:'BOOKING',channel:'IN_APP',state:'PENDING',availableAt:new Date(0)}});
+ await api.get(require('../../backend/dist/notifications/notification.service.js').Notifications).dispatch(1);
+ const client=await signIn('client');await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go('/notifications');
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] button:not(:disabled)')`,'own inbox');
+  assert.equal(await browser.evaluate(`document.body.textContent.includes('Private admin note')||document.body.textContent.includes('Delivery failures and paused jobs')`),false);
+  await browser.evaluate(`document.querySelector('[data-notification-id="${job.id}"] button').click();true`);
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] button')?.textContent==='Mark unread'`,'read persisted');
+  await browser.evaluate(`(()=>{const e=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'ar');e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  await browser.until(`document.querySelector('select').value==='ar'`,'Arabic preference');await browser.evaluate(`[...document.querySelectorAll('button')].find(e=>e.textContent==='Save notification preferences').click();true`);
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] h2')?.textContent.includes('الحجز')`,'Arabic inbox template');
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s8-arabic-inbox.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+ assert((await fixture.notificationInbox.findUniqueOrThrow({where:{id:job.id}})).readAt);assert.equal((await fixture.notificationPreference.findUniqueOrThrow({where:{userId:user.id}})).locale,'ar');
+});
+
+test('S9 Client booking relay binds the actor and exact Membership and keeps change approval Admin-only',async()=>{
+ const f=await dashboardBookingFixture(),client=await signIn('client'),headers={'x-studio-actor':f.clientId},path='client-workflows/bookings',payload={scheduledSessionId:f.session.id,membershipId:f.membership.id};
+ await relay(client,403,path,{method:'POST',payload,headers,source:'https://wrong.example'});await relay(client,400,path,{method:'POST',payload:{...payload,clientId:f.otherClient},headers});await relay(client,403,'client-workflows/pending-changes');
+ const create={method:'POST',payload,headers,key:randomUUID()},b=await relay(client,201,path,create);assert.deepEqual(await relay(client,201,path,create),b);assert.equal((await fixture.booking.findUniqueOrThrow({where:{id:b.bookingId}})).status,'PENDING');
+ const r=await relay(client,201,path+'/'+b.bookingId+'/changes',{method:'POST',payload:{kind:'CANCEL',reason:'Own request'},headers});assert.equal((await fixture.booking.findUniqueOrThrow({where:{id:b.bookingId}})).status,'PENDING');await relay(client,403,'client-workflows/changes/'+r.requestId+'/decision',{method:'POST',payload:{decision:'APPROVED',reason:'No Client authority'},headers});
+ const adminUser=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('admin')}});await relay(f.admin,200,'client-workflows/changes/'+r.requestId+'/decision',{method:'POST',payload:{decision:'APPROVED',reason:'Admin reviewed'},headers:{'x-studio-actor':adminUser.id}});assert.equal((await fixture.booking.findUniqueOrThrow({where:{id:b.bookingId}})).status,'CANCELLED');
+});
+test('S9 in Chrome recovers a Client booking once and lets Admin explicitly decide the Client cancellation request',browserTest,async()=>{
+ const f=await dashboardBookingFixture(),client=await signIn('client');
+ await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go('/booking-workflows');
+  await browser.until(`document.querySelector('select[name=scheduledSessionId]:enabled option[value="${f.session.id}"]')`,'own available session');
+  await browser.evaluate(`(()=>{const s=document.querySelector('select[name=scheduledSessionId]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'${f.session.id}');s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  await browser.until(`document.querySelector('select[name=membershipId]:enabled option[value="${f.membership.id}"]')`,'exact Membership');
+  await browser.evaluate(`(()=>{const s=document.querySelector('select[name=membershipId]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'${f.membership.id}');s.dispatchEvent(new Event('change',{bubbles:true}));window.s9Fetch=window.fetch;window.s9Attempts=[];window.s9Lost=false;window.fetch=async(input,options)=>{const r=await window.s9Fetch(input,options);if(String(input).endsWith('/client-workflows/bookings')&&options?.method==='POST'){window.s9Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(r.ok&&!window.s9Lost){window.s9Lost=true;throw new TypeError('Lost booking result');}}return r;};return true;})()`);
+  const submit=`[...document.querySelectorAll('button')].find(b=>b.textContent==='Review booking request')`;browser.answerNextDialog(true);await browser.evaluate(`${submit}.click();true`);
+  const retry=`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same booking request')`;await browser.until(`${retry}&&!${retry}.disabled`,'saved booking retry');await browser.evaluate(`${retry}.click();true`);await browser.until(`!${retry}&&document.querySelector('article[data-booking-record]')`,'pending own booking');
+  const attempts=await browser.evaluate('window.s9Attempts');assert.equal(attempts.length,2);assert.deepEqual(attempts[0],attempts[1]);const bookings=await fixture.booking.findMany({where:{scheduledSessionId:f.session.id,clientId:f.clientId}});assert.equal(bookings.length,1);const b=bookings[0];assert.equal(b.membershipId,f.membership.id);assert.equal(b.status,'PENDING');
+  await relay(f.admin,204,'bookings/'+b.id+'/approve',{method:'POST',payload:{}});
+  await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Refresh bookings').click();true`);await browser.until(`document.querySelector('[data-booking-record="${b.id}"]')?.textContent.includes('CONFIRMED')`,'Admin confirmation visible');
+  const form=`document.querySelector('[data-booking-record="${b.id}"] form')`;await browser.evaluate(`${form}.querySelector('[name=reason]').value='Client requested cancellation';true`);browser.answerNextDialog(true);await browser.evaluate(`${form}.requestSubmit();true`);await browser.until(`document.body.textContent.includes('Cancellation · PENDING')`,'own change history');assert.equal((await fixture.booking.findUniqueOrThrow({where:{id:b.id}})).status,'CONFIRMED');
+  const r=await fixture.bookingChangeRequest.findFirstOrThrow({where:{bookingId:b.id}});for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go('/booking-workflows');const review=`document.querySelector('[data-booking-record="${r.id}"] form')`;await browser.until(`${review}?.querySelector('fieldset:not(:disabled)')`,'Admin change review');
+  await browser.evaluate(`(()=>{const f=${review};f.querySelector('[name=decision]').value='APPROVED';f.querySelector('[name=reason]').value='Reviewed cancellation separately';return true;})()`);browser.answerNextDialog(true);await browser.evaluate(`${review}.requestSubmit();true`);await browser.until(`!document.querySelector('[data-booking-record="${r.id}"]')`,'Admin decision completed');assert.equal((await fixture.booking.findUniqueOrThrow({where:{id:b.id}})).status,'CANCELLED');
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s9-admin-booking-review.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+});
+
+test('S11 operational relay protects Admin snapshots, exact export bodies and current exporter downloads',async()=>{
+ const admin=await signIn('admin'),u=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('admin')}}),headers={'x-studio-actor':u.id},body={type:'REPORT',reason:'Operational export review'},path='operations/exports';
+ await relay(await signIn('client'),403,'operations/report');await relay(await signIn('coach'),403,'operations/readiness');await relay(admin,405,path,{allow:'POST'});await relay(admin,403,path,{method:'POST',payload:body,headers,source:'https://wrong.example'});await relay(admin,403,path,{method:'POST',payload:body,headers:{'x-studio-actor':randomUUID()}});await relay(admin,400,path,{method:'POST',payload:{...body,rawSql:'secret'},headers});
+ const command={method:'POST',payload:body,headers,key:randomUUID()},created=await relay(admin,201,path,command);assert.deepEqual(await relay(admin,201,path,command),created);
+ const download=await fetch(origin+'/api/studio/v1/operations/exports/'+created.exportId,{headers:{cookie:admin.cookie}});assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/attachment; filename="strength-studio-export-/);assert.match(download.headers.get('cache-control'),/no-store/);const data=await download.json();assert.equal(data.content.currency,'SAR');assert(!JSON.stringify(data).includes('commission'));
+ await relay(admin,400,'operations/report?limit=2');await relay(admin,400,'operations/queues?kind=COMMISSION');await relay(admin,404,'operations/exports/not-a-uuid');assert.equal((await relay(admin,200,'operations/readiness')).backup.status,'UNATTESTED');
+});
+test('S11 in Chrome filters persisted queues, recovers an audited export once and shows honest readiness',browserTest,async()=>{
+ const admin=await signIn('admin'),client=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('client')}});const {paymentId}=await relay(admin,201,'payments',{method:'POST',payload:{clientId:client.id,intakeId:randomUUID(),amount:'42.50',currency:'SAR',method:'CASH',receivedAt:new Date().toISOString()}});
+ await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of admin.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go('/operations-center');
+  const changeSelect=async(label,value)=>browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="${label}"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'${value}');e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  await browser.until(`document.querySelector('select[aria-label="Queue filter"]:enabled')`,'operational queues');await changeSelect('Queue filter','PAYMENT_REVIEW');
+  await browser.until(`document.querySelector('tbody')?.textContent.includes('${paymentId}')`,'real pending receipt queue');assert.match(await browser.evaluate(`document.querySelector('tbody').textContent`),/42.50/);
+  const form=`[...document.querySelectorAll('form')].find(f=>f.querySelector('legend')?.textContent==='Audited JSON export')`;await browser.until(`${form}?.querySelector('fieldset:not(:disabled)')`,'export controls ready');
+  await browser.evaluate(`(()=>{const f=${form};f.querySelector('[name=type]').value='QUEUES';f.querySelector('[name=reason]').value='Reviewed operation export';window.s11Fetch=window.fetch;window.s11Attempts=[];window.s11Lost=false;window.fetch=async(input,options)=>{const r=await window.s11Fetch(input,options);if(String(input).endsWith('/operations/exports')&&options?.method==='POST'){window.s11Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(r.ok&&!window.s11Lost){window.s11Lost=true;throw new TypeError('Lost export result');}}return r;};return true;})()`);
+  browser.answerNextDialog(true);await browser.evaluate(`${form}.requestSubmit();true`);const retry=`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same export request')`;await browser.until(`${retry}&&!${retry}.disabled`,'same export retry');await browser.evaluate(`${retry}.click();true`);await browser.until(`document.querySelector('a[download]')`,'own export link');const attempts=await browser.evaluate('window.s11Attempts');assert.equal(attempts.length,2);assert.deepEqual(attempts[0],attempts[1]);
+  const artifact=await browser.evaluate(`fetch(document.querySelector('a[download]').href).then(r=>r.json())`);assert.equal(artifact.kind,'QUEUES');assert(artifact.content.items.length<=50);assert(artifact.content.items.every(r=>r.kind==='PAYMENT_REVIEW'));assert.equal(await fixture.operationalExport.count({where:{id:artifact.id}}),1);
+  await changeSelect('Operations view','readiness');await browser.until(`document.body.textContent.includes('UNATTESTED')&&document.body.textContent.includes('NOT_AUTHORIZED')`,'honest production readiness');
+  await changeSelect('Operations view','report');await browser.until(`document.body.textContent.includes('Authorized payment principal')`,'source-based financial report');if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s11-operations-report.png'),Buffer.from(await browser.screenshot(),'base64'));
  });
 });

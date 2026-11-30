@@ -23,6 +23,7 @@ async function withChrome(origin, clientMarker, run) {
   const profile = await mkdtemp(join(tmpdir(), 'studio-chrome-'));
   const chrome = spawn(process.env.STUDIO_TEST_CHROME, [
     '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0',
+    '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-gpu',
     '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore' });
   const exited = once(chrome, 'exit');

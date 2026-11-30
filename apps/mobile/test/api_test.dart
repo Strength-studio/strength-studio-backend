@@ -1,0 +1,308 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:strength_studio/api.dart';
+
+class MemoryCredentials implements Credentials {
+  String? value;
+  bool failWrite = false, failDelete = false;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async {
+    if (failWrite) throw Exception('storage unavailable');
+    value = v;
+  }
+
+  @override
+  Future<void> delete() async {
+    if (failDelete) throw Exception('storage unavailable');
+    value = null;
+  }
+}
+
+http.Response jsonResponse(Object value, [int status = 200]) => http.Response(
+  jsonEncode(value),
+  status,
+  headers: {'content-type': 'application/json'},
+);
+const actor = {
+  'id': 'own-client',
+  'email': 'client@example.invalid',
+  'role': 'CLIENT',
+};
+Map<String, dynamic> pair([String n = '1']) => {
+  'accessToken': 'access$n',
+  'refreshToken': 'refresh$n',
+  'expiresIn': 300,
+};
+StudioApi apiFor(
+  MemoryCredentials store,
+  FutureOr<http.Response> Function(http.Request) handler,
+) => StudioApi(
+  base: Uri.parse('https://studio.example.invalid/api/v1/'),
+  credentials: store,
+  client: MockClient((request) async => await handler(request)),
+);
+void main() {
+  test('server validation and resolved paths keep credentials on the configured HTTPS API', () {
+    final store = MemoryCredentials();
+    expect(
+      () => StudioApi(
+        base: Uri.parse('http://public.example/api/v1/'),
+        credentials: store,
+      ),
+      throwsA(isA<ApiFailure>()),
+    );
+    final api = apiFor(store, (_) => jsonResponse({}));
+    expect(
+      () => api.uri('https://other.example/api/v1/me'),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(() => api.uri('../me'), throwsA(isA<ApiFailure>()));
+    expect(() => api.uri('/me'), throwsA(isA<ApiFailure>()));
+  });
+  test('login stores only refresh authority and sends access through authenticated headers', () async {
+    final store = MemoryCredentials();
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) {
+        expect(jsonDecode(r.body), {
+          'email': 'client@example.invalid',
+          'password': 'password',
+        });
+        return jsonResponse(pair());
+      }
+      expect(r.headers['Authorization'], 'Bearer access1');
+      return jsonResponse(actor);
+    });
+    await api.login(' client@example.invalid ', 'password');
+    expect(store.value, 'refresh1');
+    expect(api.actor, actor);
+    expect(api.signedIn, true);
+  });
+  test('concurrent 401 responses join one refresh and persist rotation before resuming', () async {
+    final store = MemoryCredentials();
+    int rotations = 0;
+    final api = apiFor(store, (r) async {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      if (r.url.path.endsWith('auth/refresh')) {
+        rotations++;
+        expect(store.value, null);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return jsonResponse(pair('2'));
+      }
+      if (r.headers['Authorization'] == 'Bearer access1') {
+        return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+      }
+      expect(store.value, 'refresh2');
+      return jsonResponse({'items': []});
+    });
+    await api.login('e', 'p');
+    await Future.wait([
+      api.get('notifications'),
+      api.get('client-workflows/bookings'),
+    ]);
+    expect(rotations, 1);
+    expect(store.value, 'refresh2');
+  });
+  test('ambiguous refresh consumes persisted authority and is never replayed after restart', () async {
+    final store = MemoryCredentials()..value = 'refresh1';
+    int rotations = 0;
+    final api = apiFor(store, (r) {
+      rotations++;
+      throw http.ClientException('connection lost');
+    });
+    await expectLater(api.restore(), throwsA(anything));
+    expect(store.value, null);
+    expect(api.signedIn, false);
+    await api.restore();
+    expect(rotations, 1);
+  });
+  test('logout during refresh fences the late result and revokes its new authority', () async {
+    final store = MemoryCredentials(),
+        started = Completer<void>(),
+        response = Completer<http.Response>();
+    final revoked = [];
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      if (r.url.path.endsWith('auth/refresh')) {
+        started.complete();
+        return response.future;
+      }
+      if (r.url.path.endsWith('auth/logout')) {
+        revoked.add(r.body);
+        return http.Response('', 204);
+      }
+      return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+    });
+    await api.login('e', 'p');
+    final request = api.get('notifications');
+    final assertion = expectLater(request, throwsA(isA<ApiFailure>()));
+    await started.future;
+    await api.logout();
+    response.complete(jsonResponse(pair('2')));
+    await assertion;
+    expect(store.value, null);
+    expect(api.signedIn, false);
+    expect(revoked.any((x) => x.contains('refresh2')), true);
+  });
+  test('secure rotation storage failure revokes new credentials and signs out safely', () async {
+    final store = MemoryCredentials()
+      ..value = 'refresh1'
+      ..failWrite = true;
+    bool revoked = false;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/refresh')) return jsonResponse(pair('2'));
+      if (r.url.path.endsWith('auth/logout')) {
+        revoked = true;
+        return http.Response('', 204);
+      }
+      return jsonResponse(actor);
+    });
+    await expectLater(api.restore(), throwsA(isA<ApiFailure>()));
+    expect(store.value, null);
+    expect(revoked, true);
+    expect(api.signedIn, false);
+  });
+  test('a lost command result retries the identical key and body without a second effect', () async {
+    final store = MemoryCredentials();
+    final calls = <http.Request>[], effects = <String>{};
+    bool lost = false;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      calls.add(r);
+      effects.add(r.headers['Idempotency-Key']!);
+      if (!lost) {
+        lost = true;
+        throw http.ClientException('response lost');
+      }
+      return jsonResponse({'bookingId': 'booking'}, 201);
+    });
+    await api.login('e', 'p');
+    await expectLater(
+      api.command('client-workflows/bookings', {
+        'membershipId': 'exact',
+        'scheduledSessionId': 'session',
+      }),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(api.pending, isNotNull);
+    await expectLater(api.command('other', {}), throwsA(isA<ApiFailure>()));
+    await api.retry();
+    expect(calls.length, 2);
+    expect(calls[0].body, calls[1].body);
+    expect(
+      calls[0].headers['Idempotency-Key'],
+      calls[1].headers['Idempotency-Key'],
+    );
+    expect(effects.length, 1);
+    expect(api.pending, null);
+  });
+  test('every 5xx keeps the immutable command even with an unfamiliar server error code', () async {
+    final store = MemoryCredentials();
+    int attempts = 0;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      return ++attempts == 1
+          ? jsonResponse({'code': 'DATABASE_UNAVAILABLE'}, 503)
+          : http.Response('', 204);
+    });
+    await api.login('e', 'p');
+    await expectLater(
+      api.command('notifications/x/read', {'read': true}),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(api.pending, isNotNull);
+    await api.retry();
+    expect(api.pending, null);
+  });
+  test(
+    'definitive conflict clears the command for a new reviewed intent',
+    () async {
+      final store = MemoryCredentials();
+      final api = apiFor(store, (r) {
+        if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+        if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+        return jsonResponse({'code': 'SLOT_FULL'}, 409);
+      });
+      await api.login('e', 'p');
+      await expectLater(
+        api.command('client-workflows/bookings', {}),
+        throwsA(predicate((e) => e.toString() == 'SLOT_FULL')),
+      );
+      expect(api.pending, null);
+    },
+  );
+  test('late own-data response is discarded after logout', () async {
+    final store = MemoryCredentials(),
+        started = Completer<void>(),
+        response = Completer<http.Response>();
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      if (r.url.path.endsWith('auth/logout')) return http.Response('', 204);
+      started.complete();
+      return response.future;
+    });
+    await api.login('e', 'p');
+    final read = api.get('finance/purchases');
+    final assertion = expectLater(read, throwsA(isA<ApiFailure>()));
+    await started.future;
+    await api.logout();
+    response.complete(
+      jsonResponse({
+        'items': [
+          {'private': 'own data'},
+        ],
+      }),
+    );
+    await assertion;
+    expect(store.value, null);
+  });
+  test('offline logout clears local credentials and reports unconfirmed server revocation', () async {
+    final store = MemoryCredentials();
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      throw http.ClientException('offline');
+    });
+    await api.login('e', 'p');
+    await api.logout();
+    expect(store.value, null);
+    expect(api.signedIn, false);
+    expect(api.logoutUnconfirmed, true);
+  });
+  test('recovery submits a public enumeration-safe request without bearer or stored credentials', () async {
+    final store = MemoryCredentials();
+    final api = apiFor(store, (r) {
+      expect(r.url.path.endsWith('auth/request-password-reset'), true);
+      expect(r.headers.containsKey('Authorization'), false);
+      expect(jsonDecode(r.body), {'email': 'client@example.invalid'});
+      return jsonResponse({'accepted': true}, 202);
+    });
+    await api.requestRecovery('client@example.invalid');
+    expect(store.value, null);
+  });
+  test('Admin and Staff accounts are revoked instead of entering the mobile workspace', () async {
+    final store = MemoryCredentials();
+    bool revoked = false;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) {
+        return jsonResponse({...actor, 'role': 'ADMIN'});
+      }
+      revoked = true;
+      return http.Response('', 204);
+    });
+    await expectLater(api.login('e', 'p'), throwsA(isA<ApiFailure>()));
+    expect(revoked, true);
+    expect(api.signedIn, false);
+  });
+}
