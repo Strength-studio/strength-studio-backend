@@ -5,3 +5,4 @@ packages:
 overrides:
   '@nestjs/platform-express@11.2.8>multer': 2.5.0
   '@prisma/config@6.19.3>deepmerge-ts': 8.0.0
+  '@prisma/config@6.19.3>effect': 3.22.1
