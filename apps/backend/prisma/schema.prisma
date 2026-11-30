@@ -69,6 +69,8 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+ BOOKING_CHANGE_REQUESTED
+ BOOKING_CHANGE_DECIDED
   NOTIFICATION_REPLAYED
   CLIENT_INVITED
   TEAM_INVITED
@@ -136,6 +138,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+ BOOKING_CHANGE_REQUEST
   NOTIFICATION
   ONBOARDING_REQUEST
   COACH_ASSIGNMENT
@@ -169,6 +172,7 @@ enum AuditTarget {
 }
 
 model User {
+ bookingChangeDecisions BookingChangeDecision[]
   notificationJobs NotificationOutbox[]
   notificationInbox NotificationInbox[]
   notificationPreference NotificationPreference?
@@ -220,6 +224,7 @@ model User {
 }
 
 model ClientProfile {
+ bookingChangeRequests BookingChangeRequest[]
   userId      String   @id @map("user_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   displayName String   @map("display_name")
@@ -326,6 +331,8 @@ model PolicyRevision {
 }
 
 model AuditLog {
+ bookingChangeRequest BookingChangeRequest?
+ bookingChangeDecision BookingChangeDecision?
   notificationJobs NotificationOutbox[]
   id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -457,6 +464,7 @@ model SchedulingSettings {
 }
 
 model ScheduledSession {
+ changeTargets BookingChangeRequest[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sessionTypeId String @map("session_type_id") @db.Uuid
   coachId String @map("coach_id") @db.Uuid
@@ -587,6 +595,8 @@ enum BookingStatus {
 }
 
 model Booking {
+ changeRequests BookingChangeRequest[] @relation("ChangeOriginal")
+ changeReplacement BookingChangeDecision? @relation("ChangeReplacement")
   id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   clientId           String           @map("client_id") @db.Uuid
   scheduledSessionId String           @map("scheduled_session_id") @db.Uuid
@@ -1328,4 +1338,41 @@ model NotificationPreference {
  emailEnabled Boolean @default(false) @map("email_enabled")
  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
  @@map("notification_preference")
+}
+
+model BookingChangeRequest {
+ source Booking @relation("ChangeOriginal",fields:[bookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ client ClientProfile @relation(fields:[clientId],references:[userId],onDelete:Restrict,onUpdate:NoAction)
+ targetSession ScheduledSession? @relation(fields:[targetSessionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ decision BookingChangeDecision?
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ kind String @db.VarChar(12)
+ targetSessionId String? @map("target_session_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([clientId,id],map:"booking_change_own")
+ @@index([bookingId,id],map:"booking_change_source")
+ @@map("booking_change_request")
+}
+model BookingChangeDecision {
+ request BookingChangeRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ replacementBooking Booking? @relation("ChangeReplacement",fields:[replacementBookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ requestId String @unique @map("request_id") @db.Uuid
+ decision String @db.VarChar(12)
+ replacementBookingId String? @unique @map("replacement_booking_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([actorId],map:"booking_change_decision_actor")
+ @@map("booking_change_decision")
 }

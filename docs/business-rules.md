@@ -146,3 +146,12 @@ messages remain available; locale and optional email preference do not authorize
 real delivery. Mandatory category lists, retention, reminder cadence and production
 SMTP/sender decisions remain open. Dispatch is at least once with fenced state and
 unique inbox insertion; no exactly-once external delivery is promised.
+
+## M3 Client booking requests
+
+Own requests remain PENDING without a seat/unit reservation until Admin approval.
+Cancellation/rescheduling requests leave original Bookings untouched. Admin rejection
+changes no service state; approval atomically rechecks exact Membership/lifecycle,
+future valid session, attendance and capacity, retaining original evidence. Rescheduling
+uses the same Membership and creates the explicit confirmed replacement; failures
+preserve the original and undecided request. No waitlist, hold or automatic change.

@@ -295,7 +295,7 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
         {clientAccess.value && <Link href="/clients" prefetch={false}><Icon name="users" /> Clients</Link>}
         {admin && <a href="/team"><Icon name="users" /> Team and assignments</a>}
         <a href="/notifications"><Icon name="file" /> Notifications</a>
-        {admin && <><a href="/entitlements"><Icon name="file" /> Session entitlements</a><a href="/finance"><Icon name="file" /> Receivables and installments</a><a href="/financial-integrity"><Icon name="file" /> Credit, refunds and reconciliation</a></>}
+        {admin && <><a href="/booking-workflows"><Icon name="file" /> Booking change review</a><a href="/entitlements"><Icon name="file" /> Session entitlements</a><a href="/finance"><Icon name="file" /> Receivables and installments</a><a href="/financial-integrity"><Icon name="file" /> Credit, refunds and reconciliation</a></>}
         {admin && <a href="/memberships"><Icon name="file" /> Memberships</a>}
         {admin && <a href="/commercial"><Icon name="file" /> Purchase operations</a>}
         {admin && <a href="/scheduling"><Icon name="file" /> Scheduling</a>}

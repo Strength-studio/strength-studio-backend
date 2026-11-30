@@ -1,6 +1,6 @@
 import { Role, StaffPermission } from "@prisma/client";
 
-export type Action = "notification.manage"
+export type Action = "booking.request" | "notification.manage"
   | "payment.authorize"
   | "payment.reallocate"
   | "payment.correction.request"
@@ -135,6 +135,7 @@ export function hasAction(
     );
   if (role === Role.CLIENT)
     return (
+      action === "booking.request" ||
       action === "catalog.read" ||
       action === "entitlement.read" ||
       action === "finance.read" ||

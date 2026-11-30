@@ -140,3 +140,10 @@ Approved source audit → recipient/channel outbox → fenced worker lease → o
 and atomic delivery acknowledgement, or bounded failure/reasoned replay. Email is
 paused; supplied internal-test transports receive stable deduplication identities
 and safe templates only. Notifications never drive business state changes.
+
+## M3 Client booking change flow
+
+Own Client → exact Membership + session → pending Booking → separate Admin approval.
+Active Booking → immutable Client change request → Admin decision → atomic original
+cancellation/optional exact-Membership replacement. Reasons, source and decision
+history persist; service changes emit safe approved notifications with no money effect.

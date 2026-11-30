@@ -506,3 +506,17 @@ requires Admin, a reason and a failed IN_APP job in the explicitly enabled isola
 test instance. Default dispatch and replay return NOTIFICATION_DELIVERY_PAUSED.
 Every POST requires JSON, no query fields, and Idempotency-Key. No external
 dispatch endpoint exists. Email remains paused. See the notification contract.
+
+## M3 own Client booking requests
+
+`GET /client-workflows/sessions` requires offset `from,until` (at most 90 days),
+bounded `limit,after`, and returns upcoming safe session capacity/Coach display
+without roster. `GET /client-workflows/sessions/:id/memberships` returns only the
+current Client's eligibility choices. `GET/POST /client-workflows/bookings` reads own
+history/requests a PENDING booking with exact `scheduledSessionId,membershipId`.
+`POST /client-workflows/bookings/:id/changes` accepts `kind:CANCEL|RESCHEDULE`,
+reason and exact `targetSessionId` for rescheduling only. `GET /client-workflows/changes`
+is own safe history. Admin alone reads `/pending-changes` and posts
+`/changes/:id/decision` with APPROVED/REJECTED and reason. Every POST requires JSON,
+no query parameters and retry key. Change approval uses the original exact Membership
+and commits all service/audit effects or none. See the Client booking contract.

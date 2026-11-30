@@ -149,3 +149,11 @@ only own read state/preferences. Admin alone inspects delivery operations and
 replays failed internal jobs in the isolated test harness; Staff/Coach/Client cannot
 inspect another recipient or replay. No notification grants financial or attendance
 verification authority. Production/external dispatch remains paused.
+
+## M3 Client booking authority
+
+`booking.request` is Client-only and always binds Client identity from the current
+session. It permits own availability/choices/history and pending requests, never
+Admin approval or immediate cancellation. Staff/Coach/Admin have no own-Client action
+through this surface. Existing Admin `booking.approve` separately governs change
+review/decisions. Client body/query identity injection is rejected.

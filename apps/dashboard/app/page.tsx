@@ -94,7 +94,7 @@ export default function Home() {
         <p className="muted">Signed in as {account.email} ({account.role}).
           {account.role !== 'COACH' && ' This account has no catalog management workspace.'}</p>
         {account.role === 'CLIENT' && <a className="button secondary" href="/profile">My profile</a>}
-        {account.role === 'CLIENT' && <><a className="button secondary" href="/entitlements">My memberships and sessions</a><a className="button secondary" href="/finance">My payments and installments</a><a className="button secondary" href="/financial-integrity">My credit and refunds</a></>}
+        {account.role === 'CLIENT' && <><a className="button secondary" href="/booking-workflows">My bookings and requests</a><a className="button secondary" href="/entitlements">My memberships and sessions</a><a className="button secondary" href="/finance">My payments and installments</a><a className="button secondary" href="/financial-integrity">My credit and refunds</a></>}
         {account.role === 'COACH' && <a className="button secondary" href="/my-clients">My Clients</a>}
         {account.role === 'COACH' && <a className="button primary" href="/attendance">Attendance</a>}
         <button className="button secondary" type="button" disabled={busy} onClick={() => sessionAction('logout')}>Sign out</button>

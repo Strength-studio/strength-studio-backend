@@ -180,3 +180,11 @@ unique audit+recipient+channel, mutable bounded attempts and fenced lease/state.
 `notification_preference`: own locale ar/en, optional email opt-in (transport paused).
 Restrictive FKs retain evidence. No credentials, arbitrary payloads or internal
 notes are copied into notifications.
+
+## M3 booking changes
+
+`booking_change_request`: immutable original Booking/Client, CANCEL or RESCHEDULE,
+optional exact target session, own reason and source audit. One undecided request is
+allowed per locked Booking. `booking_change_decision`: one immutable Admin decision
+and audit per request, optional unique exact replacement Booking. Deferred SQL pairing
+requires original cancellation and correct confirmed replacement on approval.

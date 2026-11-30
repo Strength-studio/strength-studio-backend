@@ -1,0 +1,362 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+abstract interface class Credentials {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> delete();
+}
+
+class SecureCredentials implements Credentials {
+  SecureCredentials(String server)
+    : key = 'studio.refresh.${base64Url.encode(utf8.encode(server))}';
+  final String key;
+  final FlutterSecureStorage storage = const FlutterSecureStorage();
+  @override
+  Future<String?> read() => storage.read(key: key);
+  @override
+  Future<void> write(String value) => storage.write(key: key, value: value);
+  @override
+  Future<void> delete() => storage.delete(key: key);
+}
+
+class ApiFailure implements Exception {
+  const ApiFailure(this.code);
+  final String code;
+  @override
+  String toString() => code;
+}
+
+class PendingCommand {
+  PendingCommand(this.path, Map<String, dynamic> body)
+    : body = jsonEncode(body),
+      key = base64Url.encode(
+        List<int>.generate(24, (_) => Random.secure().nextInt(256)),
+      );
+  final String path, body, key;
+}
+
+class StudioApi extends ChangeNotifier {
+  StudioApi({
+    required this.base,
+    required this.credentials,
+    http.Client? client,
+    bool allowLocalHttp = false,
+  }) : client = client ?? http.Client() {
+    if (base.host.isEmpty ||
+        base.userInfo.isNotEmpty ||
+        base.hasQuery ||
+        base.hasFragment ||
+        !base.path.endsWith('/api/v1/') ||
+        base.scheme != 'https' &&
+            !(allowLocalHttp &&
+                base.scheme == 'http' &&
+                ['localhost', '127.0.0.1', '10.0.2.2'].contains(base.host))) {
+      throw const ApiFailure('SERVER_NOT_CONFIGURED');
+    }
+  }
+  final Uri base;
+  final Credentials credentials;
+  final http.Client client;
+  String? _access, _refresh;
+  Future<void>? _refreshFlight;
+  int _epoch = 0;
+  Map<String, dynamic>? actor;
+  PendingCommand? pending;
+  bool logoutUnconfirmed = false;
+  bool get signedIn => actor != null;
+  Uri uri(String path) {
+    final result = base.resolve(path);
+    if (!result.toString().startsWith(base.toString()) ||
+        path.startsWith('/') ||
+        path.contains('..')) {
+      throw const ApiFailure('INVALID_PATH');
+    }
+    return result;
+  }
+
+  Future<http.Response> _send(
+    String path, {
+    String method = 'GET',
+    String? body,
+    String? token,
+    String? key,
+  }) => client
+      .send(
+        http.Request(method, uri(path))
+          ..headers.addAll({
+            'Accept': 'application/json',
+            if (body != null) 'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+            'Idempotency-Key': ?key,
+          })
+          ..body = body ?? '',
+      )
+      .then(http.Response.fromStream)
+      .timeout(const Duration(seconds: 15));
+  dynamic decode(http.Response r) {
+    if (r.statusCode == 204) return <String, dynamic>{};
+    try {
+      return jsonDecode(r.body);
+    } catch (_) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
+  }
+
+  Future<void> _revokePair(Map<String, dynamic> pair) async {
+    try {
+      await _send(
+        'auth/logout',
+        method: 'POST',
+        body: jsonEncode({'refreshToken': pair['refreshToken']}),
+      );
+    } catch (_) {
+      /* No token is logged or retained. */
+    }
+  }
+
+  Future<void> _accept(Map<String, dynamic> pair, int epoch) async {
+    if (epoch != _epoch) {
+      await _revokePair(pair);
+      throw const ApiFailure('SESSION_EXPIRED');
+    }
+    final refresh = pair['refreshToken'], access = pair['accessToken'];
+    if (refresh is! String || access is! String) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
+    try {
+      await credentials.write(refresh);
+    } catch (_) {
+      await _revokePair(pair);
+      throw const ApiFailure('SECURE_STORAGE_UNAVAILABLE');
+    }
+    if (epoch != _epoch) {
+      await credentials.delete();
+      await _revokePair(pair);
+      throw const ApiFailure('SESSION_EXPIRED');
+    }
+    _refresh = refresh;
+    _access = access;
+  }
+
+  Future<void> _clear() async {
+    _epoch++;
+    _access = null;
+    _refresh = null;
+    actor = null;
+    pending = null;
+    try {
+      await credentials.delete();
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> login(String email, String password) async {
+    final epoch = ++_epoch;
+    logoutUnconfirmed = false;
+    pending = null;
+    final r = await _send(
+      'auth/login',
+      method: 'POST',
+      body: jsonEncode({'email': email.trim(), 'password': password}),
+    );
+    if (r.statusCode != 200) {
+      throw ApiFailure(r.statusCode == 429 ? 'RATE_LIMITED' : 'SIGN_IN_DENIED');
+    }
+    await _accept(Map<String, dynamic>.from(decode(r)), epoch);
+    await _loadActor();
+  }
+
+  Future<void> _loadActor() async {
+    final me = Map<String, dynamic>.from(await get('me'));
+    if (!['CLIENT', 'COACH'].contains(me['role'])) {
+      await logout();
+      throw const ApiFailure('MOBILE_ROLE_UNSUPPORTED');
+    }
+    actor = me;
+    notifyListeners();
+  }
+
+  Future<void> restore() async {
+    if (signedIn) return;
+    try {
+      _refresh = await credentials.read();
+      if (_refresh == null) return;
+      await _rotate();
+      await _loadActor();
+    } catch (_) {
+      await _clear();
+      rethrow;
+    }
+  }
+
+  Future<void> _rotate() {
+    final flight = _refreshFlight;
+    if (flight != null) return flight;
+    final future = _performRotation();
+    _refreshFlight = future;
+    return future.whenComplete(() {
+      if (identical(_refreshFlight, future)) _refreshFlight = null;
+    });
+  }
+
+  Future<void> _performRotation() async {
+    final epoch = _epoch, token = _refresh;
+    if (token == null) throw const ApiFailure('SESSION_EXPIRED');
+    _refresh = null;
+    // Persist consumption before sending. Ambiguous refresh is never replayed after restart.
+    try {
+      await credentials.delete();
+      final r = await _send(
+        'auth/refresh',
+        method: 'POST',
+        body: jsonEncode({'refreshToken': token}),
+      );
+      if (r.statusCode != 200) throw const ApiFailure('SESSION_EXPIRED');
+      await _accept(Map<String, dynamic>.from(decode(r)), epoch);
+    } catch (_) {
+      if (epoch == _epoch) await _clear();
+      rethrow;
+    }
+  }
+
+  Future<dynamic> _request(
+    String path, {
+    String method = 'GET',
+    String? body,
+    String? key,
+  }) async {
+    final epoch = _epoch, sent = _access;
+    if (sent == null) throw const ApiFailure('SESSION_EXPIRED');
+    var r = await _send(
+      path,
+      method: method,
+      body: body,
+      token: sent,
+      key: key,
+    );
+    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
+    if (r.statusCode == 401) {
+      if (_access == sent) await _rotate();
+      if (epoch != _epoch || _access == null) {
+        throw const ApiFailure('SESSION_EXPIRED');
+      }
+      r = await _send(
+        path,
+        method: method,
+        body: body,
+        token: _access,
+        key: key,
+      );
+    }
+    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
+    if (r.statusCode == 401) {
+      await _clear();
+      throw const ApiFailure('SESSION_EXPIRED');
+    }
+    if (r.statusCode >= 500) throw const ApiFailure('SERVER_UNAVAILABLE');
+    if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+    final data = decode(r);
+    if (r.statusCode >= 400) {
+      throw ApiFailure(
+        data is Map && data['code'] is String
+            ? data['code'] as String
+            : 'SERVER_UNAVAILABLE',
+      );
+    }
+    return data;
+  }
+
+  Future<dynamic> get(String path) => _request(path);
+  Future<dynamic> command(String path, Map<String, dynamic> body) async {
+    if (pending != null) throw const ApiFailure('PENDING_COMMAND');
+    pending = PendingCommand(path, body);
+    notifyListeners();
+    return retry();
+  }
+
+  bool _sending = false;
+  Future<dynamic> retry() async {
+    if (_sending) throw const ApiFailure('REQUEST_BUSY');
+    final intent = pending;
+    if (intent == null) return null;
+    _sending = true;
+    try {
+      final result = await _request(
+        intent.path,
+        method: 'POST',
+        body: intent.body,
+        key: intent.key,
+      );
+      if (identical(pending, intent)) pending = null;
+      return result;
+    } on ApiFailure catch (e) {
+      if (![
+            'SERVER_UNAVAILABLE',
+            'DASHBOARD_UNAVAILABLE',
+            'RETRY_TRANSACTION',
+            'RATE_LIMITED',
+          ].contains(e.code) &&
+          identical(pending, intent)) {
+        pending = null;
+      }
+      rethrow;
+    } catch (_) {
+      throw const ApiFailure('CONNECTION_INTERRUPTED');
+    } finally {
+      _sending = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestRecovery(String email) async {
+    final r = await _send(
+      'auth/request-password-reset',
+      method: 'POST',
+      body: jsonEncode({'email': email.trim()}),
+    );
+    if (r.statusCode != 202) {
+      throw ApiFailure(
+        r.statusCode == 429 ? 'RATE_LIMITED' : 'SERVER_UNAVAILABLE',
+      );
+    }
+  }
+
+  Future<void> logout() async {
+    final access = _access, refresh = _refresh;
+    bool storageCleared = true;
+    try {
+      await _clear();
+    } catch (_) {
+      storageCleared = false;
+    }
+    logoutUnconfirmed = false;
+    try {
+      final r = await _send(
+        'auth/logout',
+        method: 'POST',
+        token: access,
+        body: jsonEncode({
+          if (access == null && refresh != null) 'refreshToken': refresh,
+        }),
+      );
+      logoutUnconfirmed = r.statusCode != 204;
+    } catch (_) {
+      logoutUnconfirmed = true;
+    }
+    logoutUnconfirmed = logoutUnconfirmed || !storageCleared;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    client.close();
+    super.dispose();
+  }
+}

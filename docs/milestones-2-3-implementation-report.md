@@ -299,3 +299,60 @@ The final source-uniqueness fixture rerun passed 12/12; the final Dashboard buil
 passed after explanatory copy cleanup. RTL screenshot inspected; staged whitespace
 and credential-pattern scans passed. Both M2 remote verify runs at `2a8bdc3` now
 passed, including all backend and Dashboard/Chrome checks. Production gates remain.
+
+
+## S9 Client checkpoint — 30 November 2026
+
+Implemented own Client session availability, exact-Membership choices and PENDING
+Booking requests using the existing BookingService eligibility/locks. Requests
+reserve no seats or units; separate Admin approval remains mandatory. New immutable
+cancellation/rescheduling requests preserve the original Booking until an explicit
+Admin decision. Approval rechecks source state, verification absence, database time,
+lifecycle/allowance and target capacity; cancellation and same-Membership replacement
+commit atomically with the decision/audits/notifications. Failed target validation
+rolls everything back. Rejection preserves service state and own history excludes
+Admin notes. Waitlist, timed holds and automatic substitution remain absent.
+
+Migration `20261130110000_m3_client_booking` adds source-linked immutable request and
+decision evidence, restrictive FKs, guarded active-Client requests and deferred exact
+replacement pairing. Runtime cannot edit/delete either history. No existing Booking,
+Membership, grant or financial history is backfilled or rewritten. Roll forward;
+disable new change writers before any binary rollback and retain evidence.
+
+`/booking-workflows` provides scoped Client request/history forms and Admin change
+review with original/target context, reasons, explicit confirmation, same-key lost
+result recovery and conflict feedback. Lists paginate; the relay has finite exact
+paths, field/query bounds, current actor, Origin/Host and CSRF. Booking decisions
+also use S8 approved safe notifications.
+
+The Flutter placeholder is replaced with a Client application: secure-storage
+refresh authority scoped to the configured HTTPS API, access in memory, single-flight
+rotation, consumed-token persistence before refresh, late-result fencing and safe
+logout; explicit same-body/key retry for ambiguous commands; Arabic/English/RTL and
+accessible loading/empty/error states; own Membership/ledger history pagination,
+used/remaining units (none for TIME), own installment/payment/credit/refund views,
+unapplied refund requests, own inbox/read status/preferences and exact Membership
+booking/change requests. Recovery uses the existing public enumeration-safe API and
+does not claim email was delivered. Public registration stays closed. Android storage
+backup is disabled; release signing is deliberately unconfigured. Provisional bundle
+identities are development-only. No native release or deployment is claimed.
+
+Executed checks: both application builds/TypeScript passed; **11/11** Client booking
+integration cases and **2/2** Dashboard HTTP/Chrome cases passed after final query/UI
+changes; Flutter analysis has zero issues, **17/17** API/widget tests passed, including
+concurrent refresh, refresh ambiguity, logout races, source-preserving retry, exact
+Membership selection, language preference preservation and RTL. Web release compile
+passed (Flutter 3.50.1 / Dart 3.14.0). Android debug compile was attempted locally and
+blocked by no Android SDK; Linux cannot run the iOS/Xcode compile. The public
+repository CI now includes analysis/tests/web and native Android debug/iOS unsigned
+simulator compile jobs on prepared runners; those results remain pending. Device,
+secure-storage integration and owner release acceptance remain separate.
+
+S9 closeout: final affected backend 11/11 and Dashboard 2/2 passed, zero failures/skips.
+Prisma validation and repeated OpenAPI generation passed (stable SHA-256
+`4ead1ab1071f7e59eea0ad2af8e406e048a62474c051c655e4d3a01e5bdc93c1`).
+All 17 final mobile API/widget cases passed and analysis reported no issues; web
+release compile passed. Staged whitespace and credential-pattern scans passed.
+CI adds prepared Linux Android and macOS unsigned simulator compiles to resolve
+native-toolchain validation without connecting to production or store accounts.
+Native results remain pending. A code-native studio monogram replaces scaffold icons.
