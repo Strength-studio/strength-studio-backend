@@ -5,8 +5,8 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-async function waitFor(check, label) {
-  const deadline = Date.now() + 6_000;
+async function waitFor(check, label, timeoutMs = 6_000) {
+  const deadline = Date.now() + timeoutMs;
   let lastError;
   do {
     try {
@@ -31,7 +31,7 @@ async function withChrome(origin, clientMarker, run) {
   let socket;
   try {
     const port = await Promise.race([
-      waitFor(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0], 'Chrome'),
+      waitFor(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0], 'Chrome', 30_000),
       exited.then(([code]) => { throw new Error('Chrome exited during startup: ' + code); }),
     ]);
     const tabs = await fetch('http://127.0.0.1:' + port + '/json/list').then(response => response.json());

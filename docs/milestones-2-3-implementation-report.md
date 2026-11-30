@@ -244,3 +244,12 @@ After this final UI guard change, affected S6/S7 and M1 Chrome workflows passed
 `544fb4c575eec8aeea376a0e480bfbc74338ed61786fa48803d8c7962f9c91da`.
 Staged whitespace and changed-file credential-pattern review passed. The M2
 implementation is internally verified; formal owner acceptance remains pending.
+
+
+M2 delivery: Draft PR #9 is stacked on unmerged Draft #8 at `0d4bd13`. The first
+remote PR verify run passed; the simultaneous push run passed all backend tests
+and 69/70 Dashboard cases, failing only the initial cold Chrome process launch
+(6-second DevTools port timeout before application interaction). The browser helper
+now gives process startup 30 seconds while retaining all 6-second application
+assertion waits. This does not retry or weaken any application/security assertion.
+The changed startup helper is checked with the affected Client history case.
