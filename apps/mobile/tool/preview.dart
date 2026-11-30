@@ -109,9 +109,13 @@ Future<void> main() async {
           'items': [
             {
               'id': 'synthetic-note',
-              'category': 'BOOKING',
+              'category': role == 'COACH' ? 'COACH_RETURN' : 'BOOKING',
               'resourceId': 'synthetic-booking',
-              'title': ar ? 'تم اتخاذ قرار بشأن الحجز' : 'Booking decision',
+              'title': role == 'COACH'
+                  ? (ar
+                        ? 'تمت إعادة الحضور للمراجعة'
+                        : 'Attendance returned for review')
+                  : (ar ? 'تم اتخاذ قرار بشأن الحجز' : 'Booking decision'),
               'text': ar
                   ? 'راجع التفاصيل بأمان داخل حسابك.'
                   : 'Review the details securely in your account.',
@@ -202,6 +206,81 @@ Future<void> main() async {
                   'nextCursor': null,
                 },
         );
+      }
+      if (r.url.path.endsWith('coach-assignments')) {
+        return json({
+          'items': [
+            {
+              'client': {
+                'displayName': ar ? 'عميلة تجريبية' : 'Preview Client',
+              },
+              'assignedAt': '2026-11-01T09:00:00Z',
+            },
+          ],
+          'nextCursor': null,
+        });
+      }
+      if (r.url.path.endsWith('attendance/sessions/synthetic-session')) {
+        return json({
+          'session': {
+            'id': 'synthetic-session',
+            'sessionTypeName': ar ? 'تدريب القوة' : 'Strength training',
+            'startsAt': '2026-12-01T09:00:00Z',
+            'revision': 3,
+            'cancelledAt': null,
+            'served': null,
+          },
+          'serverTime': '2026-12-02T12:00:00Z',
+          'submissionEnabled': true,
+          'items': [
+            {
+              'bookingId': 'synthetic-unsubmitted',
+              'clientDisplayName': ar
+                  ? 'عميلة تجريبية ١'
+                  : 'Preview participant 1',
+              'bookingStatus': 'CONFIRMED',
+              'reviewStatus': 'UNSUBMITTED',
+              'revision': 0,
+            },
+            {
+              'bookingId': 'synthetic-returned',
+              'clientDisplayName': ar
+                  ? 'عميلة تجريبية ٢'
+                  : 'Preview participant 2',
+              'bookingStatus': 'CONFIRMED',
+              'reviewStatus': 'RETURNED',
+              'revision': 2,
+            },
+            {
+              'bookingId': 'synthetic-verified',
+              'clientDisplayName': ar
+                  ? 'عميلة تجريبية ٣'
+                  : 'Preview participant 3',
+              'bookingStatus': 'CONFIRMED',
+              'reviewStatus': 'VERIFIED',
+              'revision': 1,
+            },
+          ],
+          'nextCursor': null,
+        });
+      }
+      if (r.url.path.endsWith('participants/synthetic-returned')) {
+        return json({
+          'items': [
+            {
+              'id': 'synthetic-revision',
+              'revision': 2,
+              'outcome': 'ATTENDED',
+              'submittedAt': '2026-12-01T10:00:00Z',
+              'reviewDecision': {
+                'id': 'synthetic-return',
+                'reason': ar ? 'راجع إسناد الجلسة المقدمة قبل تأكيد الحضور.' : 'Review the served session attribution before reaffirming attendance.',
+              },
+              'verification': null,
+            },
+          ],
+          'nextCursor': null,
+        });
       }
       if (r.url.path.endsWith('scheduling/my-sessions')) {
         return json({

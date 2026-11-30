@@ -1,7 +1,7 @@
 # Milestone 4 — mobile UI/UX implementation report
 
-30 November 2026. S12 foundation and S13 Client implementation are complete within
-the supported internal-test scope. S14–S16 continue below; M4 is not complete and no
+30 November 2026. S12 foundation, S13 Client and S14 Coach implementation are complete within
+the supported internal-test scope. S15–S16 continue below; M4 is not complete and no
 production/release or physical-device acceptance is claimed.
 
 ## Verified baseline and repository
@@ -225,3 +225,44 @@ debt endpoint; do not derive those from a partial page. Full due-date history an
 refund entries exceed currently bounded API payloads and are not claimed complete.
 Self-profile editing is unsupported. S14/S15/S16 continue separately; the pending
 real-device/API access question does not authorize production access or signing.
+
+## S14 Coach continuation — 30 November 2026
+
+[S14 plan](milestone-4/s14-coach-plan.md) records scope and API limits. Coach keeps
+three destinations with scoped today/upcoming/history schedule windows in Riyadh
+calendar dates, explicit assignment/history guidance, current Client assignments and
+own inbox/unread/preferences. The schedule cannot provide a global attendance count
+or every historically served/reassigned record; neither is fabricated. Notification
+category actions open own assigned-session lists rather than guessing source IDs.
+
+Roster separates source/session attribution, booking and review status, loaded-page
+participant count, cancelled/closed/future gates and exact ATTENDED confirmation.
+Coach evidence is explicitly distinct from Admin verification. Pending and verified
+records remain read-only. Return history highlights the latest exact reason once,
+places explicit acknowledgement beside that reason and preserves schedule revision,
+participant revision and reviewedReturnId. History-page errors appear inside the
+dialog and retry the same cursor; closing a pending history read drops late UI
+updates. Roster pagination retains safe loaded data on transient failures, disables
+stale writes, and conceals participants after authorization loss. No finance,
+commission or new authority is exposed.
+
+Executed: analysis zero issues; **55/55 Flutter tests passed**, zero failures/skips;
+main web release compile **50.9s** and separate preview compile passed. Nine added
+Coach cases cover own Riyadh windows, future/closed/cancelled/verified gates, scope
+loss, roster/history page retry, exact-return acknowledgement after older history,
+dialog close/late response and small Arabic/large-text role isolation. All prior
+Client/security cases pass. No original Coach assertion was removed or weakened.
+
+Six actual synthetic Flutter captures were inspected under `milestone-4/s14-evidence`:
+phone/wide schedule, Arabic assignments/roster/return dialog and own inbox. The return
+capture uses the actual enabled semantic button (rather than its noninteractive
+parent container). Runtime/browser console error list is empty. These are not
+physical-device or live-backend acceptance. Backend/relay/schema/API protocol and
+StudioApi remain unchanged at this checkpoint; final inherited CI follows remaining
+M4 code. Private logs: `/home/kraken/strength-studio-m4-s14-20261130`.
+
+The owner explicitly confirmed no approved test API/devices, instructed continuation
+through remaining M4 work, requested complete S16 independent QA preparation and a
+read-only Ubuntu emulator investigation, and prohibited unapproved system changes.
+Physical and iOS acceptance therefore remain external dependencies rather than a
+reason to stop development. The S16 handoff will retain them as pending.
