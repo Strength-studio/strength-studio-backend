@@ -462,3 +462,9 @@ Final schema validation passed. Two OpenAPI regenerations were byte-identical
 The second prior S9 iOS CI job was never acquired by a hosted runner (GitHub macOS
 capacity annotation); it ran no build steps. The first S9 iOS simulator compile
 passed. Final S10/S11 native CI is a fresh run, with no signing or store access.
+
+CI runner follow-up: pin Linux to Ubuntu 24.04 for the documented PostgreSQL/Android
+toolchain. Use the supported `macos-15-intel` simulator runner after observed hosted
+arm64 capacity failures; this is unsigned compiler validation, with no release
+architecture/device claim. Runner label source:
+https://github.com/actions/runner-images/issues/13045 .
