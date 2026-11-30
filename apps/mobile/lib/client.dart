@@ -28,19 +28,19 @@ class _ClientHomeState extends State<ClientHome> {
   String finance = 'purchases';
   int bookingView = 0;
   bool unreadOnly = false, opening = false, loadingOptions = false;
-  String? notice;
+  bool recorded = false;
   late final DateTime availabilityFrom = DateTime.now().toUtc();
   late final DateTime availabilityUntil = availabilityFrom.add(
     const Duration(days: 30),
   );
   bool get blocked => busy || opening || api.pending != null;
-  Copy get c => widget.copy;
+  Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   Future<void> execute(String path, Json body) async {
     if (busy) return;
     setState(() {
       busy = true;
-      notice = null;
+      recorded = false;
       error = null;
     });
     try {
@@ -49,10 +49,7 @@ class _ClientHomeState extends State<ClientHome> {
         setState(() {
           revision++;
           error = null;
-          notice = c.t(
-            'Request recorded. Refreshed status is shown below.',
-            'تم تسجيل الطلب. تظهر الحالة المحدثة أدناه.',
-          );
+          recorded = true;
         });
       }
     } catch (e) {
@@ -65,7 +62,7 @@ class _ClientHomeState extends State<ClientHome> {
   Future<void> retry() async {
     setState(() {
       busy = true;
-      notice = null;
+      recorded = false;
       error = null;
     });
     try {
@@ -74,10 +71,7 @@ class _ClientHomeState extends State<ClientHome> {
         setState(() {
           revision++;
           error = null;
-          notice = c.t(
-            'Request recorded. Refreshed status is shown below.',
-            'تم تسجيل الطلب. تظهر الحالة المحدثة أدناه.',
-          );
+          recorded = true;
         });
       }
     } catch (e) {
@@ -98,6 +92,7 @@ class _ClientHomeState extends State<ClientHome> {
         path: path,
         title: title,
         kind: kind,
+        onLanguage: widget.onLanguage,
       ),
     ),
   );
@@ -115,98 +110,17 @@ class _ClientHomeState extends State<ClientHome> {
       );
       if (!mounted) return;
       setState(() => loadingOptions = false);
-      String? choice;
       final selected = await showDialog<String>(
         context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, update) => AlertDialog(
-            title: Text(
-              c.t('Choose the exact Membership', 'اختر العضوية المحددة'),
-            ),
-            content: SizedBox(
-              width: 480,
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    if (items(data).isEmpty)
-                      StudioEmpty(
-                        message: c.t(
-                          'No Membership choices are available for this session.',
-                          'لا توجد عضويات متاحة لهذه الجلسة.',
-                        ),
-                      ),
-                    ...items(data).map(
-                      (m) => ListTile(
-                        selected: choice == m['membershipId'],
-                        enabled: m['eligible'] == true,
-                        title: Text(
-                          m['packageLabel'] ?? c.t('Membership', 'العضوية'),
-                        ),
-                        subtitle: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SelectableText(
-                              m['membershipId'],
-                              textDirection: TextDirection.ltr,
-                            ),
-                            Wrap(
-                              spacing: StudioTokens.sm,
-                              children: [
-                                StudioDate(m['validFrom'], copy: c),
-                                const Text('—'),
-                                StudioDate(m['validThrough'], copy: c),
-                              ],
-                            ),
-                            Text(
-                              m['eligible'] == true
-                                  ? c.t('Eligible', 'مؤهلة')
-                                  : c.t(
-                                      'Not eligible for this session',
-                                      'غير مؤهلة لهذه الجلسة',
-                                    ),
-                            ),
-                          ],
-                        ),
-                        leading: Icon(
-                          choice == m['membershipId']
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                        ),
-                        onTap: m['eligible'] == true
-                            ? () => update(() => choice = m['membershipId'])
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(c.t('Back', 'رجوع')),
-              ),
-              FilledButton(
-                onPressed: choice == null
-                    ? null
-                    : () => Navigator.pop(ctx, choice),
-                child: Text(c.t('Review request', 'مراجعة الطلب')),
-              ),
-            ],
-          ),
-        ),
+        barrierDismissible: false,
+        builder: (_) =>
+            ClientMembershipForm(session: session, memberships: items(data)),
       );
       if (selected == null || !mounted) return;
-      if (await confirm(
-        c.t('Request this booking?', 'طلب هذا الحجز؟'),
-        '${session['sessionTypeName']}\n\u2066${studioTime(session['startsAt'])}\u2069\n${c.t('Membership', 'العضوية')}: \u2066$selected\u2069\n${c.t('Pending until Admin approval. No seat or session unit is reserved.', 'يبقى الطلب معلقاً حتى موافقة الإدارة. لا يتم حجز مقعد أو جلسة.')}',
-      )) {
-        await execute('client-workflows/bookings', {
-          'scheduledSessionId': session['id'],
-          'membershipId': selected,
-        });
-      }
+      await execute('client-workflows/bookings', {
+        'scheduledSessionId': session['id'],
+        'membershipId': selected,
+      });
     } catch (e) {
       if (mounted) setState(() => error = e);
     } finally {
@@ -225,17 +139,10 @@ class _ClientHomeState extends State<ClientHome> {
     try {
       final body = await showDialog<Json>(
         context: context,
+        barrierDismissible: false,
         builder: (_) => ClientChangeForm(api: api, copy: c, booking: booking),
       );
-      if (body != null &&
-          mounted &&
-          await confirm(
-            c.t('Submit change request?', 'إرسال طلب التعديل؟'),
-            c.t(
-              'Your booking remains active until Admin approval.',
-              'يبقى حجزك نشطاً حتى موافقة الإدارة.',
-            ),
-          )) {
+      if (body != null && mounted) {
         await execute(
           'client-workflows/bookings/${booking['id']}/changes',
           body,
@@ -252,17 +159,10 @@ class _ClientHomeState extends State<ClientHome> {
     try {
       final body = await showDialog<Json>(
         context: context,
+        barrierDismissible: false,
         builder: (_) => ClientRefundForm(copy: c, payment: payment),
       );
-      if (body != null &&
-          mounted &&
-          await confirm(
-            c.t('Submit refund request?', 'إرسال طلب الاسترداد؟'),
-            c.t(
-              'Admin review is required. This request does not move money or change your Membership.',
-              'يلزم قرار الإدارة. لا ينقل الطلب أموالاً ولا يغير العضوية.',
-            ),
-          )) {
+      if (body != null && mounted) {
         await execute('finance/refunds', body);
       }
     } finally {
@@ -301,8 +201,14 @@ class _ClientHomeState extends State<ClientHome> {
         children: [
           if (error != null)
             StudioNotice(message: c.error(error!), tone: StudioTone.error),
-          if (notice != null)
-            StudioNotice(message: notice!, tone: StudioTone.success),
+          if (recorded)
+            StudioNotice(
+              message: c.t(
+                'Request recorded. Refresh to check its current status.',
+                'تم تسجيل الطلب. حدّث الصفحة للتحقق من حالته الحالية.',
+              ),
+              tone: StudioTone.success,
+            ),
           if (api.pending != null)
             StudioNotice(
               message: c.t(

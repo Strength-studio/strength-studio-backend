@@ -153,7 +153,7 @@ ThemeData studioTheme() {
         borderRadius: BorderRadius.all(
           Radius.circular(StudioTokens.fieldRadius),
         ),
-        borderSide: BorderSide(color: StudioTokens.muted),
+        borderSide: BorderSide(color: StudioTokens.secondaryInk),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.all(
@@ -612,6 +612,54 @@ Future<bool> studioConfirm(
       ),
     ) ??
     false;
+
+// Drafts stay in this route only. Account changes dispose the navigator and draft.
+mixin StudioDraftGuard<T extends StatefulWidget> on State<T> {
+  bool get hasDraft;
+  bool reviewing = false;
+  bool _askingDiscard = false;
+  Future<void> cancelDraft() async {
+    if (_askingDiscard || reviewing) return;
+    if (!hasDraft) {
+      Navigator.pop(context);
+      return;
+    }
+    _askingDiscard = true;
+    final c = Copy.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(c.t('Discard this draft?', 'تجاهل المسودة؟')),
+        content: Text(
+          c.t(
+            'Your unsent changes will be lost.',
+            'ستفقد التغييرات غير المرسلة.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(c.t('Keep editing', 'متابعة التعديل')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(c.t('Discard', 'تجاهل')),
+          ),
+        ],
+      ),
+    );
+    _askingDiscard = false;
+    if (mounted && discard == true) Navigator.pop(context);
+  }
+
+  Widget protectDraft(Widget child) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) cancelDraft();
+    },
+    child: child,
+  );
+}
 
 Future<T?> studioSheet<T>(
   BuildContext context, {

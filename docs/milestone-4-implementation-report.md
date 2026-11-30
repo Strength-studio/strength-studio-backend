@@ -266,3 +266,38 @@ through remaining M4 work, requested complete S16 independent QA preparation and
 read-only Ubuntu emulator investigation, and prohibited unapproved system changes.
 Physical and iOS acceptance therefore remain external dependencies rather than a
 reason to stop development. The S16 handoff will retain them as pending.
+
+## S15 cross-app reliability
+
+Device-independent implementation is complete. UI language is a separate device
+preference, with ordered writes and protection against a late stored value replacing
+an explicit user choice. Failures leave authentication untouched and failed saves
+show nonblocking feedback. Loaded Client detail/profile and Coach roster routes
+translate live without changing the identity/role Navigator key.
+
+Session clearing now carries only a safe local reason code. Expiry returns to sign-in
+with guidance; explicit logout does not report expiry. Incomplete offline/storage
+sign-out does not claim complete local/server revocation. Token rotation, consumption
+before refresh, secure persistence-before-acceptance, single-flight refresh, epoch
+fencing, ownership and immutable retry identity remain unchanged.
+
+Booking Membership selection, cancellation/reschedule reasons and refund amounts/
+reasons stay mounted behind final review. Returning to edit keeps the draft; Back
+asks before discarding nonempty unsent changes. Repeated review is guarded. Reviewed
+bodies are captured before confirmation; financial drafts remain memory-only and
+identity-scoped. Confirmed requests use render-time localized success copy and do
+not claim a later status read succeeded. Enabled input boundaries meet 3:1 contrast.
+
+Validation: **66/66** Flutter tests (55 prior + 11 reliability cases), no skips;
+analysis clean; main web release including Wasm dry run passed against the reserved
+`.invalid` URL. Reliability tests cover ordered preference writes/late reads/failures,
+live Client/Coach pushed-route locale, draft review/keep/discard/native-pop simulation,
+repeated review, expiry while private details are open, incomplete storage logout,
+small Arabic refund form with keyboard/large text, and actual theme boundary contrast.
+Existing exact request/revision/ownership/authentication assertions remain in force;
+one existing success-copy expectation changed to the new truthful message.
+
+Private logs: `/home/kraken/strength-studio-m4-s15-20261130/logs/`.
+The resource-constrained host slowed concurrent compiles; the preview compile was
+stopped and rerun serially with `--no-wasm-dry-run`. The main release build completed
+successfully with its default dry run. No system settings or packages were changed.

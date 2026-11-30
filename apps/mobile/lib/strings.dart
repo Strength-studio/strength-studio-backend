@@ -1,10 +1,26 @@
+import 'package:flutter/widgets.dart';
+
 class Copy {
   const Copy(this.ar);
+  static Copy of(BuildContext context) =>
+      Copy(Localizations.localeOf(context).languageCode == 'ar');
   final bool ar;
   String t(String en, String arabic) => ar ? arabic : en;
   String error(Object error) {
     final code = error.toString();
     const messages = {
+      'REQUEST_BUSY': [
+        'This request is still sending. Wait for its result.',
+        'لا يزال الطلب قيد الإرسال. انتظر نتيجته.',
+      ],
+      'SERVER_UNAVAILABLE': [
+        'The server is unavailable. Retry when connectivity returns.',
+        'الخادم غير متاح. أعد المحاولة عند عودة الاتصال.',
+      ],
+      'FORBIDDEN': [
+        'This record is no longer available to your account. Refresh your list.',
+        'لم يعد هذا السجل متاحاً لحسابك. حدّث القائمة.',
+      ],
       'SESSION_EXPIRED': [
         'Your session ended. Sign in again.',
         'انتهت الجلسة. سجّل الدخول مجدداً.',
@@ -69,6 +85,8 @@ class Copy {
 
   String status(Object? value) {
     const labels = {
+      'CANCEL': ['Cancel request', 'طلب إلغاء'],
+      'RESCHEDULE': ['Reschedule request', 'طلب تغيير الموعد'],
       'ATTENDED': ['Attended', 'حاضر'],
       'UNSUBMITTED': ['Not submitted', 'لم يسجل'],
       'PENDING_REVIEW': ['Pending review', 'بانتظار المراجعة'],

@@ -35,7 +35,7 @@ class _CoachHomeState extends State<CoachHome> {
   String window = 'UPCOMING';
   Object? error;
   bool busy = false, readingPreferences = false, recorded = false;
-  Copy get c => widget.copy;
+  Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   Future<void> command(String path, Json body) async {
     if (busy) return;
@@ -232,8 +232,12 @@ class _CoachHomeState extends State<CoachHome> {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          CoachRoster(api: api, copy: c, sessionId: r['id']),
+                      builder: (_) => CoachRoster(
+                        api: api,
+                        copy: c,
+                        sessionId: r['id'],
+                        onLanguage: widget.onLanguage,
+                      ),
                     ),
                   ),
                 ),
@@ -374,10 +378,12 @@ class CoachRoster extends StatefulWidget {
     required this.api,
     required this.copy,
     required this.sessionId,
+    this.onLanguage,
   });
   final StudioApi api;
   final Copy copy;
   final String sessionId;
+  final VoidCallback? onLanguage;
   @override
   State<CoachRoster> createState() => _CoachRosterState();
 }
@@ -393,7 +399,7 @@ class _CoachRosterState extends State<CoachRoster> {
       retryMore = false,
       recorded = false;
   int generation = 0;
-  Copy get c => widget.copy;
+  Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   String get path => 'attendance/sessions/${widget.sessionId}';
   @override
@@ -673,6 +679,13 @@ class _CoachRosterState extends State<CoachRoster> {
     return Scaffold(
       appBar: AppBar(
         title: Text(c.t('Assigned session roster', 'قائمة الجلسة المسندة')),
+        actions: [
+          if (widget.onLanguage != null)
+            TextButton(
+              onPressed: widget.onLanguage,
+              child: Text(c.ar ? 'English' : 'العربية'),
+            ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -707,8 +720,8 @@ class _CoachRosterState extends State<CoachRoster> {
             if (recorded)
               StudioNotice(
                 message: c.t(
-                  'Request confirmed. Current roster status is shown below.',
-                  'تم تأكيد الطلب. تظهر حالة القائمة الحالية أدناه.',
+                  'Request recorded. Refresh to check its current status.',
+                  'تم تسجيل الطلب. حدّث الصفحة للتحقق من حالته الحالية.',
                 ),
                 tone: StudioTone.success,
               ),

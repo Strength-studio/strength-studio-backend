@@ -470,7 +470,7 @@ void main() {
       f.ambiguous = true;
       await tap(tester, find.text('Confirm'));
       expect(
-        find.text('Request recorded. Refreshed status is shown below.'),
+        find.text('Request recorded. Refresh to check its current status.'),
         findsNothing,
       );
       expect(f.api.pending, isNotNull);
@@ -485,7 +485,7 @@ void main() {
       });
       expect(f.api.pending, isNull);
       expect(
-        find.text('Request recorded. Refreshed status is shown below.'),
+        find.text('Request recorded. Refresh to check its current status.'),
         findsOneWidget,
       );
     },

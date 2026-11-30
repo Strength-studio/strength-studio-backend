@@ -111,15 +111,32 @@ class ClientDetailPage extends StatelessWidget {
     required this.path,
     required this.title,
     required this.kind,
+    this.onLanguage,
   });
   final StudioApi api;
   final Copy copy;
   final String path, title, kind;
+  final VoidCallback? onLanguage;
   @override
   Widget build(BuildContext context) {
-    final c = copy;
+    final c = Copy.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(
+          kind == 'membership'
+              ? c.t('Membership history', 'سجل العضوية')
+              : kind == 'purchase'
+              ? c.t('Purchase details', 'تفاصيل الشراء')
+              : c.t('Refund details', 'تفاصيل الاسترداد'),
+        ),
+        actions: [
+          if (onLanguage != null)
+            TextButton(
+              onPressed: onLanguage,
+              child: Text(c.ar ? 'English' : 'العربية'),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: ListView(
           padding: StudioTokens.pagePadding,
@@ -287,6 +304,121 @@ class ClientDetailPage extends StatelessWidget {
   }
 }
 
+class ClientMembershipForm extends StatefulWidget {
+  const ClientMembershipForm({
+    super.key,
+    required this.session,
+    required this.memberships,
+  });
+  final Json session;
+  final List<Json> memberships;
+  @override
+  State<ClientMembershipForm> createState() => _ClientMembershipFormState();
+}
+
+class _ClientMembershipFormState extends State<ClientMembershipForm>
+    with StudioDraftGuard<ClientMembershipForm> {
+  String? choice;
+  @override
+  bool get hasDraft => choice != null;
+  Future<void> review() async {
+    if (choice == null || reviewing) return;
+    final selected = choice!;
+    final c = Copy.of(context);
+    setState(() => reviewing = true);
+    final confirmed = await studioConfirm(
+      context,
+      copy: c,
+      title: c.t('Request this booking?', 'طلب هذا الحجز؟'),
+      message:
+          '${widget.session['sessionTypeName']}\n\u2066${studioTime(widget.session['startsAt'])}\u2069\n${c.t('Membership', 'العضوية')}: \u2066$selected\u2069\n${c.t('Pending until Admin approval. No seat or session unit is reserved.', 'يبقى الطلب معلقاً حتى موافقة الإدارة. لا يتم حجز مقعد أو جلسة.')}',
+    );
+    if (!mounted) return;
+    setState(() => reviewing = false);
+    if (confirmed) Navigator.pop(context, selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Copy.of(context);
+    return protectDraft(
+      AlertDialog(
+        title: Text(c.t('Choose the exact Membership', 'اختر العضوية المحددة')),
+        content: SizedBox(
+          width: StudioTokens.formWidth,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.memberships.isEmpty)
+                  StudioEmpty(
+                    message: c.t(
+                      'No Membership choices are available for this session.',
+                      'لا توجد عضويات متاحة لهذه الجلسة.',
+                    ),
+                  ),
+                ...widget.memberships.map(
+                  (m) => ListTile(
+                    selected: choice == m['membershipId'],
+                    enabled: m['eligible'] == true && !reviewing,
+                    leading: Icon(
+                      choice == m['membershipId']
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                    ),
+                    title: Text(
+                      m['packageLabel'] ?? c.t('Membership', 'العضوية'),
+                    ),
+                    subtitle: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText(
+                          m['membershipId'],
+                          textDirection: TextDirection.ltr,
+                        ),
+                        Wrap(
+                          spacing: StudioTokens.sm,
+                          children: [
+                            StudioDate(m['validFrom'], copy: c),
+                            const Text('—'),
+                            StudioDate(m['validThrough'], copy: c),
+                          ],
+                        ),
+                        Text(
+                          m['eligible'] == true
+                              ? c.t('Eligible', 'مؤهلة')
+                              : c.t(
+                                  'Not eligible for this session',
+                                  'غير مؤهلة لهذه الجلسة',
+                                ),
+                        ),
+                      ],
+                    ),
+                    onTap: m['eligible'] == true && !reviewing
+                        ? () => setState(() => choice = m['membershipId'])
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: reviewing ? null : cancelDraft,
+            child: Text(c.t('Back', 'رجوع')),
+          ),
+          FilledButton(
+            onPressed: choice == null || reviewing ? null : review,
+            child: Text(c.t('Review request', 'مراجعة الطلب')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ClientChangeForm extends StatefulWidget {
   const ClientChangeForm({
     super.key,
@@ -301,7 +433,11 @@ class ClientChangeForm extends StatefulWidget {
   State<ClientChangeForm> createState() => _ClientChangeFormState();
 }
 
-class _ClientChangeFormState extends State<ClientChangeForm> {
+class _ClientChangeFormState extends State<ClientChangeForm>
+    with StudioDraftGuard<ClientChangeForm> {
+  @override
+  bool get hasDraft =>
+      reason.text.isNotEmpty || kind != 'CANCEL' || target != null;
   final form = GlobalKey<FormState>(), reason = TextEditingController();
   String kind = 'CANCEL';
   Json? target;
@@ -316,138 +452,166 @@ class _ClientChangeFormState extends State<ClientChangeForm> {
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.copy;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(c.t('Request a booking change', 'طلب تعديل الحجز')),
-      content: SizedBox(
-        width: StudioTokens.formWidth,
-        child: Form(
-          key: form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: kind,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: c.t('Request type', 'نوع الطلب'),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'CANCEL',
-                    child: Text(c.t('Cancel request', 'طلب إلغاء')),
+    final c = Copy.of(context);
+    return protectDraft(
+      AlertDialog(
+        scrollable: true,
+        title: Text(c.t('Request a booking change', 'طلب تعديل الحجز')),
+        content: SizedBox(
+          width: StudioTokens.formWidth,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: kind,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: c.t('Request type', 'نوع الطلب'),
                   ),
-                  DropdownMenuItem(
-                    value: 'RESCHEDULE',
-                    child: Text(c.t('Reschedule request', 'طلب تغيير الموعد')),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'CANCEL',
+                      child: Text(c.t('Cancel request', 'طلب إلغاء')),
+                    ),
+                    DropdownMenuItem(
+                      value: 'RESCHEDULE',
+                      child: Text(
+                        c.t('Reschedule request', 'طلب تغيير الموعد'),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    kind = v!;
+                    targetError = false;
+                  }),
+                ),
+                const SizedBox(height: StudioTokens.lg),
+                if (kind == 'RESCHEDULE') ...[
+                  StudioSection(
+                    c.t('New session', 'الجلسة الجديدة'),
+                    subtitle: c.t(
+                      'Next 30 days · exact Membership retained',
+                      'الثلاثون يوماً المقبلة · مع الاحتفاظ بالعضوية الأصلية',
+                    ),
+                  ),
+                  if (target != null)
+                    StudioNotice(
+                      message:
+                          '${c.t('Selected', 'المحدد')}: ${target!['sessionTypeName']} · ${studioTime(target!['startsAt'])}',
+                    ),
+                  if (targetError)
+                    StudioNotice(
+                      message: c.t('Choose a new session.', 'اختر جلسة جديدة.'),
+                      tone: StudioTone.error,
+                    ),
+                  Records(
+                    api: widget.api,
+                    path:
+                        'client-workflows/sessions?from=${Uri.encodeComponent(from.toIso8601String())}&until=${Uri.encodeComponent(until.toIso8601String())}&limit=25',
+                    copy: c,
+                    emptyMessage: c.t(
+                      'No sessions in this window.',
+                      'لا توجد جلسات في هذه الفترة.',
+                    ),
+                    row: (r) => StudioSummary(
+                      title: r['sessionTypeName'],
+                      copy: c,
+                      children: [
+                        StudioDate(r['startsAt'], copy: c),
+                        StudioButton(
+                          secondary: target?['id'] != r['id'],
+                          label: r['id'] == widget.booking['scheduledSessionId']
+                              ? c.t('Current session', 'الجلسة الحالية')
+                              : target?['id'] == r['id']
+                              ? c.t('Selected', 'محدد')
+                              : c.t('Choose this session', 'اختيار هذه الجلسة'),
+                          onPressed:
+                              r['id'] == widget.booking['scheduledSessionId']
+                              ? null
+                              : () => setState(() {
+                                  target = r;
+                                  targetError = false;
+                                }),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
-                onChanged: (v) => setState(() {
-                  kind = v!;
-                  targetError = false;
-                }),
-              ),
-              const SizedBox(height: StudioTokens.lg),
-              if (kind == 'RESCHEDULE') ...[
-                StudioSection(
-                  c.t('New session', 'الجلسة الجديدة'),
-                  subtitle: c.t(
-                    'Next 30 days · exact Membership retained',
-                    'الثلاثون يوماً المقبلة · مع الاحتفاظ بالعضوية الأصلية',
+                TextFormField(
+                  controller: reason,
+                  maxLength: 500,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText: c.t('Reason', 'السبب'),
                   ),
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? c.t('Enter a reason.', 'اكتب السبب.')
+                      : v.trim().length > 500
+                      ? c.t(
+                          'Use at most 500 characters.',
+                          'استخدم ٥٠٠ حرف كحد أقصى.',
+                        )
+                      : null,
                 ),
-                if (target != null)
-                  StudioNotice(
-                    message:
-                        '${c.t('Selected', 'المحدد')}: ${target!['sessionTypeName']} · ${studioTime(target!['startsAt'])}',
-                  ),
-                if (targetError)
-                  StudioNotice(
-                    message: c.t('Choose a new session.', 'اختر جلسة جديدة.'),
-                    tone: StudioTone.error,
-                  ),
-                Records(
-                  api: widget.api,
-                  path:
-                      'client-workflows/sessions?from=${Uri.encodeComponent(from.toIso8601String())}&until=${Uri.encodeComponent(until.toIso8601String())}&limit=25',
-                  copy: c,
-                  emptyMessage: c.t(
-                    'No sessions in this window.',
-                    'لا توجد جلسات في هذه الفترة.',
-                  ),
-                  row: (r) => StudioSummary(
-                    title: r['sessionTypeName'],
-                    copy: c,
-                    children: [
-                      StudioDate(r['startsAt'], copy: c),
-                      StudioButton(
-                        secondary: target?['id'] != r['id'],
-                        label: r['id'] == widget.booking['scheduledSessionId']
-                            ? c.t('Current session', 'الجلسة الحالية')
-                            : target?['id'] == r['id']
-                            ? c.t('Selected', 'محدد')
-                            : c.t('Choose this session', 'اختيار هذه الجلسة'),
-                        onPressed:
-                            r['id'] == widget.booking['scheduledSessionId']
-                            ? null
-                            : () => setState(() {
-                                target = r;
-                                targetError = false;
-                              }),
-                      ),
-                    ],
+                Text(
+                  c.t(
+                    'The current booking stays unchanged until Admin decides. The original Membership is retained.',
+                    'يبقى الحجز الحالي دون تغيير حتى قرار الإدارة. يتم الاحتفاظ بالعضوية الأصلية.',
                   ),
                 ),
               ],
-              TextFormField(
-                controller: reason,
-                maxLength: 500,
-                minLines: 2,
-                maxLines: 4,
-                decoration: InputDecoration(labelText: c.t('Reason', 'السبب')),
-                validator: (v) => v == null || v.trim().isEmpty
-                    ? c.t('Enter a reason.', 'اكتب السبب.')
-                    : v.trim().length > 500
-                    ? c.t(
-                        'Use at most 500 characters.',
-                        'استخدم ٥٠٠ حرف كحد أقصى.',
-                      )
-                    : null,
-              ),
-              Text(
-                c.t(
-                  'The current booking stays unchanged until Admin decides. The original Membership is retained.',
-                  'يبقى الحجز الحالي دون تغيير حتى قرار الإدارة. يتم الاحتفاظ بالعضوية الأصلية.',
-                ),
-              ),
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: reviewing ? null : cancelDraft,
+            child: Text(c.t('Back', 'رجوع')),
+          ),
+          FilledButton(
+            onPressed: reviewing
+                ? null
+                : () async {
+                    if (reviewing) return;
+                    final valid = form.currentState!.validate();
+                    setState(
+                      () =>
+                          targetError = kind == 'RESCHEDULE' && target == null,
+                    );
+                    if (valid && !targetError) {
+                      final body = <String, dynamic>{
+                        'kind': kind,
+                        if (kind == 'RESCHEDULE')
+                          'targetSessionId': target!['id'],
+                        'reason': reason.text.trim(),
+                      };
+                      setState(() => reviewing = true);
+                      FocusScope.of(context).unfocus();
+                      final confirmed = await studioConfirm(
+                        context,
+                        copy: c,
+                        title: c.t(
+                          'Submit change request?',
+                          'إرسال طلب التعديل؟',
+                        ),
+                        message:
+                            '${c.t('Your booking remains active until Admin approval.', 'يبقى حجزك نشطاً حتى موافقة الإدارة.')}\n${c.t('Request type', 'نوع الطلب')}: ${c.status(body['kind'])}\n${body['targetSessionId'] == null ? '' : '${c.t('New session', 'الجلسة الجديدة')}: \u2066${body['targetSessionId']}\u2069\n'}${c.t('Reason', 'السبب')}: ${body['reason']}',
+                      );
+                      if (!mounted) return;
+                      setState(() => reviewing = false);
+                      if (confirmed && context.mounted) {
+                        Navigator.pop(context, body);
+                      }
+                    }
+                  },
+            child: Text(c.t('Review request', 'مراجعة الطلب')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(c.t('Back', 'رجوع')),
-        ),
-        FilledButton(
-          onPressed: () {
-            final valid = form.currentState!.validate();
-            setState(
-              () => targetError = kind == 'RESCHEDULE' && target == null,
-            );
-            if (valid && !targetError) {
-              Navigator.pop(context, {
-                'kind': kind,
-                if (kind == 'RESCHEDULE') 'targetSessionId': target!['id'],
-                'reason': reason.text.trim(),
-              });
-            }
-          },
-          child: Text(c.t('Review request', 'مراجعة الطلب')),
-        ),
-      ],
     );
   }
 }
@@ -464,7 +628,10 @@ class ClientRefundForm extends StatefulWidget {
   State<ClientRefundForm> createState() => _ClientRefundFormState();
 }
 
-class _ClientRefundFormState extends State<ClientRefundForm> {
+class _ClientRefundFormState extends State<ClientRefundForm>
+    with StudioDraftGuard<ClientRefundForm> {
+  @override
+  bool get hasDraft => amount.text.isNotEmpty || reason.text.isNotEmpty;
   final form = GlobalKey<FormState>(),
       amount = TextEditingController(),
       reason = TextEditingController();
@@ -477,79 +644,103 @@ class _ClientRefundFormState extends State<ClientRefundForm> {
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.copy;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(c.t('Request a refund', 'طلب استرداد')),
-      content: SizedBox(
-        width: StudioTokens.formWidth,
-        child: Form(
-          key: form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              clientMoney(
-                c,
-                c.t('Available unapplied', 'المتاح غير المخصص'),
-                widget.payment['availableAmount'],
-              ),
-              TextFormField(
-                controller: amount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+    final c = Copy.of(context);
+    return protectDraft(
+      AlertDialog(
+        scrollable: true,
+        title: Text(c.t('Request a refund', 'طلب استرداد')),
+        content: SizedBox(
+          width: StudioTokens.formWidth,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                clientMoney(
+                  c,
+                  c.t('Available unapplied', 'المتاح غير المخصص'),
+                  widget.payment['availableAmount'],
                 ),
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(
-                  labelText: c.t('Amount (SAR)', 'المبلغ (ر.س)'),
-                  hintText: '25.00',
+                TextFormField(
+                  controller: amount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(
+                    labelText: c.t('Amount (SAR)', 'المبلغ (ر.س)'),
+                    hintText: '25.00',
+                  ),
+                  validator: (v) => positiveAmount(canonicalAmount(v ?? ''))
+                      ? null
+                      : c.t(
+                          'Enter a positive amount with two decimal places, e.g. 25.00.',
+                          'أدخل مبلغاً موجباً بمنزلتين عشريتين، مثل ٢٥٫٠٠.',
+                        ),
                 ),
-                validator: (v) => positiveAmount(canonicalAmount(v ?? ''))
-                    ? null
-                    : c.t(
-                        'Enter a positive amount with two decimal places, e.g. 25.00.',
-                        'أدخل مبلغاً موجباً بمنزلتين عشريتين، مثل ٢٥٫٠٠.',
-                      ),
-              ),
-              const SizedBox(height: StudioTokens.lg),
-              TextFormField(
-                controller: reason,
-                maxLength: 500,
-                minLines: 2,
-                maxLines: 4,
-                decoration: InputDecoration(labelText: c.t('Reason', 'السبب')),
-                validator: (v) => v == null || v.trim().isEmpty
-                    ? c.t('Enter a reason.', 'اكتب السبب.')
-                    : v.trim().length > 500
-                    ? c.t(
-                        'Use at most 500 characters.',
-                        'استخدم ٥٠٠ حرف كحد أقصى.',
-                      )
-                    : null,
-              ),
-            ],
+                const SizedBox(height: StudioTokens.lg),
+                TextFormField(
+                  controller: reason,
+                  maxLength: 500,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText: c.t('Reason', 'السبب'),
+                  ),
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? c.t('Enter a reason.', 'اكتب السبب.')
+                      : v.trim().length > 500
+                      ? c.t(
+                          'Use at most 500 characters.',
+                          'استخدم ٥٠٠ حرف كحد أقصى.',
+                        )
+                      : null,
+                ),
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: reviewing ? null : cancelDraft,
+            child: Text(c.t('Back', 'رجوع')),
+          ),
+          FilledButton(
+            onPressed: reviewing
+                ? null
+                : () async {
+                    if (reviewing) return;
+                    if (form.currentState!.validate()) {
+                      final body = <String, dynamic>{
+                        'paymentId': widget.payment['id'],
+                        'bucket': 'UNAPPLIED',
+                        'amount': canonicalAmount(amount.text),
+                        'reason': reason.text.trim(),
+                      };
+                      setState(() => reviewing = true);
+                      FocusScope.of(context).unfocus();
+                      final confirmed = await studioConfirm(
+                        context,
+                        copy: c,
+                        title: c.t(
+                          'Submit refund request?',
+                          'إرسال طلب الاسترداد؟',
+                        ),
+                        message:
+                            '${c.t('Admin review is required. This request does not move money or change your Membership.', 'يلزم قرار الإدارة. لا ينقل الطلب أموالاً ولا يغير العضوية.')}\n${c.t('Amount (SAR)', 'المبلغ (ر.س)')}: \u2066${body['amount']}\u2069\n${c.t('Reason', 'السبب')}: ${body['reason']}',
+                      );
+                      if (!mounted) return;
+                      setState(() => reviewing = false);
+                      if (confirmed && context.mounted) {
+                        Navigator.pop(context, body);
+                      }
+                    }
+                  },
+            child: Text(c.t('Review request', 'مراجعة الطلب')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(c.t('Back', 'رجوع')),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (form.currentState!.validate()) {
-              Navigator.pop(context, {
-                'paymentId': widget.payment['id'],
-                'bucket': 'UNAPPLIED',
-                'amount': canonicalAmount(amount.text),
-                'reason': reason.text.trim(),
-              });
-            }
-          },
-          child: Text(c.t('Review request', 'مراجعة الطلب')),
-        ),
-      ],
     );
   }
 }
@@ -638,13 +829,12 @@ class ClientProfile extends StatefulWidget {
 }
 
 class _ClientProfileState extends State<ClientProfile> {
-  late bool ar = widget.copy.ar;
   bool busy = false;
   Object? error;
-  String? notice;
+  bool recoveryRecorded = false;
   @override
   Widget build(BuildContext context) {
-    final c = Copy(ar);
+    final c = Copy.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(c.t('Profile and settings', 'الملف الشخصي والإعدادات')),
@@ -655,8 +845,14 @@ class _ClientProfileState extends State<ClientProfile> {
           children: [
             if (error != null)
               StudioNotice(message: c.error(error!), tone: StudioTone.error),
-            if (notice != null)
-              StudioNotice(message: notice!, tone: StudioTone.success),
+            if (recoveryRecorded)
+              StudioNotice(
+                message: c.t(
+                  'Recovery request recorded. Contact the studio for approved recovery instructions.',
+                  'تم تسجيل طلب الاسترداد. تواصل مع الاستوديو للحصول على التعليمات المعتمدة.',
+                ),
+                tone: StudioTone.success,
+              ),
             ClientSnapshot(
               api: widget.api,
               path: 'me/client-profile',
@@ -685,11 +881,10 @@ class _ClientProfileState extends State<ClientProfile> {
             ),
             StudioSection(c.t('Language', 'اللغة')),
             StudioButton(
-              label: ar ? 'English' : 'العربية',
+              label: c.ar ? 'English' : 'العربية',
               secondary: true,
               onPressed: () {
                 widget.onLanguage();
-                setState(() => ar = !ar);
               },
             ),
             const SizedBox(height: StudioTokens.xl),
@@ -731,10 +926,7 @@ class _ClientProfileState extends State<ClientProfile> {
                         );
                         if (mounted) {
                           setState(() {
-                            notice = c.t(
-                              'Recovery request recorded. Contact the studio for approved recovery instructions.',
-                              'تم تسجيل طلب الاسترداد. تواصل مع الاستوديو للحصول على التعليمات المعتمدة.',
-                            );
+                            recoveryRecorded = true;
                             error = null;
                           });
                         }

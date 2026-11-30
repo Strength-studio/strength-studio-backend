@@ -6,6 +6,7 @@ import 'strings.dart';
 import 'coach.dart';
 import 'design_system.dart';
 import 'client.dart';
+import 'language.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,36 +22,76 @@ void main() {
   } catch (_) {
     /* Configuration is shown safely, without an invented server. */
   }
-  runApp(StudioApp(api: api));
+  runApp(StudioApp(api: api, languagePreferences: SecureLanguagePreferences()));
 }
 
 class StudioApp extends StatefulWidget {
-  const StudioApp({super.key, this.api, this.initialLocale});
+  const StudioApp({
+    super.key,
+    this.api,
+    this.initialLocale,
+    this.languagePreferences,
+  });
   final StudioApi? api;
   final Locale? initialLocale;
+  final LanguagePreferences? languagePreferences;
   @override
   State<StudioApp> createState() => _StudioAppState();
 }
 
 class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
-  late bool ar;
+  late final StudioLanguage language;
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+  bool languageFailureShown = false;
+  bool get ar => language.code == 'ar';
   bool restoring = true, obscured = false;
   Object? error;
   @override
   void initState() {
     super.initState();
-    ar =
-        (widget.initialLocale ??
-                WidgetsBinding.instance.platformDispatcher.locale)
-            .languageCode ==
-        'ar';
+    language = StudioLanguage(
+      (widget.initialLocale ??
+                      WidgetsBinding.instance.platformDispatcher.locale)
+                  .languageCode ==
+              'ar'
+          ? 'ar'
+          : 'en',
+      widget.languagePreferences,
+    )..addListener(languageChanged);
+    if (widget.initialLocale == null) language.restore();
     WidgetsBinding.instance.addObserver(this);
     widget.api?.addListener(changed);
     restore();
   }
 
+  void languageChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (language.saveFailed && !languageFailureShown) {
+      languageFailureShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        messenger.currentState?.showSnackBar(
+          SnackBar(
+            content: Text(
+              Copy(ar).t(
+                'Language changed for this session. The device preference could not be saved.',
+                'تم تغيير لغة الجلسة. تعذر حفظ تفضيل الجهاز.',
+              ),
+            ),
+          ),
+        );
+      });
+    }
+    if (!language.saveFailed) languageFailureShown = false;
+  }
+
   void changed() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        if (widget.api?.signedIn == true) error = null;
+      });
+    }
   }
 
   Future<void> restore() async {
@@ -71,6 +112,8 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.api?.removeListener(changed);
+    language.removeListener(languageChanged);
+    language.dispose();
     super.dispose();
   }
 
@@ -94,6 +137,7 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
             ),
         ],
       ),
+      scaffoldMessengerKey: messenger,
       debugShowCheckedModeBanner: false,
       title: 'Strength Studio',
       locale: Locale(ar ? 'ar' : 'en'),
@@ -129,13 +173,17 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
               key: ValueKey(widget.api!.actor!['id']),
               api: widget.api!,
               copy: copy,
-              onLanguage: () => setState(() => ar = !ar),
+              onLanguage: language.toggle,
             )
           : Login(
               api: widget.api!,
               copy: copy,
-              onLanguage: () => setState(() => ar = !ar),
-              initialError: error,
+              onLanguage: language.toggle,
+              initialError:
+                  error ??
+                  (widget.api!.sessionEndCode == null
+                      ? null
+                      : ApiFailure(widget.api!.sessionEndCode!)),
             ),
     );
   }
@@ -160,7 +208,7 @@ class Login extends StatefulWidget {
 class _LoginState extends State<Login> {
   final email = TextEditingController(), password = TextEditingController();
   bool busy = false;
-  String? notice;
+  bool recoveryRecorded = false;
   Object? error;
   @override
   void initState() {
@@ -176,7 +224,11 @@ class _LoginState extends State<Login> {
   }
 
   Future<void> login() async {
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      error = null;
+      recoveryRecorded = false;
+    });
     try {
       await widget.api.login(email.text, password.text);
     } catch (e) {
@@ -230,8 +282,8 @@ class _LoginState extends State<Login> {
                   if (widget.api.logoutUnconfirmed)
                     Text(
                       c.t(
-                        'Signed out on this device. Server sign-out could not be confirmed while offline.',
-                        'تم تسجيل الخروج من الجهاز. تعذر تأكيد الخروج من الخادم أثناء انقطاع الاتصال.',
+                        'Sign-out could not be fully confirmed. Check connectivity and device storage before sharing this device.',
+                        'تعذر تأكيد اكتمال تسجيل الخروج. تحقق من الاتصال وتخزين الجهاز قبل مشاركته.',
                       ),
                     ),
                   StudioField(
@@ -286,12 +338,7 @@ class _LoginState extends State<Login> {
                             try {
                               await widget.api.requestRecovery(email.text);
                               if (mounted) {
-                                setState(
-                                  () => notice = c.t(
-                                    'Recovery request recorded. Contact the studio for approved recovery instructions.',
-                                    'تم تسجيل طلب الاسترداد. تواصل مع الاستوديو للحصول على التعليمات المعتمدة.',
-                                  ),
-                                );
+                                setState(() => recoveryRecorded = true);
                               }
                             } catch (e) {
                               if (mounted) setState(() => error = e);
@@ -306,8 +353,14 @@ class _LoginState extends State<Login> {
                       ),
                     ),
                   ),
-                  if (notice != null)
-                    StudioNotice(message: notice!, tone: StudioTone.success),
+                  if (recoveryRecorded)
+                    StudioNotice(
+                      message: c.t(
+                        'Recovery request recorded. Contact the studio for approved recovery instructions.',
+                        'تم تسجيل طلب الاسترداد. تواصل مع الاستوديو للحصول على التعليمات المعتمدة.',
+                      ),
+                      tone: StudioTone.success,
+                    ),
                 ],
               ),
             ),

@@ -64,6 +64,8 @@ class StudioApi extends ChangeNotifier {
   final Credentials credentials;
   final http.Client client;
   String? _access, _refresh;
+  String? _sessionEndCode;
+  String? get sessionEndCode => _sessionEndCode;
   Future<void>? _refreshFlight;
   int _epoch = 0;
   Map<String, dynamic>? actor;
@@ -144,7 +146,8 @@ class StudioApi extends ChangeNotifier {
     _access = access;
   }
 
-  Future<void> _clear() async {
+  Future<void> _clear({String? reason}) async {
+    _sessionEndCode = reason;
     _epoch++;
     _access = null;
     _refresh = null;
@@ -160,6 +163,7 @@ class StudioApi extends ChangeNotifier {
   Future<void> login(String email, String password) async {
     final epoch = ++_epoch;
     logoutUnconfirmed = false;
+    _sessionEndCode = null;
     pending = null;
     final r = await _send(
       'auth/login',
@@ -191,7 +195,7 @@ class StudioApi extends ChangeNotifier {
       await _rotate();
       await _loadActor();
     } catch (_) {
-      await _clear();
+      await _clear(reason: 'SESSION_EXPIRED');
       rethrow;
     }
   }
@@ -221,7 +225,7 @@ class StudioApi extends ChangeNotifier {
       if (r.statusCode != 200) throw const ApiFailure('SESSION_EXPIRED');
       await _accept(Map<String, dynamic>.from(decode(r)), epoch);
     } catch (_) {
-      if (epoch == _epoch) await _clear();
+      if (epoch == _epoch) await _clear(reason: 'SESSION_EXPIRED');
       rethrow;
     }
   }
@@ -257,7 +261,7 @@ class StudioApi extends ChangeNotifier {
     }
     if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
     if (r.statusCode == 401) {
-      await _clear();
+      await _clear(reason: 'SESSION_EXPIRED');
       throw const ApiFailure('SESSION_EXPIRED');
     }
     if (r.statusCode >= 500) throw const ApiFailure('SERVER_UNAVAILABLE');
