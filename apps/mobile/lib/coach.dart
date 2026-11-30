@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'strings.dart';
 import 'records.dart';
+import 'design_system.dart';
+import 'navigation.dart';
 
 class CoachHome extends StatefulWidget {
   const CoachHome({
@@ -61,12 +63,7 @@ class _CoachHomeState extends State<CoachHome> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = [
-          c.t('My schedule', 'جدولي'),
-          c.t('My Clients', 'عملائي'),
-          c.t('Inbox', 'الإشعارات'),
-        ],
-        until = start.add(const Duration(days: 14)),
+    final until = start.add(const Duration(days: 14)),
         query = Uri(
           queryParameters: {
             'from': start.toIso8601String(),
@@ -74,165 +71,144 @@ class _CoachHomeState extends State<CoachHome> {
             'limit': '50',
           },
         ).query;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[tab]),
-        actions: [
-          TextButton(
-            onPressed: widget.onLanguage,
-            child: Text(c.ar ? 'English' : 'العربية'),
-          ),
-          IconButton(
-            tooltip: c.t('Sign out', 'تسجيل الخروج'),
-            onPressed: () => api.logout(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (error != null) Text(c.error(error!)),
-            if (api.pending != null)
-              FilledButton(
-                onPressed: busy ? null : retry,
-                child: Text(
-                  c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
+    return StudioShell(
+      role: StudioRole.coach,
+      copy: c,
+      selectedIndex: tab,
+      onSelected: (v) => setState(() => tab = v),
+      onLanguage: widget.onLanguage,
+      onLogout: () => api.logout(),
+      body: ListView(
+        padding: StudioTokens.pagePadding,
+        children: [
+          if (error != null)
+            StudioNotice(message: c.error(error!), tone: StudioTone.error),
+          if (api.pending != null)
+            StudioButton(
+              onPressed: busy ? null : retry,
+              label: c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
+            ),
+          if (tab == 0) ...[
+            Text(
+              '${studioTime(start.toIso8601String())} — ${studioTime(until.toIso8601String())}',
+              textDirection: TextDirection.ltr,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Wrap(
+              spacing: StudioTokens.sm,
+              children: [
+                TextButton(
+                  onPressed: () => setState(
+                    () => start = start.subtract(const Duration(days: 14)),
+                  ),
+                  child: Text(c.t('Earlier', 'السابق')),
+                ),
+                TextButton(
+                  onPressed: () => setState(
+                    () => start = start.add(const Duration(days: 14)),
+                  ),
+                  child: Text(c.t('Later', 'التالي')),
+                ),
+              ],
+            ),
+            Records(
+              key: ValueKey('schedule-$query-$revision'),
+              api: api,
+              path: 'scheduling/my-sessions?$query',
+              copy: c,
+              row: (r) => Card(
+                child: ListTile(
+                  title: Text(r['sessionTypeName']),
+                  subtitle: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      StudioDate(r['startsAt'], copy: c),
+                      Text(c.status(r['status'])),
+                    ],
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          CoachRoster(api: api, copy: c, sessionId: r['id']),
+                    ),
+                  ),
                 ),
               ),
-            if (tab == 0) ...[
-              Text(
-                '${studioTime(start.toIso8601String())} — ${studioTime(until.toIso8601String())}',
-              ),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: () => setState(
-                      () => start = start.subtract(const Duration(days: 14)),
-                    ),
-                    child: Text(c.t('Earlier', 'السابق')),
+            ),
+          ] else if (tab == 1)
+            Records(
+              api: api,
+              path: 'coach-assignments?limit=25',
+              copy: c,
+              row: (r) => Card(
+                child: ListTile(
+                  title: Text(r['client']['displayName']),
+                  subtitle: Text(
+                    '${c.t('Assigned', 'مسند منذ')}: ${studioTime(r['assignedAt'])}',
                   ),
-                  TextButton(
-                    onPressed: () => setState(
-                      () => start = start.add(const Duration(days: 14)),
-                    ),
-                    child: Text(c.t('Later', 'التالي')),
-                  ),
-                ],
+                ),
               ),
-              Records(
-                key: ValueKey('schedule-$query-$revision'),
-                api: api,
-                path: 'scheduling/my-sessions?$query',
-                copy: c,
-                row: (r) => Card(
-                  child: ListTile(
-                    title: Text(r['sessionTypeName']),
-                    subtitle: Text(
-                      '${studioTime(r['startsAt'])}\n${c.status(r['status'])}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            CoachRoster(api: api, copy: c, sessionId: r['id']),
+            )
+          else ...[
+            Records(
+              key: ValueKey('coach-inbox-$revision'),
+              api: api,
+              path: 'notifications?limit=25',
+              copy: c,
+              row: (r) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        r['title'],
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    ),
-                  ),
-                ),
-              ),
-            ] else if (tab == 1)
-              Records(
-                api: api,
-                path: 'coach-assignments?limit=25',
-                copy: c,
-                row: (r) => Card(
-                  child: ListTile(
-                    title: Text(r['client']['displayName']),
-                    subtitle: Text(
-                      '${c.t('Assigned', 'مسند منذ')}: ${studioTime(r['assignedAt'])}',
-                    ),
-                  ),
-                ),
-              )
-            else ...[
-              Records(
-                key: ValueKey('coach-inbox-$revision'),
-                api: api,
-                path: 'notifications?limit=25',
-                copy: c,
-                row: (r) => Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          r['title'],
-                          style: Theme.of(context).textTheme.titleMedium,
+                      Text(r['text']),
+                      Text(studioTime(r['createdAt'])),
+                      TextButton(
+                        onPressed: busy || api.pending != null
+                            ? null
+                            : () => command('notifications/${r['id']}/read', {
+                                'read': r['readAt'] == null,
+                              }),
+                        child: Text(
+                          r['readAt'] == null
+                              ? c.t('Mark read', 'تحديد كمقروء')
+                              : c.t('Mark unread', 'تحديد كغير مقروء'),
                         ),
-                        Text(r['text']),
-                        Text(studioTime(r['createdAt'])),
-                        TextButton(
-                          onPressed: busy || api.pending != null
-                              ? null
-                              : () => command('notifications/${r['id']}/read', {
-                                  'read': r['readAt'] == null,
-                                }),
-                          child: Text(
-                            r['readAt'] == null
-                                ? c.t('Mark read', 'تحديد كمقروء')
-                                : c.t('Mark unread', 'تحديد كغير مقروء'),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: busy || api.pending != null
-                    ? null
-                    : () async {
-                        try {
-                          final p = await api.get('notifications/preferences');
-                          await command('notifications/preferences', {
-                            'locale': c.ar ? 'ar' : 'en',
-                            'emailEnabled': p['emailEnabled'] == true,
-                          });
-                        } catch (e) {
-                          if (mounted) setState(() => error = e);
-                        }
-                      },
-                child: Text(
-                  c.t(
-                    'Use this language for inbox messages',
-                    'استخدام هذه اللغة للإشعارات',
-                  ),
+            ),
+            TextButton(
+              onPressed: busy || api.pending != null
+                  ? null
+                  : () async {
+                      try {
+                        final p = await api.get('notifications/preferences');
+                        await command('notifications/preferences', {
+                          'locale': c.ar ? 'ar' : 'en',
+                          'emailEnabled': p['emailEnabled'] == true,
+                        });
+                      } catch (e) {
+                        if (mounted) setState(() => error = e);
+                      }
+                    },
+              child: Text(
+                c.t(
+                  'Use this language for inbox messages',
+                  'استخدام هذه اللغة للإشعارات',
                 ),
               ),
-            ],
+            ),
           ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.calendar_month),
-            label: titles[0],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.people_outline),
-            label: titles[1],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.notifications_outlined),
-            label: titles[2],
-          ),
         ],
       ),
     );
@@ -295,25 +271,9 @@ class _CoachRosterState extends State<CoachRoster> {
     }
   }
 
-  Future<bool> confirm(String title, String message) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(c.t('Back', 'رجوع')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(c.t('Confirm', 'تأكيد')),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> confirm(String title, String message) =>
+      studioConfirm(context, copy: c, title: title, message: message);
+
   Future<void> send(String command, Json body) async {
     if (saving) return;
     setState(() => saving = true);

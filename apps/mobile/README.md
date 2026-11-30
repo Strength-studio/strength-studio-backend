@@ -51,3 +51,8 @@ Client finance/Membership or Admin decision controls. Twenty API/widget cases no
 pass; account changes clear pushed routes and lifecycle concealment covers overlays.
 Initial prepared CI Android debug and unsigned iOS simulator builds passed for the
 Client checkpoint; the final Coach-integrated native builds are rerun in CI.
+
+M4 S12 adds the supplied official identity, centralized theme/components and shared
+Client/Coach adaptive navigation. See the [M4 report](../../docs/milestone-4-implementation-report.md),
+[design system](../../docs/milestone-4/design-system.md) and [synthetic visual preview](tool/README.md).
+S13/S14 journey redesign and S16 physical-device/release acceptance remain separate.

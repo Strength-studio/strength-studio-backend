@@ -5,6 +5,8 @@ import 'api.dart';
 import 'strings.dart';
 import 'records.dart';
 import 'coach.dart';
+import 'design_system.dart';
+import 'navigation.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,18 +26,25 @@ void main() {
 }
 
 class StudioApp extends StatefulWidget {
-  const StudioApp({super.key, this.api});
+  const StudioApp({super.key, this.api, this.initialLocale});
   final StudioApi? api;
+  final Locale? initialLocale;
   @override
   State<StudioApp> createState() => _StudioAppState();
 }
 
 class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
-  bool ar = false, restoring = true, obscured = false;
+  late bool ar;
+  bool restoring = true, obscured = false;
   Object? error;
   @override
   void initState() {
     super.initState();
+    ar =
+        (widget.initialLocale ??
+                WidgetsBinding.instance.platformDispatcher.locale)
+            .languageCode ==
+        'ar';
     WidgetsBinding.instance.addObserver(this);
     widget.api?.addListener(changed);
     restore();
@@ -70,13 +79,19 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final copy = Copy(ar);
     return MaterialApp(
-      key: ValueKey(widget.api?.actor?['id'] ?? 'signed-out'),
+      key: ValueKey(
+        '${widget.api?.actor?['id'] ?? 'signed-out'}:${widget.api?.actor?['role'] ?? ''}',
+      ),
       builder: (context, child) => Stack(
         children: [
-          ?child,
+          if (child != null)
+            ExcludeFocus(
+              excluding: obscured,
+              child: Offstage(offstage: obscured, child: child),
+            ),
           if (obscured)
             const Positioned.fill(
-              child: AbsorbPointer(child: ColoredBox(color: Color(0xff101820))),
+              child: AbsorbPointer(child: ColoredBox(color: StudioTokens.ink)),
             ),
         ],
       ),
@@ -85,29 +100,28 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
       locale: Locale(ar ? 'ar' : 'en'),
       supportedLocales: const [Locale('en'), Locale('ar')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xff307e70),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
-      home: obscured
-          ? const Scaffold(body: SizedBox.expand())
-          : widget.api == null
+      theme: studioTheme(),
+      home: widget.api == null
           ? Scaffold(
               body: Center(
-                child: Text(
-                  copy.error(const ApiFailure('SERVER_NOT_CONFIGURED')),
+                child: Padding(
+                  padding: StudioTokens.pagePadding,
+                  child: StudioEmpty(
+                    message: copy.error(
+                      const ApiFailure('SERVER_NOT_CONFIGURED'),
+                    ),
+                  ),
                 ),
               ),
             )
           : restoring
           ? Scaffold(
               body: Center(
-                child: Semantics(
-                  label: copy.t('Restoring session', 'استعادة الجلسة'),
-                  child: const CircularProgressIndicator(),
+                child: Padding(
+                  padding: StudioTokens.pagePadding,
+                  child: StudioLoading(
+                    label: copy.t('Restoring session', 'استعادة الجلسة'),
+                  ),
                 ),
               ),
             )
@@ -189,25 +203,30 @@ class _LoginState extends State<Login> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
+          constraints: const BoxConstraints(maxWidth: StudioTokens.formWidth),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: StudioTokens.pagePadding,
             child: AutofillGroup(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: StudioLogo(),
+                  ),
+                  const SizedBox(height: StudioTokens.xxl),
+                  StudioSection(
                     c.t('Welcome back', 'مرحباً بعودتك'),
-                    style: Theme.of(context).textTheme.headlineMedium,
+                    subtitle: c.t(
+                      'Your strength. Your space.',
+                      'قوتك. مساحتك.',
+                    ),
                   ),
                   const SizedBox(height: 20),
                   if (error != null)
-                    Text(
-                      c.error(error!),
-                      semanticsLabel: c.error(error!),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                    StudioNotice(
+                      message: c.error(error!),
+                      tone: StudioTone.error,
                     ),
                   if (widget.api.logoutUnconfirmed)
                     Text(
@@ -216,23 +235,30 @@ class _LoginState extends State<Login> {
                         'تم تسجيل الخروج من الجهاز. تعذر تأكيد الخروج من الخادم أثناء انقطاع الاتصال.',
                       ),
                     ),
-                  TextField(
+                  StudioField(
                     controller: email,
+                    label: c.t('Email', 'البريد الإلكتروني'),
                     enabled: !busy,
                     autofillHints: const [AutofillHints.username],
                     keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: c.t('Email', 'البريد الإلكتروني'),
-                    ),
+                    textInputAction: TextInputAction.next,
                   ),
-                  TextField(
+                  const SizedBox(height: StudioTokens.lg),
+                  StudioField(
                     controller: password,
+                    label: c.t('Password', 'كلمة المرور'),
                     enabled: !busy,
-                    obscureText: true,
-                    autofillHints: const [AutofillHints.password],
-                    decoration: InputDecoration(
-                      labelText: c.t('Password', 'كلمة المرور'),
+                    password: true,
+                    showPasswordLabel: c.t(
+                      'Show password',
+                      'إظهار كلمة المرور',
                     ),
+                    hidePasswordLabel: c.t(
+                      'Hide password',
+                      'إخفاء كلمة المرور',
+                    ),
+                    autofillHints: const [AutofillHints.password],
+                    textInputAction: TextInputAction.done,
                     onSubmitted: (_) {
                       if (!busy) login();
                     },
@@ -281,7 +307,8 @@ class _LoginState extends State<Login> {
                       ),
                     ),
                   ),
-                  if (notice != null) Text(notice!),
+                  if (notice != null)
+                    StudioNotice(message: notice!, tone: StudioTone.success),
                 ],
               ),
             ),
@@ -349,25 +376,8 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Future<bool> confirm(String title, String message) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(c.t('Back', 'رجوع')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(c.t('Confirm', 'تأكيد')),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> confirm(String title, String message) =>
+      studioConfirm(context, copy: c, title: title, message: message);
   Future<void> detail(
     String path,
     String title,
@@ -494,19 +504,8 @@ class _HomeShellState extends State<HomeShell> {
     return l == null ? key : l[c.ar ? 1 : 0];
   }
 
-  Widget card(String title, List<Widget> children) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
-        ],
-      ),
-    ),
-  );
+  Widget card(String title, List<Widget> children) =>
+      StudioSummary(title: title, copy: c, children: children);
   Future<void> chooseSession(Json session) async {
     try {
       final data = await api.get(
@@ -780,79 +779,32 @@ class _HomeShellState extends State<HomeShell> {
     if (api.actor!['role'] == 'COACH') {
       return CoachHome(api: api, copy: c, onLanguage: widget.onLanguage);
     }
-    final titles = [
-      c.t('Home', 'الرئيسية'),
-      c.t('Memberships', 'العضويات'),
-      c.t('Bookings', 'الحجوزات'),
-      c.t('Inbox', 'الإشعارات'),
-      c.t('Finances', 'الحساب المالي'),
-    ];
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[tab]),
-        actions: [
-          TextButton(
-            onPressed: widget.onLanguage,
-            child: Text(c.ar ? 'English' : 'العربية'),
-          ),
-          IconButton(
-            tooltip: c.t('Sign out', 'تسجيل الخروج'),
-            onPressed: () => api.logout(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (error != null)
-              Text(
-                c.error(error!),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (api.pending != null)
-              FilledButton(
-                onPressed: busy ? null : retry,
-                child: Text(
-                  c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
-                ),
-              ),
-            if (busy) const LinearProgressIndicator(),
-            ...clientContent(titles),
-          ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            label: titles[0],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.card_membership),
-            label: titles[1],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.event),
-            label: titles[2],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.notifications_outlined),
-            label: titles[3],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.receipt_long),
-            label: titles[4],
-          ),
+    return StudioShell(
+      role: StudioRole.client,
+      copy: c,
+      selectedIndex: tab,
+      onSelected: (v) => setState(() => tab = v),
+      onLanguage: widget.onLanguage,
+      onLogout: () => api.logout(),
+      body: ListView(
+        padding: StudioTokens.pagePadding,
+        children: [
+          if (error != null)
+            StudioNotice(message: c.error(error!), tone: StudioTone.error),
+          if (api.pending != null)
+            StudioButton(
+              onPressed: busy ? null : retry,
+              label: c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
+            ),
+          if (busy)
+            StudioLoading(label: c.t('Saving request…', 'جارٍ حفظ الطلب…')),
+          ...clientContent(),
         ],
       ),
     );
   }
 
-  List<Widget> clientContent(List<String> titles) {
+  List<Widget> clientContent() {
     if (tab == 0) {
       return [
         Text(

@@ -92,3 +92,13 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+  assets:
+    - assets/brand/strength-studio.png
+  fonts:
+    - family: StudioAdir
+      fonts:
+        - asset: assets/fonts/29LTAdir-Light.otf
+          weight: 300
+        - asset: assets/fonts/29LTAdir-Bold.otf
+          weight: 700
