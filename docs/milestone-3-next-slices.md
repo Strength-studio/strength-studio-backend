@@ -1,5 +1,8 @@
 # Application inventory and proposed next vertical slices
 
+30 November 2026: this is historical planning evidence. The authorized S5–S11
+implementation and current scope are recorded in the [program report](milestones-2-3-implementation-report.md).
+
 **Current S2-A status:** see the dated S2-A checkpoints below and [acceptance evidence](s2a-human-acceptance-session.md). The earlier inventory and proposals retain their original baseline.
 
 Inspected 23 November 2026 at published commit

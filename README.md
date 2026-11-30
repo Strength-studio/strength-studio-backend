@@ -153,7 +153,7 @@ It tracks the integrated S1–S4 implementation, owner decisions, validation evi
 and explicit acceptance status. See the [operational guide](docs/milestone-1-operations.md)
 for registration, recovery, Team permissions/assignments and Membership workflows.
 
-M2/M3 work in progress: [program report](docs/milestones-2-3-implementation-report.md).
+M2/M3 internal-test implementation report: [program report](docs/milestones-2-3-implementation-report.md).
 S5 introduces the Admin verification queue at `/attendance` and own Client/Admin
 session history at `/entitlements`. Verification remains test-gated; no production
 attendance or external delivery is enabled. Current implemented contracts appear

@@ -1,6 +1,9 @@
 # Milestones 2 and 3 implementation report
 
-29 November 2026. Work in progress; no milestone is claimed complete by this record.
+30 November 2026. S5–S11 implementation is complete within the authorized internal-test
+scope. Formal milestone acceptance, independent human review and production/release
+readiness remain separate gates. Dated checkpoints below retain historical evidence;
+the closeout records the final regression and review state.
 
 ## Authorized baseline and review structure
 
@@ -9,8 +12,8 @@ as the integration base, with one worktree and Draft PR per milestone. M1 formal
 acceptance remains pending. Main is `1fb9c220a4f234f3eb21d87019376b95b7635c7a`.
 M2: `codex/milestone-2-integrity-20261129`, worktree `Strength Studio Milestone 2`,
 stacked on M1. M3: `codex/milestone-3-platform-20261129`, worktree
-`Strength Studio Milestone 3`, to advance from the completed M2 checkpoint before
-its implementation. Requested PR numbers are #9 and #10; GitHub assigns numbers.
+`Strength Studio Milestone 3`, stacked on the completed M2 checkpoint.
+Draft PRs are #9 and #10 respectively; both remain unmerged.
 Original branches, worktrees and untracked handover files are preserved.
 
 ## Decision dependency matrix
@@ -441,7 +444,8 @@ including fresh/upgrade migration and encrypted restore. Flutter analysis has no
 issues and all **20/20** API/widget tests passed. Python backup checks passed **3/3**.
 The initial full Dashboard run passed 75/76 and exposed the S7 initial-loading
 window; its bounded fix passed both affected cases. Complete corrected Dashboard
-regression and final remote CI results are recorded in the closeout below.
+regression is recorded in the closeout below. Current remote CI evidence is linked
+on Draft PR #10 and summarized in its final description.
 
 All work stays in reviewable commits and stacked Draft PRs. No production database,
 real delivery, external payment, protected branch, PR merge, deployment, store
@@ -468,3 +472,93 @@ toolchain. Use the supported `macos-15-intel` simulator runner after observed ho
 arm64 capacity failures; this is unsigned compiler validation, with no release
 architecture/device claim. Runner label source:
 https://github.com/actions/runner-images/issues/13045 .
+
+
+## Final delivery inventory
+
+| Slice | Status | Backend | Database | Dashboard | Mobile | Tests | Documentation |
+|---|---|---|---|---|---|---|---|
+| S5 | Internal-test complete | Exact ATTENDED verification and entitlement commands | Immutable source-linked grants/consumption/inverses | Attendance and own ledger | Client ledger and Coach submission integrated in S9/S10 | Integration/concurrency/Chrome | API, rules, schema, report |
+| S6 | Internal-test complete | Agreed installments and receivables | Schedule/due-date/allocation sources | Finance journey | Own installment history | Integration/Chrome | API, financial contracts |
+| S7 | Internal-test complete | Authorization, compensation, credit, reserved refunds, reconciliation | Conserved canonical postings and append-only sources | Explicit reasoned finance workflows | Own safe credit/refund views | Integration/concurrency/Chrome | Financial source/effect contract |
+| S8 | Internal-test complete | Transactional outbox/leases/retries/inbox | Additive outbox/inbox/preferences migration | Own inbox/Admin failures | Bilingual own inbox | Lease/failure/redaction/Chrome | Notification contract |
+| S9 | Internal-test complete | Exact own Booking/change requests and Admin decisions | Immutable change request/decision | Client/Admin request review | Flutter Client workflows | Integration/concurrency/Chrome/API/widgets | Client contract/mobile guide |
+| S10 | Internal-test complete | Existing assigned Coach authority reused | No new migration | Existing attendance plus inbox | Coach schedule/roster/return workflow | Scoped backend/Chrome/API/widgets | Coach contract |
+| S11 | Internal-test complete | Persisted queues/report/audit/export/readiness | Immutable export and safe migration metadata | Admin operations center | Existing mobile scope retained | Integration/Chrome/encrypted restore/Python | Operations/recovery contracts |
+
+Final local commands (Node 22.23.5, isolated PostgreSQL 17; private `.env` and
+external backup key/toolchain configuration, never production):
+
+- `pnpm verify`: database generation, backend/Dashboard builds, **15 passed / 0 failed /
+  0 skipped unit**, **230 passed / 0 failed / 0 skipped integration**.
+- `pnpm test:dashboard`: full corrected HTTP/Chrome run **76 passed / 0 failed /
+  0 skipped** (158.94 seconds).
+- `flutter analyze` in `apps/mobile`: zero issues.
+- `flutter test` in `apps/mobile`: **20 passed / 0 failed / 0 skipped**.
+- `flutter build web --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/`:
+  passed at S10; subsequent mobile changes are documentation only.
+- `python -m unittest discover -s infra/backup` with pinned cryptography 50.0.2:
+  **3 passed / 0 failed / 0 skipped**.
+- `node --env-file=.env apps/backend/node_modules/prisma/build/index.js validate --schema apps/backend/prisma/schema.prisma`:
+  passed. `pnpm openapi` twice: unchanged stable snapshot hash above.
+- `git diff --check` and tracked-file comparison against actual private configured
+  signing/CSRF keys: passed, zero credential matches.
+
+Local Android debug compilation was attempted but no SDK is installed. Local iOS
+compilation was not run because this host is Linux; prepared CI performs unsigned
+simulator compilation and Android debug compilation. Real device/keychain integration,
+SMTP delivery, actual payouts, production restore/RPO/RTO and store acceptance were
+not run because they require the explicitly gated infrastructure/owner acceptance.
+
+Repository review state: M1 base `e1bd6b48a55e5e61259a9c924a2ef0227f9f684b` remains
+Draft #8; M2 final code `c2cfab8438b67743098ebe86ea0c219d42876ef4` is Draft #9;
+M3 merges that M2 history and contains S8 `69e255b`, S9 `9c8bbbd`, S10 `1464fa4`,
+S11 `b33918d`, integration merge `86a8669` and runner pin `32f364f`.
+The final documentation commit follows those code checkpoints. Exact current HEAD
+is available through `git rev-parse HEAD` and the Draft PR head. Both milestone trees
+are clean at delivery; the original worktree retains its original two untracked
+handover files and original branch/HEAD.
+
+Review without changing any branch or database:
+
+```sh
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" status --short
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" log --oneline e1bd6b4..HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 2" diff --stat e1bd6b4...HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" rev-parse HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" log --oneline c2cfab8..HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 3" diff --stat c2cfab8...HEAD
+gh pr view 9 --repo Strength-studio/strength-studio-backend
+gh pr view 10 --repo Strength-studio/strength-studio-backend
+```
+
+Review [Draft #9](https://github.com/Strength-studio/strength-studio-backend/pull/9)
+first, then [Draft #10](https://github.com/Strength-studio/strength-studio-backend/pull/10).
+These commands do not authorize merging either PR.
+
+Remaining risks and next work: the large stacked change needs independent human
+review and formal M1 business acceptance before any integration decision. Mobile
+bundle identities/signing and physical-device secure-storage/lifecycle acceptance
+remain release work. The local recovery rehearsal uses an idle fixture; it does
+not prove production off-VPS storage, consistent comparison during live writes,
+key custody, monitoring or recovery duration. PostgreSQL outbox dispatch remains
+explicit internal-test infrastructure without a production scheduler or SMTP
+provider. Bounded JSON exports are snapshots, not unbounded accounting statements.
+Historical invalid purchase terms stay quarantined for explicit review.
+
+Owner next actions: review/accept the M1 baseline and M2/M3 business behavior, assign
+an independent reviewer, decide production attendance deadlines and notification
+provider/sender/mandatory/reminder policies, approve backup storage/key custody and
+mobile bundle/release targets. Next developer: address review findings, run real
+device acceptance with approved nonproduction API, configure/rehearse approved
+external delivery and off-VPS recovery with production actions still disabled, then
+prepare a separately authorized deployment/release plan. No additional production
+authority is inferred from this internal-test implementation.
+
+
+Corrected full Dashboard closeout: **76/76 passed**, zero failures, cancellations or
+skips. This run included S7 loading/credit retry, S8 inbox, S9 Booking changes,
+S11 operations/export/readiness and all prior authentication/role/CSRF/relay cases.
+Private test logs and encrypted rehearsal artifacts remain outside the repository
+under `/home/kraken/strength-studio-m23-20261129`; signing/CSRF keys and database
+credentials are not part of the handoff or commit history.
