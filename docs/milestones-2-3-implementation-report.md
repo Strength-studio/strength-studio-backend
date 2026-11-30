@@ -455,3 +455,10 @@ and refuse submissions while disabled. Browser acceptance now clicks an enabled
 submit button, preserving real browser disabled-field semantics. This closes the
 initial-effect timing window that could otherwise omit form fields. Both affected
 S7 HTTP/Chrome cases passed; duplicate-credit and identical retry assertions remain.
+
+
+Final schema validation passed. Two OpenAPI regenerations were byte-identical
+(SHA-256 `2533f813dae8ad18cfe548a7a5335b5bb86ada28a4bbbcda532578c458ebd6ff`).
+The second prior S9 iOS CI job was never acquired by a hosted runner (GitHub macOS
+capacity annotation); it ran no build steps. The first S9 iOS simulator compile
+passed. Final S10/S11 native CI is a fresh run, with no signing or store access.

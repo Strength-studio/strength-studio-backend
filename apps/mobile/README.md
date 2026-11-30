@@ -33,10 +33,12 @@ own inbox, read/unread and locale preference preserving the existing email choic
 TIME Memberships show no numerical session allowance. Admin review is required for
 booking changes; waitlists and holds are absent.
 
-Local evidence is in the program report. Analysis and 17 API/widget tests passed;
-web release compile passed. Local Android debug build was attempted and blocked by
-missing Android SDK. iOS build needs macOS/Xcode and was not run on Linux. No native
-release/device acceptance, deployment or store submission is claimed.
+Local evidence is in the program report. Analysis and all 20 API/widget tests pass;
+web release compile passes. Prepared CI Android debug and unsigned iOS simulator
+compiles passed at the Client checkpoint; final Coach-integrated builds run in CI.
+Local Linux lacks Android SDK/Xcode. Real-device, secure-storage integration and
+owner release acceptance remain separate from compiler/widget checks. No native
+release, deployment or store submission is claimed.
 
 Primary package/setup documentation: [HTTP](https://pub.dev/packages/http),
 [secure storage](https://pub.dev/packages/flutter_secure_storage),
