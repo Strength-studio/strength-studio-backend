@@ -157,3 +157,8 @@ session. It permits own availability/choices/history and pending requests, never
 Admin approval or immediate cancellation. Staff/Coach/Admin have no own-Client action
 through this surface. Existing Admin `booking.approve` separately governs change
 review/decisions. Client body/query identity injection is rejected.
+
+M3 Coach mobile integration reuses `schedule.read_own`, `coach.clients.read`, scoped
+`attendance.read/submit/reaffirm` and own inbox. It adds no financial, commission,
+Booking decision, Admin verification or entitlement authority. Current/served
+assignment remains server-checked; production capture stays closed.

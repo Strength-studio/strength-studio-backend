@@ -41,3 +41,11 @@ release/device acceptance, deployment or store submission is claimed.
 Primary package/setup documentation: [HTTP](https://pub.dev/packages/http),
 [secure storage](https://pub.dev/packages/flutter_secure_storage),
 [Flutter CI setup](https://github.com/subosito/flutter-action).
+
+Coach scope: assigned schedule windows and pagination, current Client assignments,
+minimal assigned/served roster, ATTENDED submission and immutable history, exact
+returned-reason acknowledgement/reaffirmation and own inbox. Coach navigation has no
+Client finance/Membership or Admin decision controls. Twenty API/widget cases now
+pass; account changes clear pushed routes and lifecycle concealment covers overlays.
+Initial prepared CI Android debug and unsigned iOS simulator builds passed for the
+Client checkpoint; the final Coach-integrated native builds are rerun in CI.

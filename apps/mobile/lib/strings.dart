@@ -69,6 +69,10 @@ class Copy {
 
   String status(Object? value) {
     const labels = {
+      'ATTENDED': ['Attended', 'حاضر'],
+      'UNSUBMITTED': ['Not submitted', 'لم يسجل'],
+      'PENDING_REVIEW': ['Pending review', 'بانتظار المراجعة'],
+      'RETURNED': ['Returned for review', 'معاد للمراجعة'],
       'REQUESTED': ['Requested', 'تم الطلب'],
       'RECORDED': ['Recorded', 'مسجلة'],
       'AUTHORIZED': ['Authorized', 'مصرح بها'],

@@ -356,3 +356,36 @@ release compile passed. Staged whitespace and credential-pattern scans passed.
 CI adds prepared Linux Android and macOS unsigned simulator compiles to resolve
 native-toolchain validation without connecting to production or store accounts.
 Native results remain pending. A code-native studio monogram replaces scaffold icons.
+
+## S10 checkpoint — 30 November 2026
+
+Flutter Coach accounts now have their own assigned schedule, current Client-assignment
+list and inbox navigation. Assigned/served session roster and immutable history reuse
+the existing scoped API, including safe Client display, Booking status and
+unsubmitted/pending/returned/verified evidence. ATTENDED submission uses exact server
+schedule/participant revisions and the server capture/time boundary. Reaffirmation
+shows the exact latest return reason and requires explicit acknowledgement of that
+return ID before a new ATTENDED revision. Neither action grants verification,
+Membership, Booking decision, finance or commission authority. Availability requests
+remain absent because their policy is unapproved. Dashboard Coach attendance gains
+inbox navigation; existing operational pages are retained.
+
+Shared mobile record pagination was extracted for Client/Coach use. Account identity
+now keys the Navigator: logout/account change removes all pushed pages and dialogs.
+A lifecycle overlay conceals the entire Navigator rather than only its home route.
+The new privacy regression proves a pushed roster disappears on logout.
+
+Executed: both application builds/TypeScript passed, existing affected entitlement/
+role backend regression **22/22** and Attendance/inbox Dashboard regression **6/6**
+passed. Mobile analysis has zero issues; all **20/20** API/widget tests passed,
+including exact Coach submission, required latest-return acknowledgement and pushed-
+route logout privacy. Flutter web release compile passed. Prior S9 remote Android
+debug and unsigned iOS simulator compile jobs passed; complete S10 native reruns and
+program regression follow. No schema/API/business-policy change is introduced by S10.
+
+One simultaneous M3 CI verify run passed; the other exhausted the 30-second overall
+browser case envelope during its initial cold Chrome launch. Startup now disables
+first-run/background/component-network work and has a 60-second overall case envelope
+matching the already bounded 30-second launch allowance plus application interaction.
+All 6-second application condition waits and security assertions are unchanged. The
+final full Dashboard regression and remote CI will verify this harness adjustment.

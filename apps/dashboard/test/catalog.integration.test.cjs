@@ -301,7 +301,7 @@ test('Client relay enforces the method and path matrix before sending upstream r
   }
 });
 
-const browserTest = { skip: !process.env.STUDIO_TEST_CHROME, timeout: 30_000 };
+const browserTest = { skip: !process.env.STUDIO_TEST_CHROME, timeout: 60_000 };
 
 async function browserSignIn(browser, name) {
   // The form is rendered before hydration. Wait for its React handler to accept the submit and reset it.
