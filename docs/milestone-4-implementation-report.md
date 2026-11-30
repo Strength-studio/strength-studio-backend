@@ -1,0 +1,165 @@
+# Milestone 4 — mobile UI/UX implementation report
+
+30 November 2026. S12 Design System and Navigation Foundation is implemented for
+review. S13–S16 remain unimplemented in this milestone; M4 is not complete and no
+production/release or physical-device acceptance is claimed.
+
+## Verified baseline and repository
+
+M3 head `5ba3e8cce1170f2076bf148eaca969a060132de2` is the authorized integration base.
+Live GitHub verified M1 Draft #8, M2 Draft #9 and M3 Draft #10 open/unmerged at
+`e1bd6b4`, `c2cfab8` and `5ba3e8c` respectively. Their branches, PR descriptions and
+acceptance state are unchanged by M4. Original worktree remains on
+`fix/booking-future-session-validation` at `487872d`, preserving its two untracked
+handover documents. M4 uses branch `codex/milestone-4-mobile-foundation-20261130`
+in sibling worktree `Strength Studio Milestone 4`. No applicable AGENTS.md found.
+
+Audit/design checkpoint: `e5aadf4`. The S12 feature and closeout commits follow;
+exact final head and Draft PR are recorded in the PR description/delivery message.
+No history rewrite, PR merge, protected-branch change, deployment, production access,
+real cash/email, signing or store submission was performed.
+
+## Audit and scope
+
+[Detailed audit](milestone-4/mobile-ui-audit.md) inventories every existing screen,
+Client/Coach capabilities, navigation, reusable widgets, localization, RTL,
+accessibility, tests, security boundaries and debt. It reconciles the historical
+handover with current source: mobile workflows are implemented on M3, rather than
+missing as older handover snapshots state. Existing API contracts remain authoritative.
+
+The initial audit found an unrelated teal/dark theme, unbundled identity, duplicated
+shells/cards/confirmations, bare status states, crowded phone labels, no tablet rail
+or root back-to-first-tab behavior, no foundation accessibility/layout tests and an
+unfenced overlapping shared-list response. No domain workflow was removed to resolve
+these issues. Full Client/Coach information architecture and content polish are S13/S14.
+
+## Design and implemented foundation
+
+[Design specification](milestone-4/design-system.md) describes the official RGB
+magenta #A42875, plum #7F2668 and accent #D1208C, white surfaces, charcoal text,
+29LT Adir typography, spacing/radius/elevation/icon/touch-target tokens and component
+contracts. Brand gray is reserved for borders/decorative use, not small body text.
+Semantic state colors include icon/text. Shared components accept localized copy,
+use directional alignment and preserve system text scaling.
+
+The supplied horizontal logo is exported from the original PDF, preserving its
+artwork and proportions; the supplied Adir Light/Bold files are bundled. Provenance
+and checksums are in `apps/mobile/assets/brand/README.md`. No replacement/generated
+mark, photos, new dependency or store icon/signing configuration was introduced.
+
+| File / area | Change |
+|---|---|
+| `lib/design_system.dart` | Central tokens/theme; official logo, section/card/button/field/password/search primitives; notice/error/retry/success, empty/loading/skeleton/status, summary, exact SAR/date, shared confirmation and safe scrollable sheet |
+| `lib/navigation.dart` | Explicit Client/Coach destinations and shared responsive shell; phone navigation / wide labeled rail; native pop on pushed routes and root back to first tab |
+| `lib/main.dart` | Branded login/fields/errors and shared Client chrome/cards/confirmations; initial device/explicit Arabic locale; role included in Navigator identity; offstage whole-Navigator privacy cover |
+| `lib/coach.dart` | Shared Coach shell/confirmations; wrapping window controls and explicitly LTR Riyadh dates within RTL layout; existing roster and command bodies retained |
+| `lib/records.dart` | Shared localized loading/error/retry/empty states; request generation fencing; clear old selection on path/API changes; escaped opaque cursor |
+| `pubspec.yaml`, assets | Register the official logo and two supplied font weights; dependency lock unchanged |
+| `test/foundation_test.dart` | Twelve behavior/accessibility/layout/privacy/race regressions in addition to the unchanged original twenty tests |
+| `tool/preview.dart` | Separate synthetic visual-review entry point; fake HTTP and memory-only credentials, no real transport; never imported by production main |
+| Documentation/evidence | Audit, design spec, this report, six rendered screenshots, preview instructions |
+
+The shared shell retains all five Client destinations (Home, Memberships, Bookings,
+Inbox, Finances) and three Coach destinations (My schedule, My Clients, Inbox).
+Unselected phone destinations retain semantic labels/tooltips; very large text uses
+icon-only phone labels while keeping destination names accessible. Wide views use a
+labeled rail. Language and logout stay available; no Admin/Staff or cross-role screen
+is added. Root Back returns to the first destination; existing pushed roster/dialog
+Back behavior remains native.
+
+The Navigator remains keyed by identity and now role as well. Same-ID role changes,
+account switches, logout and invalidated sessions discard private routes/dialogs.
+Inactive lifecycle keeps the route state offstage and under an opaque cover, hiding
+painting, semantics and interaction; resume restores the same route. API HTTPS,
+secure refresh storage, rotation, epoch fencing and immutable same-key/body retry
+implementation are unchanged. Existing exact Membership, no-hold/Admin-review and
+Coach latest-return/revision assertions remain intact.
+
+## Verification
+
+Flutter 3.50.1 / Dart 3.14 on Linux, no production environment configured.
+
+| Command / check | Result |
+|---|---|
+| `flutter pub get --enforce-lockfile` | Passed; dependency lock unchanged |
+| Baseline `flutter test` before implementation | 20 passed, 0 failed/skipped |
+| Final `flutter analyze` | No issues |
+| Final `flutter test` | 32 passed, 0 failed/skipped |
+| `flutter test test/foundation_test.dart` | 12 passed, 0 failed/skipped |
+| `flutter build web --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/` | Passed |
+| Isolated preview release compile | Passed; local CanvasKit resources, no external network needed |
+| Chrome visual review | Six actual rendered Flutter screens; synthetic data; runtime exceptions 0 |
+| `git diff --check`, scoped secret/diff review | Passed before commit |
+| Backend/relay regression | No API/schema/relay/backend changes; not rerun locally for this UI-only slice. Inherited full CI is reported on the M4 Draft PR |
+| Physical Android/iOS/device storage | Not run; local host lacks Android SDK/Xcode/connected devices. Native CI compiles are not physical-device acceptance |
+
+New cases cover brand text/action contrast, localized password visibility, labeled
+Android touch targets, 320px/large Arabic text and keyboard scrolling, five-destination
+large-text navigation, Client back behavior, wide Coach role isolation, lifecycle
+route preservation/concealment, account switch with a pending private dialog,
+same-ID role switch and session invalidation, late filtered read, safe retry/cursor
+pagination and RTL exact-money/date/sheet content. They caught a large-Arabic-text
+Coach control overflow, now fixed by wrapping rather than clipping. No old security
+assertion was weakened or skipped. Font/rendered device/screen-reader testing remains
+broader S16 acceptance, not established by software semantics checks.
+
+## Visual evidence
+
+Representative captures are from the compiled Flutter preview at loopback, with
+clearly labeled synthetic records, not a live studio account or backend session.
+The preview entry point cannot make real HTTP requests. These are implementation
+screenshots, not generated mockups.
+
+- [English login](milestone-4/evidence/login-en-390.png)
+- [Arabic login](milestone-4/evidence/login-ar-390.png)
+- [Client foundation](milestone-4/evidence/client-en-390.png)
+- [Arabic Coach foundation](milestone-4/evidence/coach-ar-390.png)
+- [Arabic reusable states](milestone-4/evidence/components-ar-390.png)
+- [Wide Coach rail](milestone-4/evidence/coach-en-1100.png)
+
+Reproduce using `apps/mobile/tool/README.md`. Private build/test/browser logs remain
+outside the repository under `/home/kraken/strength-studio-m4-20261130/logs`.
+No credentials, private brand archive or original mockup photographs are committed.
+
+## Known limitations and next slices
+
+S12 is ready for design/code review; do not begin the full Client redesign until
+this foundation is reviewed, as the kickoff specifies. S13 must refine Client Home,
+Membership/ledger, Booking/change history, finance, inbox/unread overview and profile
+capabilities without inventing unsupported writes. The current reschedule picker
+uses only its first bounded session page; full target pagination is a known S13 task.
+Some domain text still uses raw detail keys/enum fallback and inline date/money
+strings; the shared primitives exist, but complete adoption is part of journey work.
+
+S14 must refine Coach home/overview, schedule, roster and immutable returned history
+without adding finance/commission authority. S15 covers exhaustive failure/draft/
+keyboard/long-text behavior and persisted language/live language propagation into
+already-pushed routes; current route copy is captured when pushed. S16 requires
+approved physical-device/network/secure-storage acceptance and app identity/icon/
+splash/version/environment/signing/privacy release preparation, with no signing or
+store submission authorized here. Production SMTP, attendance timing, off-VPS recovery
+and M1/M2/M3 formal acceptance remain their existing gates.
+
+## S12 review handoff
+
+Draft PR: [#11 — branded mobile foundation](https://github.com/Strength-studio/strength-studio-backend/pull/11),
+stacked on M3 Draft #10; it is deliberately not merged. Feature commit:
+`2cbe1356ffcc0d4083df490da755e42751b0854b`. The final documentation/evidence commit
+follows it; exact current head and CI run links are maintained in the Draft PR.
+The final local analysis reported zero issues; all 32 tests passed; the final main
+web release compile completed in 65.8 seconds. All six screenshots were inspected
+at their native dimensions, including Arabic date ordering and wide rail layout.
+The browser capture completed successfully with an empty runtime exception list.
+
+```sh
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 4" status --short
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 4" rev-parse HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 4" log --oneline 5ba3e8c..HEAD
+git -C "/home/kraken/Programming/Projects/Strength Studio Milestone 4" diff --stat 5ba3e8c...HEAD
+gh pr view 11 --repo Strength-studio/strength-studio-backend
+```
+
+Review the audit and design specification first, then the reusable components and
+navigation/privacy changes, then the unchanged workflow tests plus new foundation
+cases. S12 design/code review is the next handoff; S13–S16 are not started by this
+execution. Native CI evidence is separate from physical-device acceptance.

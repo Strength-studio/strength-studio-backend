@@ -176,3 +176,7 @@ internal-test boundary; final regression/CI evidence is tracked in the
 are at `/operations-center`; [recovery rehearsal](infra/backup/README.md) accepts
 only disposable loopback databases. Draft PRs remain unmerged; production email,
 production capture, off-VPS backup setup, deployment and store release are gated.
+
+M4 S12 mobile design/navigation foundation is tracked in its separate stacked Draft
+PR and [audit/implementation report](docs/milestone-4-implementation-report.md).
+The supplied identity now anchors the Flutter theme; full M4 acceptance is pending.
