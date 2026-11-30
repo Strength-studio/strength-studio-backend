@@ -450,3 +450,8 @@ changed authority/immutability/redaction paths; independent human review is stil
 pending and is not represented as performed. Formal M1 acceptance, production
 attendance timing, SMTP/provider/sender/mandatory notification policies, backup
 storage/custody/monitoring and real-device/native release acceptance remain open.
+S7 browser follow-up — 30 November 2026: initialize Client finance loading as busy
+and refuse submissions while disabled. Browser acceptance now clicks an enabled
+submit button, preserving real browser disabled-field semantics. This closes the
+initial-effect timing window that could otherwise omit form fields. Both affected
+S7 HTTP/Chrome cases passed; duplicate-credit and identical retry assertions remain.

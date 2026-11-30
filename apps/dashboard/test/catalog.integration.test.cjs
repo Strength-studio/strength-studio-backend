@@ -588,7 +588,7 @@ test('S7 in Chrome confirms manual credit, recovers a lost result once and shows
   await browser.until(`document.querySelector('.m1-operations:not([hidden])')`,'same identity revalidated');
   assert.equal(await browser.evaluate(`${form}.querySelector('[name=clientId]').value`),f.client.id);
   await browser.evaluate(`window.s7Fetch=window.fetch;window.s7Attempts=[];window.s7Lost=false;window.fetch=async(input,options)=>{const r=await window.s7Fetch(input,options);if(String(input).endsWith('/credit')){window.s7Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(r.ok&&!window.s7Lost){window.s7Lost=true;throw new TypeError('Lost credit result');}}return r;};true`);
-  browser.answerNextDialog(true);await browser.evaluate(`${form}.requestSubmit();true`);
+  await browser.until(`${form}.querySelector('button:enabled')`,'enabled credit confirmation');browser.answerNextDialog(true);await browser.evaluate(`${form}.querySelector('button').click();true`);
   const retry=`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same financial request')`;
   await browser.until(`${retry}&&!${retry}.disabled`,'same credit recovery');await browser.evaluate(`${retry}.click();true`);
   await browser.until(`!${retry}`,'credit result confirmed');
