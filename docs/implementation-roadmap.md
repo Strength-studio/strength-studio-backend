@@ -65,3 +65,17 @@ financial-policy or schema changes. [Completion evidence](s1c-complimentary-oper
 records the implementation and validation. It is based independently on main;
 S2-A remains a separate Draft PR. Wider lifecycle, ledger, provisioning, delivery
 and production work remain separately gated.
+
+## M2/M3 implementation program — 29 November 2026
+
+The owner authorized separate milestone worktrees/Draft PRs from PR #8's unmerged
+head; formal M1 acceptance remains pending. Current delivery status and decision
+matrix are in the [program report](milestones-2-3-implementation-report.md). S5 adds
+atomic Admin verification and the exact-Membership ledger in disposable/test scope;
+production capture remains closed. Historical planning and acceptance evidence
+above retains its original scope and dates.
+
+30 November 2026: S6 installment and S7 financial integrity implementations are in
+the dedicated M2 branch. The [program report](milestones-2-3-implementation-report.md)
+records checkpoint validation and remaining M3 work. Formal acceptance and production
+authorization remain separate.

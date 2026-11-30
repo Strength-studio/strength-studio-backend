@@ -530,10 +530,8 @@ test('Admin records one complimentary Purchase with frozen terms, evidence and a
   const retry = await migrator.idempotencyKey.findFirstOrThrow({ where: { key: write.key, operation: complimentaryOperation } });
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, acceptance.id);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count({where:{membershipId:membership.id}}),0, 'issuance alone must not grant units');
+  assert.equal(await migrator.paymentAllocation.count({where:{purchaseId:purchase.id}}),0, 'complimentary issuance must not fabricate funding');
   await assert.rejects(runtime.$executeRaw`UPDATE complimentary_acceptance SET purpose = 'Changed' WHERE id = ${acceptance.id}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`UPDATE purchase SET terms = '{}' WHERE id = ${purchase.id}::uuid`,
@@ -826,16 +824,21 @@ test('payment, membership and scheduling migrations preserve historical records 
     assert.deepEqual(unverifiedPayment.receipt, { ...legacyPayment.receipt, verified_by: null, verified_at: null });
     const verificationKey = randomUUID();
     const verifyPath = `/payments/${legacyPaymentId}/verify`;
-    const preAllocationPost = await upgradeRequester();
-    const verification = await preAllocationPost(verifyPath, {}, verificationKey);
-    assert.equal(verification.status, 200);
-    const verifiedResponse = await verification.json();
-    assert.deepEqual(verifiedResponse, { paymentId: legacyPaymentId, status: 'VERIFIED' });
+    // Seed the exact historical verification facts at the old schema boundary.
+    // The current binary requires the fully migrated finance schema; replay is
+    // exercised below against the latest schema, without inventing authorization.
+    const verifiedResponse={paymentId:legacyPaymentId,status:'VERIFIED'};
+    await upgradeDb.$transaction(async tx=>{
+      const [{now}]=await tx.$queryRaw`SELECT clock_timestamp() AS now`;
+      await tx.payment.update({where:{id:legacyPaymentId},data:{status:'VERIFIED',verifiedById:admin.id,verifiedAt:now}});
+      await tx.auditLog.create({data:{actorId:admin.id,action:'PAYMENT_VERIFIED',targetType:'PAYMENT',targetId:legacyPaymentId,requestId:randomUUID(),redactedDetails:{}}});
+      await tx.idempotencyKey.create({data:{actorId:admin.id,operation:'payment.verify',key:verificationKey,requestDigest:digest(JSON.stringify([legacyPaymentId])),expiresAt:new Date(Date.now()+600000),resultStatus:200,resultReference:legacyPaymentId}});
+    });
     const verifiedPayment = await upgradeDb.payment.findUniqueOrThrow({ where: { id: legacyPaymentId } });
     const verificationAudit = await upgradeDb.auditLog.findFirstOrThrow({
       where: { action: 'PAYMENT_VERIFIED', targetId: legacyPaymentId },
     });
-    await upgradeApp.close();
+    await upgradeApp?.close();
     upgradeApp = undefined;
 
     const allocationMigration = '20261113000200_payment_allocation';
@@ -909,6 +912,8 @@ test('payment, membership and scheduling migrations preserve historical records 
     const verifiedReplay = await upgradedPost(verifyPath, {}, verificationKey);
     assert.equal(verifiedReplay.status, 200);
     assert.deepEqual(await verifiedReplay.json(), verifiedResponse);
+    const blocked=await upgradedPost(`/payments/${legacyPaymentId}/allocations`,{purchaseId:paidId,amount:'50.00'},randomUUID());assert.equal(blocked.status,409);assert.equal((await blocked.json()).code,'PAYMENT_NOT_AUTHORIZED');
+    const authorized=await upgradedPost(`/payments/${legacyPaymentId}/authorize`,{evidenceExceptionReason:'Explicit historical evidence and duplicate-source review'},randomUUID());assert.equal(authorized.status,200);
     const allocation = await upgradedPost(`/payments/${legacyPaymentId}/allocations`, { purchaseId: paidId, amount: '50.00' }, randomUUID());
     assert.equal(allocation.status, 201);
     assert.equal(await upgradeDb.paymentAllocation.count(), 2);
@@ -1097,6 +1102,7 @@ async function paymentCounts() {
 }
 
 test('Admin records an immutable unverified payment with no purchase or membership effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const offer = await acceptanceOffer('123.40');
   await expectStatus(201, positivePricePath, acceptanceRequest(offer));
   const complimentary = await acceptanceOffer();
@@ -1144,10 +1150,7 @@ test('Admin records an immutable unverified payment with no purchase or membersh
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, payment.id);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable', 'installment',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.deepEqual(await migrator.$queryRaw`
     SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payment'
       AND column_name IN ('purchase_id', 'allocated_at')`, []);
@@ -1270,6 +1273,7 @@ function verificationKeys() {
 }
 
 test('Admin verifies an existing payment and writes one audit without changing receipt or purchase state', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const recording = paymentRequest();
   const receipt = await expectStatus(201, paymentPath, recording);
   const original = await migrator.payment.findUniqueOrThrow({ where: { id: receipt.paymentId } });
@@ -1301,10 +1305,7 @@ test('Admin verifies an existing payment and writes one audit without changing r
   assert.deepEqual(await expectStatus(201, paymentPath, recording), receipt);
   assert.deepEqual(await purchases(), purchaseSnapshot);
   assert.deepEqual(await paymentCounts(), paymentsBefore);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.equal(await migrator.paymentAllocation.count(), allocationsBefore);
 
   await assert.rejects(runtime.$executeRaw`
@@ -1434,12 +1435,22 @@ const allocationRequest = (purchaseId, amount) => adminWrite({ purchaseId, amoun
 async function verifiedPayment() {
   const { id } = await recordPaymentForVerification();
   await expectStatus(200, verifyPaymentPath(id), adminWrite());
+  await expectStatus(200, `/payments/${id}/authorize`, adminWrite({evidenceExceptionReason:'Explicit fixture evidence review and duplicate-source check'}));
   return migrator.payment.findUniqueOrThrow({ where: { id } });
 }
 
 async function allocationPurchase(overrides, price = '25.00') {
   const offer = await acceptanceOffer(price);
   return expectStatus(201, positivePricePath, acceptanceRequest(offer, overrides));
+}
+
+async function historicalOverfundingFixture(paymentId,purchaseId,amount) {
+  // Disposable owner-only import of a pre-integrity legacy fact. Restore the
+  // production-strength runtime trigger before invoking or asserting any API.
+  await migrator.$executeRaw`ALTER TABLE payment_allocation DISABLE TRIGGER payment_guard_allocation`;
+  try { await migrator.$executeRaw`INSERT INTO payment_allocation(payment_id,purchase_id,amount,allocated_by,currency)
+    VALUES(${paymentId}::uuid,${purchaseId}::uuid,${amount}::numeric,${users.admin.id}::uuid,'SAR')`; }
+  finally { await migrator.$executeRaw`ALTER TABLE payment_allocation ENABLE TRIGGER payment_guard_allocation`; }
 }
 
 async function allocationCounts() {
@@ -1464,10 +1475,10 @@ async function assertAllocationAudits(allocations) {
 }
 
 test('Admin records partial allocations across purchases and spends the exact remainder without financial side effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const payment = await verifiedPayment();
   const { purchaseId } = await allocationPurchase(undefined, '500.00');
-  const complimentary = await expectStatus(201, complimentaryPath, acceptanceRequest(await acceptanceOffer()));
-  const second = await migrator.purchaseAcceptance.findUniqueOrThrow({ where: { id: complimentary.acceptanceId } });
+  const second = await allocationPurchase(undefined, '500.00');
   const purchases = () => migrator.purchase.findMany({
     orderBy: { id: 'asc' }, include: { acceptance: true, membership: true },
   });
@@ -1497,10 +1508,7 @@ test('Admin records partial allocations across purchases and spends the exact re
   assert.deepEqual(await allocationCounts(), counts.map(count => count + 3));
   assert.deepEqual(await migrator.payment.findUniqueOrThrow({ where: { id: payment.id } }), payment);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'installment', 'receivable', 'finance_event',
-        'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   await assert.rejects(runtime.$executeRaw`UPDATE payment_allocation SET amount = 1 WHERE id = ${first.allocationId}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`DELETE FROM payment_allocation WHERE id = ${first.allocationId}::uuid`,
@@ -1611,11 +1619,11 @@ test('concurrent Admin allocations wait on the payment row and the losing reques
           SELECT count(*)::int AS waiting, bool_or(${pid} = ANY(pg_blocking_pids(pid))) AS "behindPaymentLock"
           FROM pg_stat_activity
           WHERE datname = ${databaseName} AND usename = 'studio_api'
-            AND wait_event_type = 'Lock' AND query LIKE '%FROM payment WHERE id%'`;
+            AND wait_event_type = 'Lock' AND (query LIKE '%FROM payment WHERE id%' OR query LIKE '%FROM finance_account WHERE client_id%')`;
         if (waiting === 2 && behindPaymentLock) return;
         await delay(15);
       }
-      assert.fail('Both allocation commands must wait for the payment row');
+      assert.fail('Both allocation commands must wait in the account/payment lock chain');
     });
   } finally {
     await attempts;
@@ -1714,8 +1722,7 @@ test('purchase funding uses frozen terms and exactly sums allocations across ver
   });
   assert.equal((await expectStatus(409, allocationPath(second.id), allocationRequest(purchaseId, '0.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
   // Preserve the defensive read regression for legacy/direct-DB overfunded records.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${second.id}::uuid, ${purchaseId}::uuid, 0.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(second.id,purchaseId,'0.01');
   const error = await expectStatus(409, path, admin);
   assert.equal(error.code, 'PURCHASE_OVERFUNDED');
   assert.deepEqual(Object.keys(error).sort(), ['code', 'requestId']);
@@ -2010,9 +2017,7 @@ test('activation rejects overfunding, malformed snapshots and purchases without 
   const path = activationPath(purchaseId);
   const payment = await verifiedPayment();
   assert.equal((await expectStatus(409, allocationPath(payment.id), allocationRequest(purchaseId, '25.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
-  // A historical overfunded fixture must still be refused by activation.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${payment.id}::uuid, ${purchaseId}::uuid, 25.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(payment.id,purchaseId,'25.01');
   assert.equal((await expectStatus(409, path, adminWrite(activateWithOverride))).code, 'PURCHASE_OVERFUNDED');
   await migrator.$executeRaw`UPDATE purchase SET terms = jsonb_set(terms, '{price}', '25'::jsonb) WHERE id = ${purchaseId}::uuid`;
   assert.equal((await expectStatus(500, path, adminWrite({}))).code, 'INTERNAL_ERROR');
@@ -2260,6 +2265,7 @@ async function bookingMembership(db, actorId, clientId, sessionTypeId, {
     VALUES(${purchase.id}::uuid,${active?'ACTIVE':'PENDING_ACTIVATION'}::membership_status,${active?activatedAt:null},
       ${active?dateColumn(riyadhDate(activatedAt)):null},${active?dateColumn(through):null},${active?allowance:null}) RETURNING id`;
   const membership=await db.membership.findUniqueOrThrow({where:{id},...(legacy?{select:legacyMembershipFields}:{})});
+  await require('./entitlement-fixture.cjs')(db,membership,actorId);
   return membership;
 }
 
@@ -2549,7 +2555,7 @@ test('PostgreSQL enforces active booking uniqueness, restrictive references and 
     VALUES (${clientId}::uuid, ${sessionId}::uuid, ${membershipId}::uuid) RETURNING id`;
   const indexes = await migrator.$queryRaw`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'booking'`;
   assert.deepEqual(indexes.map(index => index.indexname).sort(), [
-    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_pkey',
+    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_membership_key', 'booking_pkey',
     'booking_scheduled_session_id_created_at_id_idx', 'booking_scheduled_session_id_status_idx',
   ]);
   assert.match(indexes.find(index => index.indexname === 'booking_active_client_session_key').indexdef,
@@ -3371,12 +3377,13 @@ test('S1-A retries every audited stage after rollback and response loss without 
     ['PURCHASE_ACCEPTED_RECORDED', () => [positivePricePath, acceptance], result => { purchaseId = result.purchaseId; }],
     ['PAYMENT_RECORDED', () => [paymentPath, recording], result => { paymentId = result.paymentId; }],
     ['PAYMENT_VERIFIED', () => [verifyPaymentPath(paymentId), adminWrite()], () => {}],
+    ['PAYMENT_AUTHORIZED',()=>[`/payments/${paymentId}/authorize`,adminWrite({evidenceExceptionReason:'Explicit fixture evidence and duplicate review'})],()=>{}],
     ['PAYMENT_ALLOCATED', () => [allocationPath(paymentId), allocationRequest(purchaseId, '20.00')], () => {}],
     ['MEMBERSHIP_ACTIVATED', () => [activationPath(purchaseId), adminWrite({})], () => {}],
   ];
   for (const [action, args, receive] of stages) {
     const [path, options] = args();
-    const status = ['PAYMENT_VERIFIED', 'MEMBERSHIP_ACTIVATED'].includes(action) ? 200 : 201;
+    const status = ['PAYMENT_VERIFIED','PAYMENT_AUTHORIZED', 'MEMBERSHIP_ACTIVATED'].includes(action) ? 200 : 201;
     const before = await Promise.all([migrator.purchase.count(), migrator.payment.count(), migrator.paymentAllocation.count(), migrator.membership.count(), migrator.idempotencyKey.count()]);
     await migrator.$executeRawUnsafe(`ALTER TABLE audit_log ADD CONSTRAINT s1a_reject_stage CHECK (action <> '${action}') NOT VALID`);
     try {
@@ -3575,6 +3582,7 @@ test('S1-B1 keeps an edited Client eligible for S1-A and disablement preserves a
   const { purchaseId } = await expectStatus(201, positivePricePath, acceptanceRequest(offer, { clientId: client.id }));
   const { paymentId } = await expectStatus(201, paymentPath, paymentRequest({ clientId: client.id, amount: '20.00' }));
   await expectStatus(200, verifyPaymentPath(paymentId), adminWrite());
+  await expectStatus(200,`/payments/${paymentId}/authorize`,adminWrite({evidenceExceptionReason:'Explicit fixture evidence review'}));
   await expectStatus(201, allocationPath(paymentId), allocationRequest(purchaseId, '20.00'));
   assert.equal(await migrator.membership.count({ where: { purchaseId } }), 0);
   await expectStatus(200, activationPath(purchaseId), adminWrite({}));

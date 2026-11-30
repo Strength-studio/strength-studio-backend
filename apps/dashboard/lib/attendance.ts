@@ -8,7 +8,7 @@ export type AttendanceItem = {
   bookingStatus: 'CONFIRMED' | 'CANCELLED';
   revision: number;
   outcome: 'ATTENDED' | null;
-  reviewStatus: 'UNSUBMITTED' | 'PENDING_REVIEW' | 'RETURNED';
+  reviewStatus: 'UNSUBMITTED' | 'PENDING_REVIEW' | 'RETURNED' | 'VERIFIED';
   submittedAt: string | null;
 };
 
@@ -27,6 +27,7 @@ export type AttendanceDetail = Page<AttendanceItem> & {
   serverTime: string;
   submissionEnabled: boolean;
   returnEnabled: boolean;
+  verificationEnabled: boolean;
 };
 
 export type AttendanceHistory = Page<{
@@ -36,10 +37,11 @@ export type AttendanceHistory = Page<{
   submissionKind: 'ORIGINAL' | 'REAFFIRMATION';
   submittedById: string;
   submittedAt: string;
+  verification: { id:string; adminId:string; verifiedAt:string; membershipId:string; policyRef:string } | null;
   reviewDecision: { id: string; adminId: string; decision: 'RETURNED'; reason: string; decidedAt: string } | null;
 }> & { bookingId: string };
 
-type AttendanceRoute = 'detail' | 'submit' | 'history' | 'return' | 'reaffirm';
+type AttendanceRoute = 'detail' | 'submit' | 'history' | 'return' | 'reaffirm' | 'verify';
 
 export function attendanceRoute(method: string, parts: string[]): AttendanceRoute | null {
   const [resource, collection, id, action] = parts;
@@ -48,7 +50,7 @@ export function attendanceRoute(method: string, parts: string[]): AttendanceRout
   if (parts.length === 4 && method === 'POST' && action === 'submit') return 'submit';
   if (action === 'participants' && parts[4] && bookingId.test(parts[4])) {
     if (parts.length === 5 && method === 'GET') return 'history';
-    if (parts.length === 6 && method === 'POST' && (parts[5] === 'return' || parts[5] === 'reaffirm')) return parts[5];
+    if (parts.length === 6 && method === 'POST' && (parts[5] === 'return' || parts[5] === 'reaffirm' || parts[5] === 'verify')) return parts[5];
   }
   return null;
 }
@@ -64,7 +66,7 @@ export function attendanceQuery(route: AttendanceRoute, input: URLSearchParams) 
 }
 
 export function attendanceResponse(body: unknown): AttendanceDetail {
-  const { session, items, nextCursor, serverTime, submissionEnabled, returnEnabled } = body as AttendanceDetail;
+  const { session, items, nextCursor, serverTime, submissionEnabled, returnEnabled, verificationEnabled } = body as AttendanceDetail;
   const { id, sessionTypeId, sessionTypeName, coach, startsAt, endsAt, revision, cancelledAt, served } = session;
   return {
     session: {
@@ -75,7 +77,7 @@ export function attendanceResponse(body: unknown): AttendanceDetail {
         sessionTypeId: served.sessionTypeId, sessionTypeName: served.sessionTypeName,
       } : null,
     },
-    serverTime, submissionEnabled, returnEnabled, nextCursor,
+    serverTime, submissionEnabled, returnEnabled, verificationEnabled, nextCursor,
     items: items.map(({ bookingId, clientDisplayName, bookingStatus, revision, outcome, reviewStatus, submittedAt }) =>
       ({ bookingId, clientDisplayName, bookingStatus, revision, outcome, reviewStatus, submittedAt })),
   };
@@ -83,8 +85,9 @@ export function attendanceResponse(body: unknown): AttendanceDetail {
 
 export function attendanceHistoryResponse(body: unknown): AttendanceHistory {
   const { bookingId, items, nextCursor } = body as AttendanceHistory;
-  return { bookingId, nextCursor, items: items.map(({ id, revision, outcome, submissionKind, submittedById, submittedAt, reviewDecision }) => ({
+  return { bookingId, nextCursor, items: items.map(({ id, revision, outcome, submissionKind, submittedById, submittedAt, reviewDecision, verification }) => ({
     id, revision, outcome, submissionKind, submittedById, submittedAt,
+    verification: verification ? {id:verification.id,adminId:verification.adminId,verifiedAt:verification.verifiedAt,membershipId:verification.membershipId,policyRef:verification.policyRef}:null,
     reviewDecision: reviewDecision ? {
       id: reviewDecision.id, adminId: reviewDecision.adminId, decision: reviewDecision.decision,
       reason: reviewDecision.reason, decidedAt: reviewDecision.decidedAt,

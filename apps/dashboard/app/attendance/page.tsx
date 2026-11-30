@@ -1,3 +1,4 @@
+import { VerificationQueue } from './verification-queue';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { bookingId } from '../../lib/bookings';
@@ -45,7 +46,7 @@ export default async function AttendancePage({ searchParams }: {
         <header className="section-heading"><h1>{coach ? 'Attendance' : 'Attendance review'}</h1></header>
         {scheduledSessionId
           ? <AttendanceWorkspace key={scheduledSessionId} sessionId={scheduledSessionId} coach={coach} />
-          : coach ? <CoachSessions /> : <p>Select a session in <a href="/scheduling">Scheduling</a> to review attendance.</p>}
+          : coach ? <CoachSessions /> : <VerificationQueue actor={account} />}
       </div>
     </main>
   </ClientHistoryBoundary>;

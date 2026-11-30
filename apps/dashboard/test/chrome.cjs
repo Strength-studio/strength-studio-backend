@@ -5,8 +5,8 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-async function waitFor(check, label) {
-  const deadline = Date.now() + 6_000;
+async function waitFor(check, label, timeoutMs = 6_000) {
+  const deadline = Date.now() + timeoutMs;
   let lastError;
   do {
     try {
@@ -31,7 +31,7 @@ async function withChrome(origin, clientMarker, run) {
   let socket;
   try {
     const port = await Promise.race([
-      waitFor(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0], 'Chrome'),
+      waitFor(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0], 'Chrome', 30_000),
       exited.then(([code]) => { throw new Error('Chrome exited during startup: ' + code); }),
     ]);
     const tabs = await fetch('http://127.0.0.1:' + port + '/json/list').then(response => response.json());
@@ -40,6 +40,7 @@ async function withChrome(origin, clientMarker, run) {
 
     let sequence = 0;
     const pending = new Map();
+    const dialogAnswers=[];
     const browserErrors = [];
     const lifecycle = [];
     const responses = [];
@@ -47,6 +48,7 @@ async function withChrome(origin, clientMarker, run) {
     const cacheMisses = [];
     socket.addEventListener('message', event => {
       const { id, result, error, method, params } = JSON.parse(event.data);
+      if (method === 'Page.javascriptDialogOpening' && dialogAnswers.length) void call('Page.handleJavaScriptDialog',{accept:dialogAnswers.shift()});
       if (method === 'Runtime.exceptionThrown') {
         browserErrors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
       }
@@ -62,12 +64,12 @@ async function withChrome(origin, clientMarker, run) {
       if (method === 'Page.backForwardCacheNotUsed') {
         cacheMisses.push(params.notRestoredExplanations.map(({ reason }) => reason));
       }
-      const call = pending.get(id);
-      if (!call) return;
+      const waiting = pending.get(id);
+      if (!waiting) return;
       pending.delete(id);
-      clearTimeout(call.timer);
-      if (error) call.reject(new Error(error.message));
-      else call.resolve(result);
+      clearTimeout(waiting.timer);
+      if (error) waiting.reject(new Error(error.message));
+      else waiting.resolve(result);
     });
 
     const call = (method, params) => new Promise((resolve, reject) => {
@@ -116,6 +118,7 @@ async function withChrome(origin, clientMarker, run) {
       requestAnimationFrame(sampleFrame);
     })()` });
     await run({
+      answerNextDialog:accept=>dialogAnswers.push(accept),
       go: path => call('Page.navigate', { url: origin + path }),
       setCookie: async (url, pair) => {
         const separator = pair.indexOf('=');

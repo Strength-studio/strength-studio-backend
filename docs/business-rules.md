@@ -90,3 +90,51 @@ Use the [scoped FK and ownership map](data-dictionary.md#scoped-foreign-keys-and
 - Exercise every denied commission surface in the [permission matrix](permission-matrix.md). Lose Redis after enqueue and restore from backup with delivery disabled.
 
 Reference: [PostgreSQL explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html), [range exclusions](https://www.postgresql.org/docs/current/rangetypes.html).
+
+## Implemented S5 accounting boundary — 29 November 2026
+
+The owner's M2/M3 mission authorizes ATTENDED verification and atomic rejection
+of insufficient/ineligible entitlement. For this initial scope current expiry,
+suspension/termination and the full served interval/type must all be eligible;
+service-time-only late-expiry exceptions remain disabled. SESSION verification
+consumes exactly one unit from the Booking's immutable Membership; TIME consumes
+none. Production capture/deadline and other O-09 exception gates remain closed.
+
+Balances derive only from append-only entitlement entries. Activation creates
+one frozen initial grant tied to its activation audit. Evidence-matching legacy
+grants are adopted; missing/mismatched sources are quarantined, with zero usable
+units and an explicit review flag. No historical attendance is auto-verified.
+Expiry changes usability without deleting units; an approved extension uses the
+existing lifecycle contract. Explicit adjustments/reversals retain original facts.
+
+Confirmation headroom = ledger balance minus confirmed, non-cancelled-session
+Bookings without a verification. Verification replaces one outstanding commitment
+with one consumption; it never counts both. Occupancy remains independent.
+All writes use Membership-before-session locks, post-lock validation and database
+time; decision/debit/audit/idempotency commit atomically. Deferred SQL constraints
+reject a SESSION verification without its debit. Domain uniqueness survives HTTP
+retry expiry. Runtime roles cannot update/delete verification/ledger records.
+
+## Implemented S6 installment boundary
+
+Admin records an explicitly agreed full installment schedule before allocating
+funds. Its sum equals the frozen purchase price; original amounts/dates are
+immutable. A reasoned Admin date revision changes only the effective due date.
+No automatic allocation or installment rewrite. All payment allocations bind the
+exact Client/Purchase and, for scheduled purchases, an explicit installment.
+Settlement counts once; both receipt and target caps apply under locks. An amount
+becomes overdue on the Riyadh day after its effective due date only while unpaid.
+SAR 0 issuance cannot receive positive allocation. Separate financial and service
+corrections remain explicit; no installment action grants or consumes sessions.
+
+## 30 November 2026 — M2 financial integrity
+
+Verification preserves receipt evidence; a separate explicit Admin authorization is
+required before new spending. Receipt identity claims retain their reviewed issuer
+scope across correction. Money is derived from immutable source-linked postings,
+with serialized Client/SAR source and target caps. Credit conversion is explicit;
+manual credit remains noncash/non-expiring. Refund approval reserves availability,
+execution is claimed once, uncertain outcomes retain holds, and only proven external
+payout/return evidence posts cash effects. Corrections and finance never implicitly
+change Membership, Booking, attendance, entitlement or commission. See
+[money source/effect contract](milestone-2-financial-contract.md).

@@ -111,3 +111,33 @@ Client can manage invitations or obtain an Admin disclosure. Public endpoints
 consume only exact-stage onboarding capabilities and never grant arbitrary role,
 identity linking, account reactivation or pre-ACTIVE sessions. S1-B1 display-name
 and disablement behavior remains independent. See [implemented contracts](api-contract.md#implemented-s2-a-admin-client-onboarding).
+
+## Implemented S5 permissions
+
+| Action | Admin | Staff | Coach | Client |
+|---|---|---|---|---|
+| attendance.verify / verification queue | Yes, test capture gate for writes | Denied | Denied | Denied |
+| entitlement.read | Studio records | Denied | Denied | Own Membership/ledger, safe fields only |
+| entitlement.adjust / exact reversal | Yes, reason and immutable audit | Denied | Denied | Denied |
+
+Existing assigned-Coach attendance history now includes verification status and
+actor/time. It confers no adjustment, financial or verification authority. Legacy
+grants remain ineffective. No commission permission or private data path changes.
+
+## Implemented S6 permissions
+
+`finance.read`: Admin studio scope, Client own purchases/installments/allocations;
+Staff and Coach denied, including legacy FINANCE_READ/INSTALLMENT_MANAGE grants.
+`installment.manage`: Admin-only plan creation and reasoned due-date revision.
+`payment.allocate` remains Admin-only with exact receipt/purchase/installment
+ownership. No grant is implicitly activated. General reports/exports remain S11.
+
+## 30 November 2026 — M2 financial integrity
+
+Admin alone authorizes receipts, manages receipt namespaces, grants/converts/applies/
+decreases credit, initiates and decides corrections, reallocates sources, decides/
+claims/reconciles refunds and reads reconciliation. Staff require the independent
+`payment.correction.request` grant and can request only; no balance effect or finance
+read is implied. Clients read only their own safe payment/credit/posting/refund
+records and may request their own unapplied receipt refund. Coaches have no finance
+authority. Browser writes also require current actor, Origin/Host, CSRF and retry key.

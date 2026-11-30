@@ -1,3 +1,4 @@
+import { unitBalance } from '../entitlements/entitlement.service';
 import { effectiveThrough,lifecycleCovers,projectionFields } from '../memberships/state';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, BookingStatus, MembershipStatus, PackageKind, Prisma, Role } from '@prisma/client';
@@ -25,7 +26,7 @@ type Membership = Prisma.MembershipGetPayload<{ select: typeof membershipFields 
 type Session = Prisma.ScheduledSessionGetPayload<{ select: typeof sessionFields }>;
 
 const confirmed = { status: BookingStatus.CONFIRMED };
-const activeCommitment = { ...confirmed, scheduledSession: { cancelledAt: null } };
+const activeCommitment = { ...confirmed, scheduledSession: { cancelledAt: null }, verification: null };
 const decisions = {
   approve: { action: 'booking.approve', status: BookingStatus.CONFIRMED, event: AuditAction.BOOKING_APPROVED },
   reject: { action: 'booking.approve', status: BookingStatus.REJECTED, event: AuditAction.BOOKING_REJECTED },
@@ -59,12 +60,12 @@ function coverage(membership: Membership, session: Session): MembershipReason | 
   return null;
 }
 
-function choice(membership: Membership, session: Session, now: Date, commitments: number): BookingMembershipDto {
+function choice(membership: Membership, session: Session, now: Date, commitments: number, balance: number | null): BookingMembershipDto {
   const { packageLabel, packageKind } = terms(membership);
   const { id: membershipId, validFrom } = membership;
   const validThrough=effectiveThrough(membership);
   const initialSessionAllowance = packageKind === PackageKind.SESSION ? membership.initialSessionAllowance : null;
-  const remainingCommitments = initialSessionAllowance === null ? null : Math.max(0, initialSessionAllowance - commitments);
+  const remainingCommitments = initialSessionAllowance === null ? null : Math.max(0, (balance ?? 0) - commitments);
   const expired = validThrough && riyadhDate(now) > dateOnly(validThrough);
   const reason = session.cancelledAt ? 'SESSION_CANCELLED'
     : expired ? 'MEMBERSHIP_EXPIRED'
@@ -128,7 +129,7 @@ export class BookingService {
       }) : [];
       const commitments = new Map(counts.map(row => [row.membershipId, row._count._all]));
       const now = await databaseTime(tx);
-      return memberships.map(row => choice(row, session, now, commitments.get(row.id) ?? 0));
+      return Promise.all(memberships.map(async row => choice(row, session, now, commitments.get(row.id) ?? 0, row.initialSessionAllowance===null?null:await unitBalance(tx,row.id))));
     }, { isolationLevel: 'RepeatableRead' });
   }
 
@@ -232,7 +233,7 @@ export class BookingService {
     if (!membership || membership.purchase.clientId !== clientId) throw failure(409, 'MEMBERSHIP_NOT_ELIGIBLE');
     const commitments = terms(membership).packageKind === PackageKind.SESSION
       ? await tx.booking.count({ where: { ...activeCommitment, membershipId } }) : 0;
-    if (!choice(membership, session, now, commitments).eligible) throw failure(409, 'MEMBERSHIP_NOT_ELIGIBLE');
+    if (!choice(membership, session, now, commitments, membership.initialSessionAllowance===null?null:await unitBalance(tx,membershipId)).eligible) throw failure(409, 'MEMBERSHIP_NOT_ELIGIBLE');
     if (await this.occupied(tx, session) >= session.capacity) throw failure(409, 'SLOT_FULL');
   }
 }

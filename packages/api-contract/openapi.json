@@ -1,6 +1,1545 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/finance/purchases": {
+      "get": {
+        "operationId": "FinanceController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePurchasePageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/purchases/{id}": {
+      "get": {
+        "operationId": "FinanceController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancePurchaseDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/installments/{id}/history": {
+      "get": {
+        "operationId": "FinanceController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DueHistoryPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/purchases/{id}/installments": {
+      "post": {
+        "operationId": "FinanceController_schedule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceReferenceView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/installments/{id}/due-date": {
+      "post": {
+        "operationId": "FinanceController_due",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DueRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceReferenceView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Receivables and installments"
+        ]
+      }
+    },
+    "/api/v1/finance/reconciliation": {
+      "get": {
+        "operationId": "IntegrityController_reconciliation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Independent source totals and discrepancies; no automatic repair or revenue claim."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/receipt-namespaces": {
+      "get": {
+        "operationId": "IntegrityController_namespacesList",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      },
+      "post": {
+        "operationId": "IntegrityController_namespaceCreate",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptNamespaceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/receipt-namespaces/{id}/disable": {
+      "post": {
+        "operationId": "IntegrityController_namespaceDisable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/clients/{id}/credit": {
+      "post": {
+        "operationId": "IntegrityController_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/payments/{id}/convert-credit": {
+      "post": {
+        "operationId": "IntegrityController_convert",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/credit-lots/{id}/apply": {
+      "post": {
+        "operationId": "IntegrityController_apply",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditApplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/credit-lots/{id}/decrease": {
+      "post": {
+        "operationId": "IntegrityController_decrease",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceMoneyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/allocations/{id}/reallocate": {
+      "post": {
+        "operationId": "IntegrityController_reallocate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReallocateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/correction-requests": {
+      "post": {
+        "operationId": "IntegrityController_requestCorrection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections": {
+      "post": {
+        "operationId": "IntegrityController_createCorrection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections/{id}/initiate": {
+      "post": {
+        "operationId": "IntegrityController_initiateCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/corrections/{id}/decision": {
+      "post": {
+        "operationId": "IntegrityController_decideCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds": {
+      "post": {
+        "operationId": "IntegrityController_requestRefund",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/decision": {
+      "post": {
+        "operationId": "IntegrityController_decideRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/execution": {
+      "post": {
+        "operationId": "IntegrityController_executeRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundExecutionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/resolution": {
+      "post": {
+        "operationId": "IntegrityController_resolveRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundResolveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/refunds/{id}/returned": {
+      "post": {
+        "operationId": "IntegrityController_returnRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/{collection}": {
+      "get": {
+        "operationId": "IntegrityController_list",
+        "parameters": [
+          {
+            "name": "collection",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped cursor page; exact safe field contract is documented in milestone-2-financial-contract.md."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/finance/{collection}/{id}": {
+      "get": {
+        "operationId": "IntegrityController_detail",
+        "parameters": [
+          {
+            "name": "collection",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Financial integrity"
+        ]
+      }
+    },
+    "/api/v1/attendance/verification-queue": {
+      "get": {
+        "operationId": "AttendanceQueueController_queue",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_REVIEW",
+                "RETURNED",
+                "VERIFIED"
+              ]
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "coachId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "membershipId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceQueuePageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin attendance review queue with exact Membership eligibility",
+        "tags": [
+          "Attendance"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships": {
+      "get": {
+        "operationId": "EntitlementController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}": {
+      "get": {
+        "operationId": "EntitlementController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}/adjustments": {
+      "post": {
+        "operationId": "EntitlementController_adjust",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
+    "/api/v1/entitlements/memberships/{id}/entries/{entryId}/reverse": {
+      "post": {
+        "operationId": "EntitlementController_reverse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReversalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Entitlements"
+        ]
+      }
+    },
     "/api/v1/users/invite": {
       "post": {
         "operationId": "OnboardingController_invite",
@@ -1839,6 +3378,77 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/authorize": {
+      "post": {
+        "operationId": "PaymentController_authorize",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "paymentId",
+                    "status"
+                  ],
+                  "properties": {
+                    "paymentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "AUTHORIZED"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Explicitly authorize a verified receipt after evidence/duplicate review (Admin only)",
+        "tags": [
+          "Payments"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/allocations": {
       "post": {
         "description": "Admin only. Records an allocation to an existing purchase for the same Client.",
@@ -1904,7 +3514,7 @@
             "bearer": []
           }
         ],
-        "summary": "Allocate verified payment funds to a purchase",
+        "summary": "Allocate authorized payment funds to a purchase",
         "tags": [
           "Payments"
         ]
@@ -3319,6 +4929,78 @@
         ]
       }
     },
+    "/api/v1/attendance/sessions/{sessionId}/participants/{bookingId}/verify": {
+      "post": {
+        "operationId": "AttendanceController_verify",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bookingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          },
+          "409": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify the latest ATTENDED revision and debit its exact Membership atomically (Admin, test capture only)",
+        "tags": [
+          "Attendance"
+        ]
+      }
+    },
     "/api/v1/attendance/sessions/{sessionId}/submit": {
       "post": {
         "description": "Requires database time at or after scheduled start. Production capture remains gated pending the O-09 deadline.",
@@ -4618,6 +6300,1181 @@
       }
     },
     "schemas": {
+      "DueHistoryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "dueOn",
+          "createdAt"
+        ]
+      },
+      "InstallmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "number"
+          },
+          "originalDueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "effectiveDueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueRevision": {
+            "type": "number"
+          },
+          "scheduledAmount": {
+            "type": "string"
+          },
+          "paidAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DUE",
+              "PARTIALLY_PAID",
+              "SETTLED",
+              "OVERDUE"
+            ]
+          },
+          "dueHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DueHistoryView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "originalDueOn",
+          "effectiveDueOn",
+          "dueRevision",
+          "scheduledAmount",
+          "paidAmount",
+          "outstandingAmount",
+          "status",
+          "dueHistory"
+        ]
+      },
+      "FinancePurchaseView": {
+        "type": "object",
+        "properties": {
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "originalAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "obligationAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "settledAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "outstandingAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "overdueAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "requiresReview": {
+            "type": "boolean"
+          },
+          "planId": {
+            "type": "string",
+            "nullable": true
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstallmentView"
+            }
+          }
+        },
+        "required": [
+          "clientDisplayName",
+          "id",
+          "clientId",
+          "packageName",
+          "currency",
+          "originalAmount",
+          "obligationAmount",
+          "settledAmount",
+          "outstandingAmount",
+          "overdueAmount",
+          "planId",
+          "installments"
+        ]
+      },
+      "FinancePurchasePageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinancePurchaseView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "businessDate": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "businessDate"
+        ]
+      },
+      "FinanceAllocationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "installmentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "installmentId",
+          "createdAt"
+        ]
+      },
+      "FinancePurchaseDetailView": {
+        "type": "object",
+        "properties": {
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "originalAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "obligationAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "settledAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "outstandingAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "overdueAmount": {
+            "type": "string",
+            "nullable": true
+          },
+          "requiresReview": {
+            "type": "boolean"
+          },
+          "planId": {
+            "type": "string",
+            "nullable": true
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstallmentView"
+            }
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAllocationView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "clientDisplayName",
+          "id",
+          "clientId",
+          "packageName",
+          "currency",
+          "originalAmount",
+          "obligationAmount",
+          "settledAmount",
+          "outstandingAmount",
+          "overdueAmount",
+          "planId",
+          "installments",
+          "allocations",
+          "nextCursor"
+        ]
+      },
+      "DueHistoryPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DueHistoryView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ScheduleLineDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "amount",
+          "dueOn"
+        ]
+      },
+      "ScheduleDto": {
+        "type": "object",
+        "properties": {
+          "installments": {
+            "minItems": 1,
+            "maxItems": 60,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleLineDto"
+            }
+          },
+          "agreementEvidence": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Reference to the separately agreed installment arrangement; preserved with the original purchase."
+          }
+        },
+        "required": [
+          "installments",
+          "agreementEvidence"
+        ]
+      },
+      "FinanceReferenceView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "DueRevisionDto": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "dueOn",
+          "reason"
+        ]
+      },
+      "ReceiptNamespaceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "BANK_TRANSFER",
+              "MADA",
+              "STC_PAY"
+            ]
+          },
+          "identityVerified": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Explicitly confirms review of the issuer/receiving-account or controlled receipt-series identity scope."
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "method",
+          "identityVerified"
+        ]
+      },
+      "FinanceReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "FinanceMoneyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          }
+        },
+        "required": [
+          "reason",
+          "amount"
+        ]
+      },
+      "CreditApplyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "purchaseId"
+        ]
+      },
+      "ReallocateDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "purchaseId"
+        ]
+      },
+      "CorrectionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "INCREASE",
+              "DECREASE"
+            ]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "UNALLOCATE",
+              "REVERSE_ENTRY",
+              "REVERSE_PAYMENT",
+              "RECEIVABLE_ADJUSTMENT",
+              "PAYMENT_ADJUSTMENT"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "10.00"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allocationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "kind"
+        ]
+      },
+      "FinanceDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ]
+      },
+      "RefundRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "UNAPPLIED",
+              "CREDIT"
+            ]
+          },
+          "creditLotId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "paymentId",
+          "bucket"
+        ]
+      },
+      "RefundDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ]
+      },
+      "RefundExecutionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "BANK_TRANSFER",
+              "MADA",
+              "STC_PAY"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "method"
+        ]
+      },
+      "RefundResolveDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "payoutNamespace": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "UNCERTAIN",
+              "PAID",
+              "PARTIAL",
+              "UNPAID",
+              "VOIDED"
+            ]
+          },
+          "actualAmount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "payoutAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "state"
+        ]
+      },
+      "RefundReturnDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "evidenceRef": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "payoutNamespace": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "amount": {
+            "type": "string",
+            "example": "100.00"
+          },
+          "returnedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "returnedAt"
+        ]
+      },
+      "AttendanceReturnDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adminId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "RETURNED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "adminId",
+          "decision",
+          "reason",
+          "decidedAt"
+        ]
+      },
+      "AttendanceVerificationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adminId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyRef": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "adminId",
+          "verifiedAt",
+          "membershipId",
+          "policyRef"
+        ]
+      },
+      "AttendanceQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientDisplayName": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTypeName": {
+            "type": "string"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachDisplayName": {
+            "type": "string"
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scheduleRevision": {
+            "type": "number"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING_REVIEW",
+              "RETURNED",
+              "VERIFIED"
+            ]
+          },
+          "reviewDecision": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceReturnDto"
+              }
+            ]
+          },
+          "verification": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceVerificationView"
+              }
+            ]
+          },
+          "balance": {
+            "type": "number",
+            "nullable": true
+          },
+          "ineligibleReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "bookingId",
+          "clientId",
+          "clientDisplayName",
+          "membershipId",
+          "sessionId",
+          "sessionTypeName",
+          "coachId",
+          "coachDisplayName",
+          "startsAt",
+          "scheduleRevision",
+          "revision",
+          "submittedAt",
+          "reviewStatus",
+          "reviewDecision",
+          "verification",
+          "balance",
+          "ineligibleReason"
+        ]
+      },
+      "AttendanceQueuePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendanceQueueItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "verificationEnabled": {
+            "type": "boolean"
+          },
+          "serverTime": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "verificationEnabled",
+          "serverTime"
+        ]
+      },
+      "EntitlementMembershipView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "object",
+            "nullable": true
+          },
+          "validThrough": {
+            "type": "object",
+            "nullable": true
+          },
+          "allowance": {
+            "type": "object",
+            "nullable": true
+          },
+          "balance": {
+            "type": "object",
+            "nullable": true
+          },
+          "usedSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "usableSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "requiresGrantReview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "purchaseId",
+          "packageName",
+          "kind",
+          "status",
+          "validFrom",
+          "validThrough",
+          "allowance",
+          "balance",
+          "usedSessions",
+          "usableSessions",
+          "requiresGrantReview"
+        ]
+      },
+      "EntitlementPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementMembershipView"
+            }
+          },
+          "nextCursor": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "EntitlementEntryView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "verificationId": {
+            "type": "object",
+            "nullable": true
+          },
+          "reversesId": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "units",
+          "createdAt",
+          "verificationId",
+          "reversesId"
+        ]
+      },
+      "EntitlementDetailView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "validFrom": {
+            "type": "object",
+            "nullable": true
+          },
+          "validThrough": {
+            "type": "object",
+            "nullable": true
+          },
+          "allowance": {
+            "type": "object",
+            "nullable": true
+          },
+          "balance": {
+            "type": "object",
+            "nullable": true
+          },
+          "usedSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "usableSessions": {
+            "type": "object",
+            "nullable": true
+          },
+          "requiresGrantReview": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementEntryView"
+            }
+          },
+          "nextCursor": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "purchaseId",
+          "packageName",
+          "kind",
+          "status",
+          "validFrom",
+          "validThrough",
+          "allowance",
+          "balance",
+          "usedSessions",
+          "usableSessions",
+          "requiresGrantReview",
+          "entries",
+          "nextCursor"
+        ]
+      },
+      "AdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "integer",
+            "minimum": -2147483647,
+            "maximum": 2147483647
+          },
+          "expectedBalance": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADJUSTMENT",
+              "CORRECTION"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "units",
+          "expectedBalance",
+          "kind",
+          "reason"
+        ]
+      },
+      "ReversalDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "InviteDto": {
         "type": "object",
         "properties": {
@@ -5430,6 +8287,15 @@
       "RecordPaymentDto": {
         "type": "object",
         "properties": {
+          "receiptNamespaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiptIdentifier": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Exact issuer identifier; preserve case, zeroes and separators."
+          },
           "clientId": {
             "type": "string",
             "format": "uuid"
@@ -5523,9 +8389,22 @@
           "status"
         ]
       },
+      "AuthorizePaymentDto": {
+        "type": "object",
+        "properties": {
+          "evidenceExceptionReason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
       "AllocatePaymentDto": {
         "type": "object",
         "properties": {
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "purchaseId": {
             "type": "string",
             "format": "uuid"
@@ -5544,6 +8423,10 @@
       "PaymentAllocationDto": {
         "type": "object",
         "properties": {
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "allocationId": {
             "type": "string",
             "format": "uuid"
@@ -5596,7 +8479,11 @@
           "allocatedAmount": {
             "type": "string",
             "example": "200.00",
-            "description": "Total of existing allocations with two fractional digits."
+            "description": "Net authorized cash and explicit credit settlement with two fractional digits."
+          },
+          "effectiveObligationAmount": {
+            "type": "string",
+            "description": "Current obligation after separately authorized receivable corrections; omitted when equal to the frozen price."
           },
           "remainingAmount": {
             "type": "string",
@@ -6424,7 +9311,8 @@
             "enum": [
               "UNSUBMITTED",
               "PENDING_REVIEW",
-              "RETURNED"
+              "RETURNED",
+              "VERIFIED"
             ]
           },
           "submittedAt": {
@@ -6459,6 +9347,9 @@
           "returnEnabled": {
             "type": "boolean"
           },
+          "verificationEnabled": {
+            "type": "boolean"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -6476,41 +9367,9 @@
           "serverTime",
           "submissionEnabled",
           "returnEnabled",
+          "verificationEnabled",
           "items",
           "nextCursor"
-        ]
-      },
-      "AttendanceReturnDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "adminId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              "RETURNED"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "decidedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "adminId",
-          "decision",
-          "reason",
-          "decidedAt"
         ]
       },
       "AttendanceHistoryItemDto": {
@@ -6552,6 +9411,15 @@
                 "$ref": "#/components/schemas/AttendanceReturnDto"
               }
             ]
+          },
+          "verification": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceVerificationView"
+              }
+            ]
           }
         },
         "required": [
@@ -6561,7 +9429,8 @@
           "submissionKind",
           "submittedById",
           "submittedAt",
-          "reviewDecision"
+          "reviewDecision",
+          "verification"
         ]
       },
       "AttendanceHistoryDto": {
@@ -6645,6 +9514,30 @@
           "expectedRevision",
           "reviewedReturnId",
           "outcome"
+        ]
+      },
+      "VerifyAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "expectedScheduleRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "expectedScheduleRevision",
+          "expectedRevision",
+          "membershipId"
         ]
       },
       "SubmissionEntryDto": {
