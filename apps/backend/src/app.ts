@@ -1,3 +1,5 @@
+import {OperationsCenter} from './operations-center/operations.service';
+import {OperationsController as CenterController} from './operations-center/operations.controller';
 import {ClientWorkflows} from './client-workflows/client-workflow.service';
 import {ClientWorkflowController} from './client-workflows/client-workflow.controller';
 import { Notifications } from './notifications/notification.service';
@@ -71,7 +73,7 @@ export async function createApp(config: Config) {
     {
       module: AppModule,
       imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-      controllers: [ClientWorkflowController,NotificationController,
+      controllers: [CenterController,ClientWorkflowController,NotificationController,
         FinanceController,
         IntegrityController,
         AttendanceQueueController,
@@ -94,7 +96,7 @@ export async function createApp(config: Config) {
         OperationsController,
         MembershipController,
       ],
-      providers: [ClientWorkflows,Notifications,
+      providers: [OperationsCenter,ClientWorkflows,Notifications,
         { provide: CONFIG, useValue: config },
         FinanceService,
         IntegrityReadService,

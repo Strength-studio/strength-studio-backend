@@ -162,3 +162,12 @@ M3 Coach mobile integration reuses `schedule.read_own`, `coach.clients.read`, sc
 `attendance.read/submit/reaffirm` and own inbox. It adds no financial, commission,
 Booking decision, Admin verification or entitlement authority. Current/served
 assignment remains server-checked; production capture stays closed.
+
+## M3 operations and recovery
+
+`operations.read` and `operations.export` are active-Admin only. Staff, Client and
+Coach are denied even with obsolete report/export grants. Export downloads require
+the exporting Admin's current active session. Operational audit excludes commission,
+authentication and proof actions and strips unrecognized details. No Admin page or
+API starts a backup, restores a database, sends email or deploys code. Disposable
+backup tooling requires an explicit private loopback test configuration.

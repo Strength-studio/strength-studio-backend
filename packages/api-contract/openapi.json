@@ -1,6 +1,236 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/operations/queues": {
+      "get": {
+        "operationId": "OperationsController_queues",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BOOKING_REVIEW",
+                "BOOKING_CHANGE",
+                "ATTENDANCE_REVIEW",
+                "ATTENDANCE_RETURNED",
+                "MEMBERSHIP_EXPIRED",
+                "MEMBERSHIP_SUSPENDED",
+                "PAYMENT_REVIEW",
+                "UNAPPLIED_FUNDS",
+                "INSTALLMENT_OVERDUE",
+                "REFUND_REVIEW",
+                "REFUND_UNCERTAIN",
+                "FINANCIAL_CORRECTION",
+                "NOTIFICATION_FAILED",
+                "NOTIFICATION_PAUSED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
+    "/api/v1/operations/report": {
+      "get": {
+        "operationId": "OperationsController_report",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
+    "/api/v1/operations/audit": {
+      "get": {
+        "operationId": "OperationsController_audit",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BOOKING_REVIEW",
+                "BOOKING_CHANGE",
+                "ATTENDANCE_REVIEW",
+                "ATTENDANCE_RETURNED",
+                "MEMBERSHIP_EXPIRED",
+                "MEMBERSHIP_SUSPENDED",
+                "PAYMENT_REVIEW",
+                "UNAPPLIED_FUNDS",
+                "INSTALLMENT_OVERDUE",
+                "REFUND_REVIEW",
+                "REFUND_UNCERTAIN",
+                "FINANCIAL_CORRECTION",
+                "NOTIFICATION_FAILED",
+                "NOTIFICATION_PAUSED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
+    "/api/v1/operations/readiness": {
+      "get": {
+        "operationId": "OperationsController_readiness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
+    "/api/v1/operations/exports": {
+      "post": {
+        "operationId": "OperationsController_export",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
+    "/api/v1/operations/exports/{id}": {
+      "get": {
+        "operationId": "OperationsController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations center"
+        ]
+      }
+    },
     "/api/v1/client-workflows/sessions": {
       "get": {
         "operationId": "ClientWorkflowController_sessions",
@@ -6887,6 +7117,55 @@
       }
     },
     "schemas": {
+      "ExportDto": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 250
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "BOOKING_REVIEW",
+              "BOOKING_CHANGE",
+              "ATTENDANCE_REVIEW",
+              "ATTENDANCE_RETURNED",
+              "MEMBERSHIP_EXPIRED",
+              "MEMBERSHIP_SUSPENDED",
+              "PAYMENT_REVIEW",
+              "UNAPPLIED_FUNDS",
+              "INSTALLMENT_OVERDUE",
+              "REFUND_REVIEW",
+              "REFUND_UNCERTAIN",
+              "FINANCIAL_CORRECTION",
+              "NOTIFICATION_FAILED",
+              "NOTIFICATION_PAUSED"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "QUEUES",
+              "REPORT",
+              "AUDIT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type",
+          "reason"
+        ]
+      },
       "OwnBookingDto": {
         "type": "object",
         "properties": {

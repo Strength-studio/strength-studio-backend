@@ -169,3 +169,10 @@ installments and receivables. Clients receive own safe history. See the
 integration files with `pnpm test:integration`; run built Dashboard HTTP/Chrome
 suites with `STUDIO_TEST_CHROME=/path/to/chrome pnpm test:dashboard`. Use disposable
 loopback PostgreSQL fixtures. Production activity remains unauthorized.
+
+30 November continuation: S5–S11 implementation is complete within the authorized
+internal-test boundary; final regression/CI evidence is tracked in the
+[program report](docs/milestones-2-3-implementation-report.md). Admin operations
+are at `/operations-center`; [recovery rehearsal](infra/backup/README.md) accepts
+only disposable loopback databases. Draft PRs remain unmerged; production email,
+production capture, off-VPS backup setup, deployment and store release are gated.

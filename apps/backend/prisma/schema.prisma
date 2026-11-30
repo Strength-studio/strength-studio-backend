@@ -69,6 +69,7 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+ REPORT_EXPORTED
  BOOKING_CHANGE_REQUESTED
  BOOKING_CHANGE_DECIDED
   NOTIFICATION_REPLAYED
@@ -138,6 +139,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+ OPERATIONAL_EXPORT
  BOOKING_CHANGE_REQUEST
   NOTIFICATION
   ONBOARDING_REQUEST
@@ -172,6 +174,7 @@ enum AuditTarget {
 }
 
 model User {
+ operationalExports OperationalExport[]
  bookingChangeDecisions BookingChangeDecision[]
   notificationJobs NotificationOutbox[]
   notificationInbox NotificationInbox[]
@@ -331,6 +334,7 @@ model PolicyRevision {
 }
 
 model AuditLog {
+ operationalExport OperationalExport?
  bookingChangeRequest BookingChangeRequest?
  bookingChangeDecision BookingChangeDecision?
   notificationJobs NotificationOutbox[]
@@ -1375,4 +1379,17 @@ model BookingChangeDecision {
  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
  @@index([actorId],map:"booking_change_decision_actor")
  @@map("booking_change_decision")
+}
+
+model OperationalExport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ kind String @db.VarChar(12)
+ content Json @db.JsonB
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([actorId,id],map:"operational_export_actor")
+ @@map("operational_export")
 }

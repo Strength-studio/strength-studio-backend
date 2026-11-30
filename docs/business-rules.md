@@ -155,3 +155,14 @@ changes no service state; approval atomically rechecks exact Membership/lifecycl
 future valid session, attendance and capacity, retaining original evidence. Rescheduling
 uses the same Membership and creates the explicit confirmed replacement; failures
 preserve the original and undecided request. No waitlist, hold or automatic change.
+
+## M3 operational reporting boundary
+
+Operational queues link persisted workflow states to their existing decision screen;
+a queue never approves, charges, consumes, pays or repairs. Reports distinguish
+recorded/verified/authorized receipts, purchase settlement, spendable unapplied funds,
+credit, refund holds, actual/returned payout and debt. Receipts are not revenue.
+Unknown frozen prices require review and are excluded from known sums. Ledger totals
+span all Membership statuses and do not claim current usability. Admin exports are
+immutable bounded snapshots with explicit reasons and current-actor downloads.
+Production delivery, attendance deadlines and recovery readiness remain owner gates.

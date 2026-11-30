@@ -147,3 +147,12 @@ Own Client → exact Membership + session → pending Booking → separate Admin
 Active Booking → immutable Client change request → Admin decision → atomic original
 cancellation/optional exact-Membership replacement. Reasons, source and decision
 history persist; service changes emit safe approved notifications with no money effect.
+
+## M3 operations center
+
+An active Admin creates an `OperationalExport` linked to one `REPORT_EXPORTED` audit
+and its original bounded projection. Downloads retain that actor relationship.
+Read-only queues join booking/change, attendance, Membership, receipt, installment,
+financial correction/refund and notification sources. Reports reuse the same
+canonical financial positions as command validation; no duplicate balance store is
+introduced. Disposable encrypted recovery preserves these sources and their ACLs.

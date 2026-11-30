@@ -520,3 +520,20 @@ is own safe history. Admin alone reads `/pending-changes` and posts
 `/changes/:id/decision` with APPROVED/REJECTED and reason. Every POST requires JSON,
 no query parameters and retry key. Change approval uses the original exact Membership
 and commits all service/audit effects or none. See the Client booking contract.
+
+## M3 Admin operations center
+
+`GET /api/v1/operations/queues` accepts finite `kind`, canonical queue-scoped `after`
+and `limit` (1–100). `GET /operations/report` returns one persisted snapshot with SAR
+strings, lifecycle counts and visibly excluded invalid frozen purchase prices.
+`GET /operations/audit` exposes only allowlisted operational events/primitive fields;
+`GET /operations/readiness` distinguishes process/schema availability from paused
+external delivery and unattested production recovery. All require active Admin
+`operations.read`; explicit Staff grants do not activate these surfaces.
+
+`POST /operations/exports` requires Admin `operations.export`, Idempotency-Key,
+`type` (REPORT/QUEUES/AUDIT), reason and bounded query fields where applicable.
+The immutable audited JSON snapshot is returned by `GET /operations/exports/:id`
+only to the current exporting Admin. Retries return the original export. Dashboard
+`/operations-center` uses a finite same-origin relay and private attachment download.
+See [operations contract](milestone-3-operations-contract.md).

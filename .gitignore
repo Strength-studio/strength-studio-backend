@@ -22,3 +22,7 @@ Thumbs.db
 /postgres-data/
 /credentials/
 /secrets/
+
+# Local Python rehearsal caches.
+__pycache__/
+*.pyc

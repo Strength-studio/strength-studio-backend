@@ -389,3 +389,64 @@ first-run/background/component-network work and has a 60-second overall case env
 matching the already bounded 30-second launch allowance plus application interaction.
 All 6-second application condition waits and security assertions are unchanged. The
 final full Dashboard regression and remote CI will verify this harness adjustment.
+
+## S11 checkpoint — 30 November 2026
+
+The Admin operations center now provides bounded, filtered persisted queues for
+Booking/change review, pending/returned Attendance, expired/suspended Memberships,
+receipt verification, authorized unapplied funds, overdue installments, refund
+review/uncertainty, financial corrections and failed/paused notifications. Links
+open existing decision workflows. Reports use canonical sources in one SQL snapshot,
+exact SAR strings, explicit invalid-price exclusions and separate receipt,
+authorization, settlement, credit, hold, payout and debt totals. Ledger totals cover
+all statuses and are labeled accordingly. Operational audit uses explicit action
+and primitive-field allowlists. Admin reasoned JSON exports preserve their original
+immutable bounded snapshot and require the current exporting Admin to download.
+Readiness exposes safe migration metadata while marking production backup
+UNATTESTED, email PAUSED and deployment NOT_AUTHORIZED.
+
+The encrypted recovery harness accepts only disposable loopback test databases.
+It streams a PostgreSQL custom dump into AES-256-GCM ciphertext, authenticates the
+manifest with a separate derived MAC key, and authenticates ciphertext before
+creating a fresh restore target. External keys/files have private permissions.
+It compares 17 source counts plus canonical financial/ledger totals and restores
+runtime append-only privileges. Wrong keys and altered ciphertext fail before
+creating any database. Retention only proposes the union of 30 daily/12 ISO-week/
+12 monthly selections; no archive is deleted. Production daily/off-VPS jobs,
+key custody, alerts and RPO/RTO remain owner setup gates.
+
+Executed S11 targeted regression: **9/9 backend** and **2/2 Dashboard HTTP/Chrome**
+passed; encrypted nonempty backup/restore and **3/3 Python unit checks** passed.
+The final restored fixture contained 26 migrations, 19 audits, 6 users, 1 Booking,
+1 Membership, 1 ledger entry, 4 receipts, 2 purchases, 1 allocation, 1 credit lot,
+1 authorization, 1 financial posting, 1 refund, 4 outbox rows and 3 exports.
+Restored ledger units 5, credit 10.0000, receivable 180.0000 and settlement 20.0000
+matched the idle source. Runtime append-only privilege verification passed.
+This local rehearsal does not attest production backup availability or RTO.
+
+## Program closeout and acceptance limits
+
+| Slice | Implemented outcome | Internal-test acceptance |
+|---|---|---|
+| S5 | Attendance verification and atomic entitlement ledger | Backend and browser regression |
+| S6 | Installments, due revisions and receivables | Backend and browser regression |
+| S7 | Financial integrity, corrections, credits and refund reservation/reconciliation | Backend and browser regression; no external cash movement |
+| S8 | Transactional outbox and scoped bilingual inbox | Leases/retries/redaction/browser regression; email paused |
+| S9 | Own Client booking/change requests and Flutter workflows | Backend, browser and mobile tests; native CI compiles |
+| S10 | Assigned Coach attendance/return workflows | Scope/revision and mobile tests; native CI rerun |
+| S11 | Admin queues/report/audit/export and recovery rehearsal | Backend/browser and encrypted isolated restore |
+
+Final local backend verification passed **15/15 unit and 230/230 integration** cases,
+including fresh/upgrade migration and encrypted restore. Flutter analysis has no
+issues and all **20/20** API/widget tests passed. Python backup checks passed **3/3**.
+The initial full Dashboard run passed 75/76 and exposed the S7 initial-loading
+window; its bounded fix passed both affected cases. Complete corrected Dashboard
+regression and final remote CI results are recorded in the closeout below.
+
+All work stays in reviewable commits and stacked Draft PRs. No production database,
+real delivery, external payment, protected branch, PR merge, deployment, store
+signing or store submission was performed. Implementer review is complete for the
+changed authority/immutability/redaction paths; independent human review is still
+pending and is not represented as performed. Formal M1 acceptance, production
+attendance timing, SMTP/provider/sender/mandatory notification policies, backup
+storage/custody/monitoring and real-device/native release acceptance remain open.

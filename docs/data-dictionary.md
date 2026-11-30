@@ -188,3 +188,12 @@ optional exact target session, own reason and source audit. One undecided reques
 allowed per locked Booking. `booking_change_decision`: one immutable Admin decision
 and audit per request, optional unique exact replacement Booking. Deferred SQL pairing
 requires original cancellation and correct confirmed replacement on approval.
+
+## M3 operational exports and readiness
+
+`operational_export` is append-only: UUID, exporting Admin, unique exact audit link,
+QUEUES/REPORT/AUDIT kind, bounded JSON object (at most 1 MiB), creation timestamp.
+Runtime has SELECT/INSERT only. `studio_schema_readiness()` exposes only expected
+migration application, unfinished count and required-table presence; it does not
+grant runtime access to migration internals. Operational queue/report projections
+reuse canonical ledger/financial sources, not editable aggregate records.

@@ -1,3 +1,4 @@
+import {operationsCenterRelay} from '../../../../../lib/operations-center-relay';
 import {clientWorkflowRelay} from '../../../../../lib/client-workflow-relay';
 import {notificationRelay} from '../../../../../lib/notification-relay';
 import {financialPath,financialRelay} from '../../../../../lib/financial-relay';
@@ -47,6 +48,7 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (parts[0]==='operations') return operationsCenterRelay(request,parts);
   if (parts[0]==='client-workflows') return clientWorkflowRelay(request,parts);
   if (parts[0]==='notifications') return notificationRelay(request,parts);
   if (financialPath(parts)) return financialRelay(request,parts);

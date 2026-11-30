@@ -28,6 +28,16 @@ jobs:
           sed -i "s/^DASHBOARD_CSRF_KEY=.*/DASHBOARD_CSRF_KEY=$(openssl rand -hex 32)/" .env
           docker compose -f compose.dev.yml up -d --wait
           pnpm db:migrate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare PostgreSQL 17 backup client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install -r infra/backup/requirements.txt
+      - run: python -m unittest discover -s infra/backup
       - run: pnpm verify
       - name: Dashboard HTTP and Chrome regression
         run: |
