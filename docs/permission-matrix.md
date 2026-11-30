@@ -141,3 +141,11 @@ claims/reconciles refunds and reads reconciliation. Staff require the independen
 read is implied. Clients read only their own safe payment/credit/posting/refund
 records and may request their own unapplied receipt refund. Coaches have no finance
 authority. Browser writes also require current actor, Origin/Host, CSRF and retry key.
+
+## M3 notifications
+
+Each current authenticated account reads only its own inbox/preferences and changes
+only own read state/preferences. Admin alone inspects delivery operations and
+replays failed internal jobs in the isolated test harness; Staff/Coach/Client cannot
+inspect another recipient or replay. No notification grants financial or attendance
+verification authority. Production/external dispatch remains paused.

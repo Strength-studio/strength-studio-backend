@@ -1,6 +1,8 @@
 export const CONFIG = Symbol('config');
 
 export interface Config {
+  // Set directly by isolated test harnesses; no environment production enable switch.
+  notificationsForTesting?: true;
   onboardingKey?: Buffer;
   databaseUrl: string;
   signingKey: Buffer;

@@ -133,3 +133,10 @@ the immutable original. Payment/optional CASH lot → refund case → reservatio
 single execution claim → observed resolution → payout entry → capped returned-cash
 entry. `financial_posting` combines these original sources once. No finance relation
 automatically mutates service entitlement.
+
+## M3 notification flow
+
+Approved source audit → recipient/channel outbox → fenced worker lease → own inbox
+and atomic delivery acknowledgement, or bounded failure/reasoned replay. Email is
+paused; supplied internal-test transports receive stable deduplication identities
+and safe templates only. Notifications never drive business state changes.

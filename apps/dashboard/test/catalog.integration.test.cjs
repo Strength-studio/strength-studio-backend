@@ -81,7 +81,7 @@ before(async () => {
   const port = socket.address().port;
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   origin = 'http://127.0.0.1:' + port;
-  backendConfig={...loadConfig({ ...process.env,DATABASE_URL:runtime.href,DASHBOARD_ORIGIN:origin }),host:'127.0.0.1',port:0,attendanceCaptureForTesting:true};
+  backendConfig={...loadConfig({ ...process.env,DATABASE_URL:runtime.href,DASHBOARD_ORIGIN:origin }),host:'127.0.0.1',port:0,attendanceCaptureForTesting:true,notificationsForTesting:true};
   api=await startApp(backendConfig);
   backendConfig.port=new URL(await api.getUrl()).port*1;
   api.getHttpServer().on('request', () => { upstreamRequests++; });
@@ -2423,4 +2423,33 @@ test('S6 in Chrome records an immutable schedule, revises a due date with reason
   assert.equal(await browser.evaluate(`!!document.querySelector('form[aria-label="Installment schedule"], form[aria-label="Revise installment 1 due date"]')`),false);assert.equal(await browser.evaluate(`document.body.textContent.includes('Private reason')`),false);
   if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(require('node:path').join(process.env.STUDIO_EVIDENCE_DIR,'s6-client-installments.png'),Buffer.from(await browser.screenshot(),'base64'));
  });
+});
+
+
+test('S8 inbox relay enforces ownership, exact methods, CSRF and Admin-only operations',async()=>{
+ const user=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('client')}}),a=await fixture.auditLog.create({data:{actorId:user.id,action:'CATALOG_CREATED',targetType:'PACKAGE',targetId:randomUUID(),redactedDetails:{}}});
+ const job=await fixture.notificationOutbox.create({data:{auditId:a.id,recipientId:user.id,resourceId:randomUUID(),category:'MEMBERSHIP',channel:'IN_APP',state:'PENDING',availableAt:new Date(0)}});
+ await api.get(require('../../backend/dist/notifications/notification.service.js').Notifications).dispatch(1);
+ const client=await signIn('client'),other=await signIn('clientSecond'),id=user.id,path='notifications/'+job.id+'/read',headers={'x-studio-actor':id};
+ assert((await relay(client,200,'notifications')).items.some(x=>x.id===job.id));
+ await relay(client,405,path,{allow:'POST'});await relay(client,403,path,{method:'POST',payload:{read:true},headers,source:'https://wrong.example'});await relay(client,400,path,{method:'POST',payload:{read:true,recipientId:id},headers});
+ const otherUser=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('clientSecond')}});await relay(other,404,path,{method:'POST',payload:{read:true},headers:{'x-studio-actor':otherUser.id}});
+ await relay(client,204,path,{method:'POST',payload:{read:true},headers});await relay(client,403,'notifications/failures');await relay(client,400,'notifications?limit=101');
+});
+test('S8 in Chrome reads own bilingual inbox and saves preferences without external delivery',browserTest,async()=>{
+ const user=await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email('client')}}),a=await fixture.auditLog.create({data:{actorId:user.id,action:'CATALOG_CREATED',targetType:'PACKAGE',targetId:randomUUID(),reason:'Private admin note',redactedDetails:{}}});
+ const job=await fixture.notificationOutbox.create({data:{auditId:a.id,recipientId:user.id,resourceId:randomUUID(),category:'BOOKING',channel:'IN_APP',state:'PENDING',availableAt:new Date(0)}});
+ await api.get(require('../../backend/dist/notifications/notification.service.js').Notifications).dispatch(1);
+ const client=await signIn('client');await withChrome(origin,userPrefix,async browser=>{
+  for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go('/notifications');
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] button:not(:disabled)')`,'own inbox');
+  assert.equal(await browser.evaluate(`document.body.textContent.includes('Private admin note')||document.body.textContent.includes('Delivery failures and paused jobs')`),false);
+  await browser.evaluate(`document.querySelector('[data-notification-id="${job.id}"] button').click();true`);
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] button')?.textContent==='Mark unread'`,'read persisted');
+  await browser.evaluate(`(()=>{const e=document.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'ar');e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  await browser.until(`document.querySelector('select').value==='ar'`,'Arabic preference');await browser.evaluate(`[...document.querySelectorAll('button')].find(e=>e.textContent==='Save notification preferences').click();true`);
+  await browser.until(`document.querySelector('[data-notification-id="${job.id}"] h2')?.textContent.includes('الحجز')`,'Arabic inbox template');
+  if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s8-arabic-inbox.png'),Buffer.from(await browser.screenshot(),'base64'));
+ });
+ assert((await fixture.notificationInbox.findUniqueOrThrow({where:{id:job.id}})).readAt);assert.equal((await fixture.notificationPreference.findUniqueOrThrow({where:{userId:user.id}})).locale,'ar');
 });

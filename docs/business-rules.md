@@ -138,3 +138,11 @@ execution is claimed once, uncertain outcomes retain holds, and only proven exte
 payout/return evidence posts cash effects. Corrections and finance never implicitly
 change Membership, Booking, attendance, entitlement or commission. See
 [money source/effect contract](milestone-2-financial-contract.md).
+
+## M3 notification policy
+
+Only M23-D03 approved event categories/recipients enqueue. Operational in-app
+messages remain available; locale and optional email preference do not authorize
+real delivery. Mandatory category lists, retention, reminder cadence and production
+SMTP/sender decisions remain open. Dispatch is at least once with fenced state and
+unique inbox insertion; no exactly-once external delivery is promised.

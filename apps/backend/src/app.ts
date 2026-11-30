@@ -1,3 +1,5 @@
+import { Notifications } from './notifications/notification.service';
+import { NotificationController } from './notifications/notification.controller';
 import { IntegrityController } from "./finance/integrity.controller";
 import { IntegrityReadService } from "./finance/integrity-read.service";
 import { CreditService } from "./finance/credit.service";
@@ -67,7 +69,7 @@ export async function createApp(config: Config) {
     {
       module: AppModule,
       imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-      controllers: [
+      controllers: [NotificationController,
         FinanceController,
         IntegrityController,
         AttendanceQueueController,
@@ -90,7 +92,7 @@ export async function createApp(config: Config) {
         OperationsController,
         MembershipController,
       ],
-      providers: [
+      providers: [Notifications,
         { provide: CONFIG, useValue: config },
         FinanceService,
         IntegrityReadService,

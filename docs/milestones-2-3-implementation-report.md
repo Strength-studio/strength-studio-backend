@@ -253,3 +253,49 @@ and 69/70 Dashboard cases, failing only the initial cold Chrome process launch
 now gives process startup 30 seconds while retaining all 6-second application
 assertion waits. This does not retry or weaken any application/security assertion.
 The changed startup helper is checked with the affected Client history case.
+
+
+## S8 checkpoint — 30 November 2026
+
+M3 branch `codex/milestone-3-platform-20261129` advanced without rewriting history
+from M2 `2a8bdc3`. Durable recipient outbox insertion is transactional with approved
+source audit events. PostgreSQL `SKIP LOCKED` leases, fenced acknowledgements,
+expired-lease recovery, capped retry/backoff and explicit terminal failure preserve
+work across worker failure. Inbox insertion and delivery acknowledgement are atomic
+and unique per recipient/source/channel. No Redis dependency is introduced: this
+uses the same PostgreSQL delivery boundary already present in onboarding, so Redis
+loss cannot discard its authoritative jobs. A future queue may carry wake-up hints.
+
+`20261130100000_m3_notifications` adds outbox, own inbox and preferences with
+restrictive FKs, source uniqueness, immutable runtime source columns and no delete
+privileges. No historical event backfill or arbitrary payload copying occurs.
+Approved recipients/categories are M23-D03 only; templates contain generic safe
+Arabic/English text and version 1. Internal reasons, money, proof/token material,
+commission and unrelated identities are excluded. Own read/unread and locale/email
+preferences are scoped/current-session checked. No mandatory category policy or
+reminder cadence is invented; operational inbox messages cannot be disabled.
+
+`/notifications` provides inbox pagination, unread count, language/preferences and
+Admin paused/failure inspection with reasoned, audited internal-job replay. The
+finite relay preserves Origin/Host, CSRF, current actor, body/query bounds and same-key
+retry. RTL applies to Arabic messages. All external email jobs remain PAUSED; only
+an explicitly supplied isolated-test transport can exercise email behavior. No
+production dispatch timer, SMTP credentials, real adapter or public dispatch route
+exists. This completes the approved internal-test boundary; live email setup remains
+blocked by sender/provider/custody/mandatory-category decisions and authorization.
+
+Executed checks: both builds passed; **12/12** focused backend integration cases
+passed, including actual domain-audit/outbox rollback, source uniqueness, concurrent
+claim, stale lease acknowledgement, capped transport failures, safe bilingual fake
+email, default pause, disabled-recipient suppression, own-only read/unread/cursors,
+Admin replay and runtime mutation/delete denial. Dashboard HTTP/Chrome cases passed
+**2/2**, including own inbox, read persistence, Arabic preference and no private-note
+leakage. New-schema clone upgrade ran in the fixtures; fresh/full program regression
+and remote CI follow at final closeout. No exactly-once external delivery claim.
+
+S8 closeout: Prisma schema validation and repeated OpenAPI generation passed
+(stable SHA-256 `0d97611488cdcb3adeb5def3cf134e0cbc019b3fc7d41b1761a026f2bb120fdc`).
+The final source-uniqueness fixture rerun passed 12/12; the final Dashboard build
+passed after explanatory copy cleanup. RTL screenshot inspected; staged whitespace
+and credential-pattern scans passed. Both M2 remote verify runs at `2a8bdc3` now
+passed, including all backend and Dashboard/Chrome checks. Production gates remain.

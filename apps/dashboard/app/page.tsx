@@ -90,6 +90,7 @@ export default function Home() {
         <div><strong>Strength Studio</strong><span>Studio operations</span></div></div>
       <h1>{account ? 'You’re signed in' : 'Sign in to the studio'}</h1>
       {account ? <>
+        <a className="button secondary" href="/notifications">My notifications</a>
         <p className="muted">Signed in as {account.email} ({account.role}).
           {account.role !== 'COACH' && ' This account has no catalog management workspace.'}</p>
         {account.role === 'CLIENT' && <a className="button secondary" href="/profile">My profile</a>}

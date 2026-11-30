@@ -1,6 +1,6 @@
 import { Role, StaffPermission } from "@prisma/client";
 
-export type Action =
+export type Action = "notification.manage"
   | "payment.authorize"
   | "payment.reallocate"
   | "payment.correction.request"
@@ -63,6 +63,7 @@ export const staffPermissions = new Map(
 );
 
 const adminActions = new Set<Action>([
+  "notification.manage",
   "payment.authorize",
   "payment.reallocate",
   "payment.correction.request",

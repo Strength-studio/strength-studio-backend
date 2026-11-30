@@ -171,3 +171,12 @@ source keys, actor, policy/audit correlation and original entry references.
 `financial_posting` is the canonical source-normalizing read view; `payment_position`,
 `credit_position`, `purchase_position`, `installment_position` and `refund_hold`
 derive conserved balances. Exact effects and recovery are in the financial contract.
+
+## M3 notification persistence
+
+`notification_outbox`: immutable audit/recipient/category/resource/version/channel,
+unique audit+recipient+channel, mutable bounded attempts and fenced lease/state.
+`notification_inbox`: unique delivered IN_APP source and own mutable read timestamp.
+`notification_preference`: own locale ar/en, optional email opt-in (transport paused).
+Restrictive FKs retain evidence. No credentials, arbitrary payloads or internal
+notes are copied into notifications.

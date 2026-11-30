@@ -69,6 +69,7 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+  NOTIFICATION_REPLAYED
   CLIENT_INVITED
   TEAM_INVITED
   TEAM_PROFILE_UPDATED
@@ -135,6 +136,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+  NOTIFICATION
   ONBOARDING_REQUEST
   COACH_ASSIGNMENT
   USER
@@ -167,6 +169,9 @@ enum AuditTarget {
 }
 
 model User {
+  notificationJobs NotificationOutbox[]
+  notificationInbox NotificationInbox[]
+  notificationPreference NotificationPreference?
   id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   normalizedEmail String         @unique @map("normalized_email")
@@ -321,6 +326,7 @@ model PolicyRevision {
 }
 
 model AuditLog {
+  notificationJobs NotificationOutbox[]
   id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   actorId         String?     @map("actor_id") @db.Uuid
@@ -1279,4 +1285,47 @@ model FinanceEntry {
   @@index([originalAllocationId])
  @@index([actorId])
   @@map("finance_entry")
+}
+
+model NotificationOutbox {
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ inbox NotificationInbox?
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ auditId String @map("audit_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ category String @db.VarChar(32)
+ templateVersion Int @default(1) @map("template_version")
+ resourceId String @map("resource_id") @db.Uuid
+ channel String @db.VarChar(12)
+ state String @db.VarChar(12)
+ attempts Int @default(0)
+ availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+ leaseId String? @map("lease_id") @db.Uuid
+ leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+ failureCode String? @map("failure_code") @db.VarChar(40)
+ deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@unique([auditId,recipientId,channel])
+ @@index([state,availableAt,createdAt,id],map:"notification_dispatch")
+ @@index([recipientId,id],map:"notification_recipient")
+ @@map("notification_outbox")
+}
+model NotificationInbox {
+ source NotificationOutbox @relation(fields:[id],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ id String @id @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ readAt DateTime? @map("read_at") @db.Timestamptz(6)
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@index([recipientId,id],map:"notification_inbox_page")
+ @@map("notification_inbox")
+}
+model NotificationPreference {
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ userId String @id @map("user_id") @db.Uuid
+ locale String @default("en") @db.VarChar(2)
+ emailEnabled Boolean @default(false) @map("email_enabled")
+ updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+ @@map("notification_preference")
 }

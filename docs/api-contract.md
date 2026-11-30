@@ -494,3 +494,15 @@ The finite Dashboard relay projects safe response fields; its writes additionall
 require Origin/Host, CSRF and the exact current `X-Studio-Actor`. No external payout
 is initiated by these routes. Malformed historical purchase terms show
 `requiresReview:true` with null amounts; no value is invented.
+
+## M3 notification API (internal-test boundary)
+
+`GET /notifications` accepts bounded `after`, `limit` and optional `unread=true/false`
+and returns own safe `items,nextCursor,unreadCount`. `POST /notifications/:id/read`
+sets `{read:boolean}` with current session and retry key. `GET/POST
+/notifications/preferences` reads/sets `{locale:ar|en,emailEnabled:boolean}`.
+`GET /notifications/failures` is Admin-only; `POST /notifications/:id/replay`
+requires Admin, a reason and a failed IN_APP job in the explicitly enabled isolated
+test instance. Default dispatch and replay return NOTIFICATION_DELIVERY_PAUSED.
+Every POST requires JSON, no query fields, and Idempotency-Key. No external
+dispatch endpoint exists. Email remains paused. See the notification contract.
