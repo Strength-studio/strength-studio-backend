@@ -1,8 +1,25 @@
 # Milestone 4 — mobile UI/UX implementation report
 
-30 November 2026. S12 foundation, S13 Client and S14 Coach implementation are complete within
-the supported internal-test scope. S15–S16 continue below; M4 is not complete and no
-production/release or physical-device acceptance is claimed.
+30 November 2026. **S12–S15 device-independent implementation is complete; S16 QA and
+release preparation is ready for handoff.** Full M4 acceptance remains pending the
+approved nonproduction API, Android/iOS environments and manual acceptance below.
+No production connection, system SDK installation, signing, submission, merge or
+release was performed. [Draft #11](https://github.com/Strength-studio/strength-studio-backend/pull/11)
+remains stacked on the unchanged M3 Draft.
+
+Current handoff:
+
+- [S16 QA checklist](milestone-4/qa/s16-qa-handoff.md): Client, Coach, session/storage,
+  account switching, network/retry, navigation, RTL, states and accessibility cases.
+- [Required infrastructure and networking procedure](milestone-4/qa/s16-environment-and-networking.md):
+  read-only Ubuntu findings, exact toolchain, API build configuration, local/staging
+  operation, emulator and USB networking.
+- [Release preparation](milestone-4/qa/s16-release-preparation.md): reviewable official
+  icon/splash candidates, identities/versioning, unsigned/test build procedure,
+  future signing requirements, privacy and release checklist.
+
+The dated sections preserve checkpoint evidence. Earlier S12/S13/S14 test counts
+and next-slice notes are historical; final verification appears at the end.
 
 ## Verified baseline and repository
 
@@ -75,7 +92,7 @@ secure refresh storage, rotation, epoch fencing and immutable same-key/body retr
 implementation are unchanged. Existing exact Membership, no-hold/Admin-review and
 Coach latest-return/revision assertions remain intact.
 
-## Verification
+## Historical S12 verification
 
 Flutter 3.50.1 / Dart 3.14 on Linux, no production environment configured.
 
@@ -121,7 +138,7 @@ Reproduce using `apps/mobile/tool/README.md`. Private build/test/browser logs re
 outside the repository under `/home/kraken/strength-studio-m4-20261130/logs`.
 No credentials, private brand archive or original mockup photographs are committed.
 
-## Known limitations and next slices
+## Historical S12 limitations and next slices
 
 S12 is ready for design/code review; do not begin the full Client redesign until
 this foundation is reviewed, as the kickoff specifies. S13 must refine Client Home,
@@ -140,7 +157,7 @@ splash/version/environment/signing/privacy release preparation, with no signing 
 store submission authorized here. Production SMTP, attendance timing, off-VPS recovery
 and M1/M2/M3 formal acceptance remain their existing gates.
 
-## S12 review handoff
+## Historical S12 review handoff
 
 Draft PR: [#11 — branded mobile foundation](https://github.com/Strength-studio/strength-studio-backend/pull/11),
 stacked on M3 Draft #10; it is deliberately not merged. Feature commit:
@@ -301,3 +318,62 @@ Private logs: `/home/kraken/strength-studio-m4-s15-20261130/logs/`.
 The resource-constrained host slowed concurrent compiles; the preview compile was
 stopped and rerun serially with `--no-wasm-dry-run`. The main release build completed
 successfully with its default dry run. No system settings or packages were changed.
+
+## Final S16 independent handoff and verification
+
+The owner explicitly authorized continued development without devices and prohibited
+production access or system installation without approval. All independent QA and
+release preparation is complete. [The handoff](milestone-4/qa/s16-qa-handoff.md)
+contains **58 pending manual cases** (21 Client, 12 Coach, 15 session/network/isolation,
+10 usability/platform). It specifies fixtures, evidence custody and exact acceptance
+gates. No device-result cell is marked passed.
+
+[The environment inventory](milestone-4/qa/s16-environment-and-networking.md) records
+read-only Ubuntu 24.04/x86_64 findings: virtualization/KVM access, 7.4 GiB physical
+memory, no configured Android SDK/AVD/device tools and no approved test API. A local
+emulator is plausible but unproven/resource-constrained; no SDK, AVD, package, kernel,
+group, firewall or Java configuration was installed/changed. The document supplies
+approved local/staging API setup prerequisites, debug-only emulator/USB networking,
+HTTPS restrictions, fixture/gated-harness requirements and separate iOS prerequisites.
+
+[Release preparation](milestone-4/qa/s16-release-preparation.md) inventories current
+provisional identifiers/version/build settings and provides official-vector icon/
+splash SVG/PNG review candidates, repeatable compile commands, future Android/iOS
+signing requirements, privacy/security and release checklists. Native launch assets
+remain provisional until design/platform approval; these candidates are not native
+launch acceptance. No signing key/certificate, registration, store upload or release
+was performed.
+
+| Executed independent check | Result / practical limit |
+|---|---|
+| Flutter analysis, final source | Clean, zero issues |
+| Full Flutter API/widget/layout suite, final source `cb0dbb2` | **68 passed**, zero failures/skips (20 original + 12 foundation + 14 Client + 9 Coach + 13 reliability) |
+| Environment contract tests | HTTPS accepted; HTTP rejected except explicit debug loopback/10.0.2.2; missing/wrong prefix/user-info/query/fragment/arbitrary LAN rejected |
+| Main web release | Passed at S15 `f492960`, including default Wasm dry run and `.invalid` build-time API URL; final exact-head main compile/native regressions are recorded by hosted CI in Draft #11 |
+| Final synthetic preview release | Passed at `cb0dbb2`, local CanvasKit resources, `--no-wasm-dry-run`; main and preview were run serially after resource contention |
+| Chrome evidence | Live English→Arabic Client detail and Coach roster plus 320px Arabic change validation, using synthetic data only; inspected PNGs in `s15-evidence` |
+| Identity candidates | Original PDF vector paths retained; SVG parsed and browser-rendered opaque PNG exports inspected |
+| Ubuntu emulator readiness | Read-only preflight; SDK/AVD absent; no emulator was booted |
+| Diff/secret review | No backend/schema/relay/package-lock/native signing change, no private credentials, production default endpoint or private fixture data introduced |
+| Hosted regression/native compilation | Exact final documentation head and final CI run/job results are maintained in [Draft #11](https://github.com/Strength-studio/strength-studio-backend/pull/11); these compiles do not establish physical acceptance |
+
+Visual review exposed a missing synthetic detail response. The isolated preview now
+has a real-shaped synthetic Membership detail. A defensive display regression also
+ensures an unknown Membership kind is shown as unavailable, not inferred TIME access.
+This adds two checks beyond the earlier 66-test S15 checkpoint. Existing exact-body,
+idempotency, ownership and auth assertions remain intact.
+
+Not executed: local emulator (no approved installation/SDK/AVD, limited resources),
+physical Android (no device/test API), physical iOS/keychain/VoiceOver (no approved
+Mac/device/signing/test API), real radio/USB/ATS/TLS faults, hardware storage and
+manual screen-reader/keyboard/app-switcher/process-death acceptance. CI simulator
+compile and software mocks are not substitutes. Production DB/API/credentials,
+SMTP/payment, deployment, signing and store actions were not accessed/performed.
+
+Exact remaining gates are the six numbered items in the handoff: approved isolated
+API/fixtures/harness; approved emulator preparation if chosen; Android and separate
+Mac/iOS devices; execution/remediation and named acceptance of pending cases; final
+identity/launch/privacy/signing/release approvals; independent review and existing
+M1/M2/M3 integration/acceptance. Full M4 acceptance remains pending these gates.
+Original worktree and M3 worktree are unchanged. Drafts #8/#9/#10 remain open/unmerged;
+M4 Draft #11 is not merged or deployed.
