@@ -3,6 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'strings.dart';
 import 'records.dart';
+import 'design_system.dart';
+import 'navigation.dart';
+
+DateTime _studioDayUtc(DateTime value) {
+  final local = value.toUtc().add(const Duration(hours: 3));
+  return DateTime.utc(
+    local.year,
+    local.month,
+    local.day,
+  ).subtract(const Duration(hours: 3));
+}
 
 class CoachHome extends StatefulWidget {
   const CoachHome({
@@ -20,19 +31,26 @@ class CoachHome extends StatefulWidget {
 
 class _CoachHomeState extends State<CoachHome> {
   int tab = 0, revision = 0;
-  DateTime start = DateTime.now().toUtc().subtract(const Duration(days: 7));
+  DateTime start = _studioDayUtc(DateTime.now());
+  String window = 'UPCOMING';
   Object? error;
-  bool busy = false;
-  Copy get c => widget.copy;
+  bool busy = false, readingPreferences = false, recorded = false;
+  Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   Future<void> command(String path, Json body) async {
-    setState(() => busy = true);
+    if (busy) return;
+    setState(() {
+      busy = true;
+      recorded = false;
+      error = null;
+    });
     try {
       await api.command(path, body);
       if (mounted) {
         setState(() {
           revision++;
           error = null;
+          recorded = true;
         });
       }
     } catch (e) {
@@ -43,13 +61,19 @@ class _CoachHomeState extends State<CoachHome> {
   }
 
   Future<void> retry() async {
-    setState(() => busy = true);
+    if (busy || api.pending == null) return;
+    setState(() {
+      busy = true;
+      recorded = false;
+      error = null;
+    });
     try {
       await api.retry();
       if (mounted) {
         setState(() {
           revision++;
           error = null;
+          recorded = true;
         });
       }
     } catch (e) {
@@ -59,180 +83,289 @@ class _CoachHomeState extends State<CoachHome> {
     }
   }
 
+  Future<void> saveLanguage() async {
+    if (busy || readingPreferences || api.pending != null) return;
+    setState(() => readingPreferences = true);
+    try {
+      final p = await api.get('notifications/preferences');
+      await command('notifications/preferences', {
+        'locale': c.ar ? 'ar' : 'en',
+        'emailEnabled': p['emailEnabled'] == true,
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e);
+    } finally {
+      if (mounted) setState(() => readingPreferences = false);
+    }
+  }
+
+  void selectWindow(String value) {
+    setState(() {
+      window = value;
+      final today = _studioDayUtc(DateTime.now());
+      start = value == 'HISTORY'
+          ? today.subtract(const Duration(days: 14))
+          : today;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final titles = [
-          c.t('My schedule', 'جدولي'),
-          c.t('My Clients', 'عملائي'),
-          c.t('Inbox', 'الإشعارات'),
-        ],
-        until = start.add(const Duration(days: 14)),
-        query = Uri(
-          queryParameters: {
-            'from': start.toIso8601String(),
-            'until': until.toIso8601String(),
-            'limit': '50',
-          },
-        ).query;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(titles[tab]),
-        actions: [
-          TextButton(
-            onPressed: widget.onLanguage,
-            child: Text(c.ar ? 'English' : 'العربية'),
-          ),
-          IconButton(
-            tooltip: c.t('Sign out', 'تسجيل الخروج'),
-            onPressed: () => api.logout(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (error != null) Text(c.error(error!)),
-            if (api.pending != null)
-              FilledButton(
-                onPressed: busy ? null : retry,
-                child: Text(
-                  c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
+    final days = window == 'TODAY' ? 1 : 14,
+        until = start.add(Duration(days: days));
+    final query = Uri(
+      queryParameters: {
+        'from': start.toIso8601String(),
+        'until': until.toIso8601String(),
+        'limit': '25',
+      },
+    ).query;
+    final blocked = busy || readingPreferences || api.pending != null;
+    return StudioShell(
+      role: StudioRole.coach,
+      copy: c,
+      selectedIndex: tab,
+      onSelected: (v) => setState(() => tab = v),
+      onLanguage: widget.onLanguage,
+      onLogout: () => api.logout(),
+      body: ListView(
+        key: PageStorageKey('coach-$tab-$window-$start'),
+        padding: StudioTokens.pagePadding,
+        children: [
+          if (error != null)
+            StudioNotice(message: c.error(error!), tone: StudioTone.error),
+          if (recorded)
+            StudioNotice(
+              message: c.t(
+                'Request recorded. Current status is shown below.',
+                'تم تسجيل الطلب. تظهر الحالة الحالية أدناه.',
+              ),
+              tone: StudioTone.success,
+            ),
+          if (api.pending != null) ...[
+            StudioNotice(
+              message: c.t(
+                'The saved request is not confirmed. Resolve it before starting another action.',
+                'لم يتم تأكيد الطلب المحفوظ. أكمله قبل بدء إجراء آخر.',
+              ),
+              tone: StudioTone.warning,
+            ),
+            StudioButton(
+              label: c.t('Retry the saved request', 'إعادة الطلب المحفوظ'),
+              onPressed: busy ? null : retry,
+            ),
+          ],
+          if (tab == 0) ...[
+            StudioSection(
+              c.t('Your assigned sessions', 'جلساتك المسندة'),
+              subtitle: c.t(
+                'Open a roster to review pending and returned attendance.',
+                'افتح قائمة المشاركين لمراجعة الحضور المعلق والمعاد.',
+              ),
+            ),
+            Wrap(
+              spacing: StudioTokens.sm,
+              runSpacing: StudioTokens.sm,
+              children: [
+                for (final item in [
+                  ('TODAY', c.t('Today', 'اليوم')),
+                  ('UPCOMING', c.t('Upcoming', 'المقبل')),
+                  ('HISTORY', c.t('History', 'السجل')),
+                ])
+                  ChoiceChip(
+                    label: Text(item.$2),
+                    selected: window == item.$1,
+                    onSelected: (_) => selectWindow(item.$1),
+                  ),
+              ],
+            ),
+            const SizedBox(height: StudioTokens.lg),
+            Text(
+              '${studioTime(start.toIso8601String())} — ${studioTime(until.toIso8601String())}',
+              textDirection: TextDirection.ltr,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Wrap(
+              spacing: StudioTokens.sm,
+              children: [
+                TextButton(
+                  onPressed: () => setState(
+                    () => start = start.subtract(Duration(days: days)),
+                  ),
+                  child: Text(c.t('Earlier', 'السابق')),
                 ),
+                TextButton(
+                  onPressed: () =>
+                      setState(() => start = start.add(Duration(days: days))),
+                  child: Text(c.t('Later', 'التالي')),
+                ),
+              ],
+            ),
+            Records(
+              key: ValueKey('schedule-$query-$revision'),
+              api: api,
+              path: 'scheduling/my-sessions?$query',
+              copy: c,
+              emptyMessage: c.t(
+                'No assigned sessions in this window.',
+                'لا توجد جلسات مسندة في هذه الفترة.',
               ),
-            if (tab == 0) ...[
-              Text(
-                '${studioTime(start.toIso8601String())} — ${studioTime(until.toIso8601String())}',
-              ),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: () => setState(
-                      () => start = start.subtract(const Duration(days: 14)),
-                    ),
-                    child: Text(c.t('Earlier', 'السابق')),
+              row: (r) => Card(
+                child: ListTile(
+                  title: Text(
+                    r['sessionTypeName'],
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  TextButton(
-                    onPressed: () => setState(
-                      () => start = start.add(const Duration(days: 14)),
-                    ),
-                    child: Text(c.t('Later', 'التالي')),
+                  subtitle: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      StudioDate(r['startsAt'], copy: c),
+                      StudioStatus(value: r['status'], copy: c),
+                      Text(
+                        c.t('Open participant roster', 'فتح قائمة المشاركين'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              Records(
-                key: ValueKey('schedule-$query-$revision'),
-                api: api,
-                path: 'scheduling/my-sessions?$query',
-                copy: c,
-                row: (r) => Card(
-                  child: ListTile(
-                    title: Text(r['sessionTypeName']),
-                    subtitle: Text(
-                      '${studioTime(r['startsAt'])}\n${c.status(r['status'])}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            CoachRoster(api: api, copy: c, sessionId: r['id']),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => CoachRoster(
+                        api: api,
+                        copy: c,
+                        sessionId: r['id'],
+                        onLanguage: widget.onLanguage,
                       ),
                     ),
                   ),
                 ),
               ),
-            ] else if (tab == 1)
-              Records(
-                api: api,
-                path: 'coach-assignments?limit=25',
+            ),
+            Text(
+              c.t(
+                'History shows sessions still assigned to you. Attendance history is available inside each authorized roster.',
+                'يعرض السجل الجلسات التي ما زالت مسندة إليك. يتوفر سجل الحضور داخل كل قائمة مصرح بها.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ] else if (tab == 1) ...[
+            StudioSection(
+              c.t(
+                'Your current Client assignments',
+                'العملاء المسندون إليك حالياً',
+              ),
+              subtitle: c.t(
+                'Participant and attendance details are in the assigned session roster.',
+                'تتوفر تفاصيل المشاركين والحضور في قائمة الجلسة المسندة.',
+              ),
+            ),
+            Records(
+              api: api,
+              path: 'coach-assignments?limit=25',
+              copy: c,
+              emptyMessage: c.t(
+                'No current Client assignments.',
+                'لا يوجد عملاء مسندون حالياً.',
+              ),
+              row: (r) => StudioSummary(
+                title: r['client']['displayName'],
                 copy: c,
-                row: (r) => Card(
-                  child: ListTile(
-                    title: Text(r['client']['displayName']),
-                    subtitle: Text(
-                      '${c.t('Assigned', 'مسند منذ')}: ${studioTime(r['assignedAt'])}',
-                    ),
+                children: [
+                  Text(
+                    c.t('Assigned since', 'مسند منذ'),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  StudioDate(r['assignedAt'], copy: c),
+                ],
+              ),
+            ),
+          ] else ...[
+            StudioSection(c.t('Your notifications', 'إشعاراتك')),
+            TextButton(
+              onPressed: blocked ? null : saveLanguage,
+              child: Text(
+                c.t(
+                  'Use this language for inbox messages',
+                  'استخدام هذه اللغة للإشعارات',
                 ),
-              )
-            else ...[
-              Records(
-                key: ValueKey('coach-inbox-$revision'),
-                api: api,
-                path: 'notifications?limit=25',
+              ),
+            ),
+            Text(
+              c.t(
+                'Email delivery is paused.',
+                'إرسال البريد الإلكتروني متوقف.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Records(
+              key: ValueKey('coach-inbox-$revision'),
+              api: api,
+              path: 'notifications?limit=25',
+              copy: c,
+              emptyMessage: c.t(
+                'Your inbox is empty.',
+                'لا توجد رسائل في صندوق الإشعارات.',
+              ),
+              summary: (r) => StudioSection(
+                r['unreadCount'] is int
+                    ? '${c.t('Unread messages', 'الرسائل غير المقروءة')}: ${r['unreadCount']}'
+                    : c.t('Messages', 'الرسائل'),
+              ),
+              row: (r) => StudioSummary(
+                title: r['title'],
                 copy: c,
-                row: (r) => Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          r['title'],
-                          style: Theme.of(context).textTheme.titleMedium,
+                children: [
+                  Text(
+                    r['readAt'] == null
+                        ? c.t('Unread', 'غير مقروءة')
+                        : c.t('Read', 'مقروءة'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(r['text']),
+                  StudioDate(r['createdAt'], copy: c),
+                  Wrap(
+                    spacing: StudioTokens.sm,
+                    children: [
+                      TextButton(
+                        onPressed: blocked
+                            ? null
+                            : () => command('notifications/${r['id']}/read', {
+                                'read': r['readAt'] == null,
+                              }),
+                        child: Text(
+                          r['readAt'] == null
+                              ? c.t('Mark read', 'تحديد كمقروء')
+                              : c.t('Mark unread', 'تحديد كغير مقروء'),
                         ),
-                        Text(r['text']),
-                        Text(studioTime(r['createdAt'])),
+                      ),
+                      if ([
+                        'COACH_SCHEDULE',
+                        'COACH_RETURN',
+                      ].contains(r['category']))
                         TextButton(
-                          onPressed: busy || api.pending != null
-                              ? null
-                              : () => command('notifications/${r['id']}/read', {
-                                  'read': r['readAt'] == null,
-                                }),
+                          onPressed: () {
+                            selectWindow(
+                              r['category'] == 'COACH_RETURN'
+                                  ? 'HISTORY'
+                                  : 'UPCOMING',
+                            );
+                            setState(() => tab = 0);
+                          },
                           child: Text(
-                            r['readAt'] == null
-                                ? c.t('Mark read', 'تحديد كمقروء')
-                                : c.t('Mark unread', 'تحديد كغير مقروء'),
+                            c.t(
+                              'Open assigned sessions',
+                              'فتح الجلسات المسندة',
+                            ),
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                ),
+                ],
               ),
-              TextButton(
-                onPressed: busy || api.pending != null
-                    ? null
-                    : () async {
-                        try {
-                          final p = await api.get('notifications/preferences');
-                          await command('notifications/preferences', {
-                            'locale': c.ar ? 'ar' : 'en',
-                            'emailEnabled': p['emailEnabled'] == true,
-                          });
-                        } catch (e) {
-                          if (mounted) setState(() => error = e);
-                        }
-                      },
-                child: Text(
-                  c.t(
-                    'Use this language for inbox messages',
-                    'استخدام هذه اللغة للإشعارات',
-                  ),
-                ),
-              ),
-            ],
+            ),
           ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.calendar_month),
-            label: titles[0],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.people_outline),
-            label: titles[1],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.notifications_outlined),
-            label: titles[2],
-          ),
         ],
       ),
     );
@@ -245,10 +378,12 @@ class CoachRoster extends StatefulWidget {
     required this.api,
     required this.copy,
     required this.sessionId,
+    this.onLanguage,
   });
   final StudioApi api;
   final Copy copy;
   final String sessionId;
+  final VoidCallback? onLanguage;
   @override
   State<CoachRoster> createState() => _CoachRosterState();
 }
@@ -258,8 +393,13 @@ class _CoachRosterState extends State<CoachRoster> {
   List<Json> rows = [];
   String? next;
   Object? error;
-  bool loading = true, saving = false;
-  Copy get c => widget.copy;
+  bool loading = true,
+      saving = false,
+      historyLoading = false,
+      retryMore = false,
+      recorded = false;
+  int generation = 0;
+  Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   String get path => 'attendance/sessions/${widget.sessionId}';
   @override
@@ -268,58 +408,79 @@ class _CoachRosterState extends State<CoachRoster> {
     load();
   }
 
+  bool get captureOpen {
+    final session = data?['session'];
+    final start = DateTime.tryParse(session?['startsAt']?.toString() ?? '');
+    final now = DateTime.tryParse(data?['serverTime']?.toString() ?? '');
+    return data?['submissionEnabled'] == true &&
+        session?['cancelledAt'] == null &&
+        start != null &&
+        now != null &&
+        !now.isBefore(start);
+  }
+
+  bool get writeBlocked =>
+      loading ||
+      saving ||
+      historyLoading ||
+      error != null ||
+      api.pending != null;
   Future<void> load({bool more = false}) async {
-    setState(() => loading = true);
+    if (more && (loading || saving || next == null)) return;
+    final request = ++generation;
+    setState(() {
+      loading = true;
+      error = null;
+      retryMore = false;
+    });
     try {
       final result = Map<String, dynamic>.from(
-        await api.get('$path?limit=25${more ? '&after=$next' : ''}'),
+        await api.get(
+          '$path?limit=25${more ? '&after=${Uri.encodeQueryComponent(next!)}' : ''}',
+        ),
       );
-      if (mounted) {
-        setState(() {
-          data = result;
-          rows = [if (more) ...rows, ...items(result)];
-          next = result['nextCursor'];
-          error = null;
-        });
-      }
+      if (!mounted || request != generation) return;
+      setState(() {
+        data = result;
+        rows = [if (more) ...rows, ...items(result)];
+        next = result['nextCursor'];
+        error = null;
+      });
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == generation) {
         setState(() {
-          data = null;
-          rows = [];
           error = e;
+          retryMore = more;
+          if (!more ||
+              ![
+                'SERVER_UNAVAILABLE',
+                'CONNECTION_INTERRUPTED',
+                'RATE_LIMITED',
+              ].contains(e.toString())) {
+            data = null;
+            rows = [];
+          }
         });
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && request == generation) setState(() => loading = false);
     }
   }
 
-  Future<bool> confirm(String title, String message) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(c.t('Back', 'رجوع')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(c.t('Confirm', 'تأكيد')),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> confirm(String title, String message) =>
+      studioConfirm(context, copy: c, title: title, message: message);
+
   Future<void> send(String command, Json body) async {
     if (saving) return;
-    setState(() => saving = true);
+    setState(() {
+      saving = true;
+      recorded = false;
+      error = null;
+    });
     try {
       await api.command(command, body);
       await load();
+      if (mounted) setState(() => recorded = true);
     } catch (e) {
       if (mounted) setState(() => error = e);
     } finally {
@@ -328,10 +489,16 @@ class _CoachRosterState extends State<CoachRoster> {
   }
 
   Future<void> retry() async {
-    setState(() => saving = true);
+    if (saving || api.pending == null) return;
+    setState(() {
+      saving = true;
+      recorded = false;
+      error = null;
+    });
     try {
       await api.retry();
       await load();
+      if (mounted) setState(() => recorded = true);
     } catch (e) {
       if (mounted) setState(() => error = e);
     } finally {
@@ -340,105 +507,129 @@ class _CoachRosterState extends State<CoachRoster> {
   }
 
   Future<void> history(Json row) async {
+    if (loading || saving || historyLoading) return;
+    setState(() => historyLoading = true);
     try {
       final initial = await api.get(
         '$path/participants/${row['bookingId']}?limit=25',
       );
       if (!mounted) return;
+      setState(() => historyLoading = false);
       List<Json> revisions = items(initial);
       String? cursor = initial['nextCursor'];
       bool acknowledged = false, fetching = false;
-      Json? reaffirmBody;
+      Object? historyFailure;
       final latest = revisions.isEmpty ? null : revisions.first;
       final returned = latest?['reviewDecision'];
-      reaffirmBody = await showDialog<Json>(
+      final canReaffirm =
+          row['reviewStatus'] == 'RETURNED' &&
+          row['bookingStatus'] == 'CONFIRMED' &&
+          returned != null &&
+          latest?['verification'] == null &&
+          captureOpen;
+      Future<void> more(StateSetter update, BuildContext dialog) async {
+        if (fetching || cursor == null) return;
+        update(() => fetching = true);
+        try {
+          final page = await api.get(
+            '$path/participants/${row['bookingId']}?limit=25&after=${Uri.encodeQueryComponent(cursor!)}',
+          );
+          if (dialog.mounted) {
+            update(() {
+              revisions = [...revisions, ...items(page)];
+              cursor = page['nextCursor'];
+              historyFailure = null;
+            });
+          }
+        } catch (e) {
+          if (dialog.mounted) update(() => historyFailure = e);
+        } finally {
+          if (dialog.mounted) update(() => fetching = false);
+        }
+      }
+
+      final body = await showDialog<Json>(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, update) => AlertDialog(
+            scrollable: true,
             title: Text(
               '${row['clientDisplayName']} · ${c.t('Attendance history', 'سجل الحضور')}',
             ),
             content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...revisions.map(
-                      (r) => Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${c.t('Revision', 'المراجعة')} ${r['revision']} · ${c.status(r['outcome'])}',
-                              ),
-                              Text(studioTime(r['submittedAt'])),
-                              if (r['reviewDecision'] != null) ...[
-                                Text(
-                                  c.t(
-                                    'Admin return reason',
-                                    'سبب الإعادة من الإدارة',
-                                  ),
-                                ),
-                                Text(r['reviewDecision']['reason']),
-                              ],
-                              if (r['verification'] != null)
-                                Text(
-                                  c.t('Verified by Admin', 'معتمد من الإدارة'),
-                                ),
-                            ],
-                          ),
+              width: StudioTokens.formWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (returned != null) ...[
+                    StudioSection(
+                      c.t(
+                        'Latest Admin return reason',
+                        'آخر سبب إعادة من الإدارة',
+                      ),
+                    ),
+                    StudioNotice(
+                      message: returned['reason'],
+                      tone: StudioTone.warning,
+                    ),
+                  ],
+                  if (canReaffirm)
+                    CheckboxListTile(
+                      value: acknowledged,
+                      onChanged: (v) => update(() => acknowledged = v == true),
+                      title: Text(
+                        c.t(
+                          'I reviewed this exact return reason and reaffirm ATTENDED.',
+                          'راجعت سبب الإعادة المحدد وأؤكد الحضور.',
                         ),
                       ),
                     ),
-                    if (cursor != null)
-                      TextButton(
-                        onPressed: fetching
-                            ? null
-                            : () async {
-                                update(() => fetching = true);
-                                try {
-                                  final page = await api.get(
-                                    '$path/participants/${row['bookingId']}?limit=25&after=$cursor',
-                                  );
-                                  if (ctx.mounted) {
-                                    update(() {
-                                      revisions = [
-                                        ...revisions,
-                                        ...items(page),
-                                      ];
-                                      cursor = page['nextCursor'];
-                                    });
-                                  }
-                                } catch (e) {
-                                  if (ctx.mounted) update(() => error = e);
-                                } finally {
-                                  if (ctx.mounted) {
-                                    update(() => fetching = false);
-                                  }
-                                }
-                              },
-                        child: Text(c.t('More history', 'المزيد من السجل')),
+                  if (revisions.isEmpty)
+                    StudioEmpty(
+                      message: c.t(
+                        'No attendance revisions yet.',
+                        'لا توجد مراجعات حضور بعد.',
                       ),
-                    if (row['reviewStatus'] == 'RETURNED' &&
-                        returned != null &&
-                        latest?['verification'] == null &&
-                        data?['submissionEnabled'] == true)
-                      CheckboxListTile(
-                        value: acknowledged,
-                        onChanged: (v) =>
-                            update(() => acknowledged = v == true),
-                        title: Text(
-                          c.t(
-                            'I reviewed this exact return reason and reaffirm ATTENDED.',
-                            'راجعت سبب الإعادة المحدد وأؤكد الحضور.',
-                          ),
-                        ),
+                    ),
+                  ...revisions.map(
+                    (r) => StudioSummary(
+                      title:
+                          '${c.t('Revision', 'المراجعة')} ${r['revision']} · ${c.status(r['outcome'])}',
+                      copy: c,
+                      status: r['verification'] != null
+                          ? 'VERIFIED'
+                          : r['reviewDecision'] != null
+                          ? 'RETURNED'
+                          : 'PENDING_REVIEW',
+                      children: [
+                        StudioDate(r['submittedAt'], copy: c),
+                        if (r['reviewDecision'] != null &&
+                            r['id'] != latest?['id'])
+                          Text(r['reviewDecision']['reason']),
+                      ],
+                    ),
+                  ),
+                  if (fetching)
+                    StudioLoading(
+                      label: c.t('Loading history…', 'جارٍ تحميل السجل…'),
+                    ),
+                  if (historyFailure != null)
+                    StudioNotice(
+                      message: c.error(historyFailure!),
+                      tone: StudioTone.error,
+                      action: StudioButton(
+                        label: c.t('Try again', 'حاول مجدداً'),
+                        secondary: true,
+                        onPressed: fetching ? null : () => more(update, ctx),
                       ),
-                  ],
-                ),
+                    ),
+                  if (cursor != null && historyFailure == null)
+                    TextButton(
+                      onPressed: fetching ? null : () => more(update, ctx),
+                      child: Text(c.t('More history', 'المزيد من السجل')),
+                    ),
+                ],
               ),
             ),
             actions: [
@@ -446,9 +637,7 @@ class _CoachRosterState extends State<CoachRoster> {
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(c.t('Close', 'إغلاق')),
               ),
-              if (row['reviewStatus'] == 'RETURNED' &&
-                  returned != null &&
-                  data?['submissionEnabled'] == true)
+              if (canReaffirm)
                 FilledButton(
                   onPressed: acknowledged && !saving && api.pending == null
                       ? () => Navigator.pop(ctx, {
@@ -465,7 +654,7 @@ class _CoachRosterState extends State<CoachRoster> {
           ),
         ),
       );
-      if (reaffirmBody != null &&
+      if (body != null &&
           mounted &&
           await confirm(
             c.t('Confirm reaffirmation?', 'تأكيد الحضور مجدداً؟'),
@@ -474,40 +663,68 @@ class _CoachRosterState extends State<CoachRoster> {
               'يضيف هذا الإجراء مراجعة حضور جديدة لمراجعة الإدارة.',
             ),
           )) {
-        await send(
-          '$path/participants/${row['bookingId']}/reaffirm',
-          reaffirmBody,
-        );
+        await send('$path/participants/${row['bookingId']}/reaffirm', body);
       }
     } catch (e) {
       if (mounted) setState(() => error = e);
+    } finally {
+      if (mounted) setState(() => historyLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final session = data?['session'];
-    final canSubmit =
-        data?['submissionEnabled'] == true &&
-        session?['cancelledAt'] == null &&
-        DateTime.parse(data!['serverTime'])
-                .compareTo(DateTime.parse(session['startsAt'])) >=
-            0;
+    final canSubmit = captureOpen;
     return Scaffold(
       appBar: AppBar(
         title: Text(c.t('Assigned session roster', 'قائمة الجلسة المسندة')),
+        actions: [
+          if (widget.onLanguage != null)
+            TextButton(
+              onPressed: widget.onLanguage,
+              child: Text(c.ar ? 'English' : 'العربية'),
+            ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: StudioTokens.pagePadding,
           children: [
             TextButton.icon(
               onPressed: loading || saving ? null : () => load(),
               icon: const Icon(Icons.refresh),
               label: Text(c.t('Refresh roster', 'تحديث القائمة')),
             ),
-            if (loading) const LinearProgressIndicator(),
-            if (error != null) Text(c.error(error!)),
+            if (loading)
+              StudioLoading(
+                label: c.t('Loading roster…', 'جارٍ تحميل القائمة…'),
+                skeleton: data == null,
+              ),
+            if (historyLoading)
+              StudioLoading(
+                label: c.t('Loading history…', 'جارٍ تحميل السجل…'),
+              ),
+            if (error != null)
+              StudioNotice(
+                message: c.error(error!),
+                tone: StudioTone.error,
+                action: StudioButton(
+                  label: c.t('Try again', 'حاول مجدداً'),
+                  secondary: true,
+                  onPressed: loading || saving
+                      ? null
+                      : () => load(more: retryMore),
+                ),
+              ),
+            if (recorded)
+              StudioNotice(
+                message: c.t(
+                  'Request recorded. Refresh to check its current status.',
+                  'تم تسجيل الطلب. حدّث الصفحة للتحقق من حالته الحالية.',
+                ),
+                tone: StudioTone.success,
+              ),
             if (api.pending != null)
               FilledButton(
                 onPressed: saving ? null : retry,
@@ -521,10 +738,42 @@ class _CoachRosterState extends State<CoachRoster> {
                     session['sessionTypeName'],
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
+              StudioDate(
+                session['served']?['startsAt'] ?? session['startsAt'],
+                copy: c,
+              ),
               Text(
-                studioTime(
-                  session['served']?['startsAt'] ?? session['startsAt'],
+                session['served'] != null
+                    ? c.t('Served session attribution', 'بيانات الجلسة المقدمة')
+                    : c.t('Scheduled session', 'الجلسة المجدولة'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (session['cancelledAt'] != null)
+                StudioNotice(
+                  message: c.t(
+                    'This session is cancelled. History remains available.',
+                    'تم إلغاء الجلسة. يبقى السجل متاحاً.',
+                  ),
+                  tone: StudioTone.warning,
                 ),
+              StudioNotice(
+                message: c.t(
+                  'Coach submission records attendance evidence. Admin verification is separate.',
+                  'يسجل المدرب دليل الحضور. اعتماد الإدارة إجراء منفصل.',
+                ),
+                announce: false,
+              ),
+              if (data?['submissionEnabled'] == true &&
+                  !canSubmit &&
+                  session['cancelledAt'] == null)
+                Text(
+                  c.t(
+                    'Refresh after the session starts to review submission availability.',
+                    'حدّث الحالة بعد بدء الجلسة لمراجعة إتاحة تسجيل الحضور.',
+                  ),
+                ),
+              StudioSection(
+                '${c.t('Loaded participants', 'المشاركون المعروضون')}: ${rows.length}',
               ),
               if (data?['submissionEnabled'] != true)
                 Text(
@@ -536,7 +785,7 @@ class _CoachRosterState extends State<CoachRoster> {
               ...rows.map(
                 (r) => Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: StudioTokens.pagePadding,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -544,14 +793,19 @@ class _CoachRosterState extends State<CoachRoster> {
                           r['clientDisplayName'],
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        Text(
-                          '${c.status(r['bookingStatus'])} · ${c.status(r['reviewStatus'])}',
+                        Wrap(
+                          spacing: StudioTokens.sm,
+                          runSpacing: StudioTokens.sm,
+                          children: [
+                            StudioStatus(value: r['bookingStatus'], copy: c),
+                            StudioStatus(value: r['reviewStatus'], copy: c),
+                          ],
                         ),
                         if (canSubmit &&
                             r['reviewStatus'] == 'UNSUBMITTED' &&
                             r['bookingStatus'] == 'CONFIRMED')
                           FilledButton(
-                            onPressed: saving || api.pending != null
+                            onPressed: writeBlocked
                                 ? null
                                 : () async {
                                     if (await confirm(
@@ -575,7 +829,9 @@ class _CoachRosterState extends State<CoachRoster> {
                           ),
                         if (r['revision'] > 0)
                           TextButton(
-                            onPressed: saving ? null : () => history(r),
+                            onPressed: loading || saving || historyLoading
+                                ? null
+                                : () => history(r),
                             child: Text(
                               c.t(
                                 'Review attendance history',
@@ -589,8 +845,8 @@ class _CoachRosterState extends State<CoachRoster> {
                 ),
               ),
               if (rows.isEmpty && !loading)
-                Text(
-                  c.t(
+                StudioEmpty(
+                  message: c.t(
                     'No participants in this roster.',
                     'لا يوجد مشاركون في هذه القائمة.',
                   ),

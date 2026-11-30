@@ -33,12 +33,13 @@ own inbox, read/unread and locale preference preserving the existing email choic
 TIME Memberships show no numerical session allowance. Admin review is required for
 booking changes; waitlists and holds are absent.
 
-Local evidence is in the program report. Analysis and all 20 API/widget tests pass;
-web release compile passes. Prepared CI Android debug and unsigned iOS simulator
-compiles passed at the Client checkpoint; final Coach-integrated builds run in CI.
-Local Linux lacks Android SDK/Xcode. Real-device, secure-storage integration and
-owner release acceptance remain separate from compiler/widget checks. No native
-release, deployment or store submission is claimed.
+Current independent evidence is in the [M4 implementation report](../../docs/milestone-4-implementation-report.md):
+analysis clean, 68 API/widget/layout tests passing and main/preview web release
+compiles passing. Final exact-head hosted Android debug, unsigned iOS simulator and
+backend/dashboard regression results are maintained in [Draft #11](https://github.com/Strength-studio/strength-studio-backend/pull/11).
+Physical Android/iOS, hardware storage and manual accessibility acceptance remain
+pending approved devices and a nonproduction API. No native release, signing,
+deployment or store submission is claimed.
 
 Primary package/setup documentation: [HTTP](https://pub.dev/packages/http),
 [secure storage](https://pub.dev/packages/flutter_secure_storage),
@@ -47,7 +48,21 @@ Primary package/setup documentation: [HTTP](https://pub.dev/packages/http),
 Coach scope: assigned schedule windows and pagination, current Client assignments,
 minimal assigned/served roster, ATTENDED submission and immutable history, exact
 returned-reason acknowledgement/reaffirmation and own inbox. Coach navigation has no
-Client finance/Membership or Admin decision controls. Twenty API/widget cases now
-pass; account changes clear pushed routes and lifecycle concealment covers overlays.
-Initial prepared CI Android debug and unsigned iOS simulator builds passed for the
-Client checkpoint; the final Coach-integrated native builds are rerun in CI.
+Client finance/Membership or Admin decision controls.
+
+M4 S12–S15 implement the official identity, shared adaptive navigation, supported
+Client/Coach journeys and cross-app reliability. Device-only UI language persists
+separately from inbox locale and refresh credentials; pushed routes translate live.
+Request drafts remain in memory behind final review and require explicit discard;
+ambiguous command retry retains the same body/key. Safe session-end and incomplete
+sign-out messages do not imply hardware acceptance.
+
+S16 device-independent QA and release preparation is ready. Start with the
+[58-case handoff](../../docs/milestone-4/qa/s16-qa-handoff.md),
+[device/infrastructure inventory and local/staging API networking procedure](../../docs/milestone-4/qa/s16-environment-and-networking.md),
+and [release/identity/signing/privacy preparation](../../docs/milestone-4/qa/s16-release-preparation.md).
+All manual device rows are pending; no SDK/emulator or system configuration was
+installed. Native launcher/splash resources remain provisional; official review
+candidates are prepared. See also the [design system](../../docs/milestone-4/design-system.md)
+and [synthetic visual preview](tool/README.md). Full M4 acceptance remains pending
+its explicit environment, platform, review and prior-milestone gates.
