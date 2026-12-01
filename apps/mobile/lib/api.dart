@@ -266,15 +266,49 @@ class StudioApi extends ChangeNotifier {
   Future<void> restore() async {
     if (signedIn) return;
     final epoch = _epoch;
+    final stored = await credentials.read();
+    if (epoch != _epoch || stored == null) return;
+    // Probe server reachability before consuming single-use refresh authority so
+    // an offline cold start preserves the stored refresh token (F-19).
     try {
-      final stored = await credentials.read();
-      if (epoch != _epoch || stored == null) return;
+      final probe = await _send('health');
+      if (epoch != _epoch) return;
+      if (probe.statusCode < 200 ||
+          probe.statusCode >= 500 ||
+          (probe.statusCode >= 300 && probe.statusCode < 400)) {
+        throw const ApiFailure('SERVER_UNAVAILABLE');
+      }
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
+    try {
       _refresh = stored;
       await _rotate();
       await _loadActor(epoch);
     } catch (_) {
       if (epoch == _epoch) await _clear(reason: 'SESSION_EXPIRED');
       rethrow;
+    }
+  }
+
+  Future<void> revalidateSession() async {
+    if (!signedIn) return;
+    final epoch = _epoch;
+    try {
+      await _loadActor(epoch);
+    } on ApiFailure catch (e) {
+      if (epoch == _epoch &&
+          const [
+            'SESSION_EXPIRED',
+            'FORBIDDEN',
+            'UNAUTHENTICATED',
+          ].contains(e.code)) {
+        await _clear(reason: 'SESSION_EXPIRED');
+      }
+    } catch (_) {
+      /* Preserve session on transient offline resume; next action rechecks. */
     }
   }
 

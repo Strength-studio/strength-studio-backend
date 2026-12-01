@@ -674,12 +674,32 @@ class _ClientRefundFormState extends State<ClientRefundForm>
                     labelText: c.t('Amount (SAR)', 'المبلغ (ر.س)'),
                     hintText: '25.00',
                   ),
-                  validator: (v) => positiveAmount(canonicalAmount(v ?? ''))
-                      ? null
-                      : c.t(
-                          'Enter a positive amount with two decimal places, e.g. 25.00.',
-                          'أدخل مبلغاً موجباً بمنزلتين عشريتين، مثل ٢٥٫٠٠.',
-                        ),
+                  validator: (v) {
+                    final canonical = canonicalAmount(v ?? '');
+                    if (!positiveAmount(canonical)) {
+                      return c.t(
+                        'Enter a positive amount with two decimal places, e.g. 25.00.',
+                        'أدخل مبلغاً موجباً بمنزلتين عشريتين، مثل ٢٥٫٠٠.',
+                      );
+                    }
+                    final availRaw = widget.payment['availableAmount']
+                        ?.toString();
+                    if (availRaw != null &&
+                        RegExp(r'^\d+\.\d{2}$').hasMatch(availRaw)) {
+                      int toMinor(String s) {
+                        final parts = s.split('.');
+                        return int.parse(parts[0]) * 100 + int.parse(parts[1]);
+                      }
+
+                      if (toMinor(canonical) > toMinor(availRaw)) {
+                        return c.t(
+                          'Amount cannot exceed the available unapplied balance.',
+                          'لا يمكن أن يتجاوز المبلغ الرصيد غير المخصص المتاح.',
+                        );
+                      }
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: StudioTokens.lg),
                 TextFormField(

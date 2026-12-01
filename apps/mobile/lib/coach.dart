@@ -228,7 +228,9 @@ class _CoachHomeState extends State<CoachHome> {
                       ),
                     ],
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(
+                    c.ar ? Icons.chevron_left : Icons.chevron_right,
+                  ),
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute<void>(

@@ -73,6 +73,86 @@ class Copy {
         'Use a Client or Coach account in this app.',
         'استخدم حساب عميل أو مدرب في هذا التطبيق.',
       ],
+      'INVALID_EMAIL': [
+        'Enter a valid email address.',
+        'أدخل بريداً إلكترونياً صحيحاً.',
+      ],
+      'PASSWORD_REQUIRED': [
+        'Enter your password.',
+        'أدخل كلمة المرور.',
+      ],
+      'CLIENT_NOT_ACTIVE': [
+        'Your account is not active for booking actions. Contact the studio.',
+        'حسابك غير نشط لإجراءات الحجز. تواصل مع الاستوديو.',
+      ],
+      'SESSION_CANCELLED': [
+        'This session was cancelled. Choose another session.',
+        'تم إلغاء هذه الجلسة. اختر جلسة أخرى.',
+      ],
+      'SCHEDULE_START_IN_PAST': [
+        'This session has already started or passed. Choose an upcoming session.',
+        'هذه الجلسة بدأت بالفعل أو انتهت. اختر جلسة مقبلة.',
+      ],
+      'BOOKING_ATTENDANCE_VERIFIED': [
+        'Attendance is already verified for this booking, so it cannot be changed.',
+        'تم اعتماد الحضور لهذا الحجز ولا يمكن تعديله.',
+      ],
+      'BOOKING_NOT_FOUND': [
+        'This booking could not be found. Refresh your list.',
+        'تعذر العثور على هذا الحجز. حدّث القائمة.',
+      ],
+      'SESSION_NOT_FOUND': [
+        'This session could not be found. Refresh your schedule.',
+        'تعذر العثور على هذه الجلسة. حدّث الجدول.',
+      ],
+      'MEMBERSHIP_EXPIRED': [
+        'This Membership has expired.',
+        'انتهت صلاحية هذه العضوية.',
+      ],
+      'MEMBERSHIP_SUSPENDED': [
+        'This Membership is suspended for the selected session date.',
+        'هذه العضوية موقوفة في تاريخ الجلسة المحدد.',
+      ],
+      'MEMBERSHIP_TERMINATED': [
+        'This Membership has been terminated.',
+        'تم إنهاء هذه العضوية.',
+      ],
+      'INSUFFICIENT_ENTITLEMENT': [
+        'No remaining session balance is available on this Membership.',
+        'لا يوجد رصيد جلسات متبقٍ في هذه العضوية.',
+      ],
+      'ATTENDANCE_ALREADY_VERIFIED': [
+        'Attendance for this booking is already verified.',
+        'تم اعتماد الحضور لهذا الحجز مسبقاً.',
+      ],
+      'ATTENDANCE_LOCKED': [
+        'Attendance is locked for review. Refresh the roster.',
+        'سجل الحضور مقفل للمراجعة. حدّث القائمة.',
+      ],
+      'REFUND_SOURCE_UNAVAILABLE': [
+        'The selected payment does not have enough available unapplied funds.',
+        'الدفعة المحددة لا تحتوي على رصيد غير مخصص كافٍ.',
+      ],
+      'REFUND_AMOUNT_EXCEEDS_AVAILABLE': [
+        'The requested refund exceeds the available unapplied amount.',
+        'المبلغ المطلوب يتجاوز الرصيد غير المخصص المتاح.',
+      ],
+      'INVALID_INPUT': [
+        'Check the entered details and try again.',
+        'تحقق من البيانات المدخلة وأعد المحاولة.',
+      ],
+      'VALIDATION_ERROR': [
+        'Check the entered details and try again.',
+        'تحقق من البيانات المدخلة وأعد المحاولة.',
+      ],
+      'CONFLICT': [
+        'This record was updated elsewhere. Refresh and try again.',
+        'تم تحديث هذا السجل. حدّث الصفحة وأعد المحاولة.',
+      ],
+      'NOT_FOUND': [
+        'The requested record was not found. Refresh your list.',
+        'لم يتم العثور على السجل المطلوب. حدّث القائمة.',
+      ],
     };
     final values = messages[code];
     return values == null
@@ -88,6 +168,8 @@ class Copy {
       'CANCEL': ['Cancel request', 'طلب إلغاء'],
       'RESCHEDULE': ['Reschedule request', 'طلب تغيير الموعد'],
       'ATTENDED': ['Attended', 'حاضر'],
+      'NO_SHOW': ['No show', 'لم يحضر'],
+      'RETRACTED': ['Retracted', 'تم التراجع'],
       'UNSUBMITTED': ['Not submitted', 'لم يسجل'],
       'PENDING_REVIEW': ['Pending review', 'بانتظار المراجعة'],
       'RETURNED': ['Returned for review', 'معاد للمراجعة'],

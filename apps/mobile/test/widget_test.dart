@@ -41,4 +41,29 @@ void main() {
     );
     expect(find.byType(TextField), findsNothing);
   });
+  testWidgets('F-21: login validates email and password locally before sending HTTP requests', (
+    tester,
+  ) async {
+    int requests = 0;
+    final api = StudioApi(
+      base: Uri.parse('https://studio.example.invalid/api/v1/'),
+      credentials: MemoryCredentials(),
+      client: MockClient((r) async {
+        requests++;
+        return http.Response('{}', 503);
+      }),
+    );
+    await tester.pumpWidget(StudioApp(api: api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid email address.'), findsOneWidget);
+    expect(requests, 0);
+
+    await tester.enterText(find.byType(TextField).at(0), 'client@example.invalid');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your password.'), findsOneWidget);
+    expect(requests, 0);
+  });
 }

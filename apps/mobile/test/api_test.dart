@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:strength_studio/api.dart';
+import 'package:strength_studio/strings.dart';
 
 class MemoryCredentials implements Credentials {
   String? value;
@@ -113,6 +114,7 @@ void main() {
     final store = MemoryCredentials()..value = 'refresh1';
     int rotations = 0;
     final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('/health')) return jsonResponse({'status': 'ok'});
       rotations++;
       throw http.ClientException('connection lost');
     });
@@ -525,6 +527,105 @@ void main() {
     expect(baseStore.value, 'refreshB');
     expect(api.actor?['id'], 'userB');
     expect(api.signedIn, true);
+  });
+  test('F-19: offline cold start preserves stored refresh token and restores once online', () async {
+    final store = MemoryCredentials()..value = 'refresh1';
+    bool online = false;
+    int refreshCalls = 0;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('/health')) {
+        if (!online) throw http.ClientException('offline');
+        return jsonResponse({'status': 'ok'});
+      }
+      if (r.url.path.endsWith('auth/refresh')) {
+        refreshCalls++;
+        return jsonResponse(pair('2'));
+      }
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      return jsonResponse({});
+    });
+    await expectLater(
+      api.restore(),
+      throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
+    );
+    expect(store.value, 'refresh1');
+    expect(refreshCalls, 0);
+    expect(api.signedIn, false);
+
+    online = true;
+    await api.restore();
+    expect(refreshCalls, 1);
+    expect(store.value, 'refresh2');
+    expect(api.signedIn, true);
+  });
+  test('F-19: revalidateSession clears session on revoked /me and preserves on transient offline error', () async {
+    final store = MemoryCredentials();
+    int meCalls = 0;
+    String mode = 'ok';
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair('1'));
+      if (r.url.path.endsWith('/me')) {
+        meCalls++;
+        if (mode == 'offline') throw http.ClientException('offline');
+        if (mode == 'revoked') {
+          return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+        }
+        return jsonResponse(actor);
+      }
+      if (r.url.path.endsWith('auth/refresh')) {
+        return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+      }
+      return jsonResponse({});
+    });
+    await api.login('c@example.invalid', 'password');
+    expect(api.signedIn, true);
+    expect(meCalls, 1);
+
+    mode = 'offline';
+    await api.revalidateSession();
+    expect(api.signedIn, true);
+    expect(store.value, 'refresh1');
+
+    mode = 'revoked';
+    await api.revalidateSession();
+    expect(api.signedIn, false);
+    expect(store.value, null);
+    expect(api.sessionEndCode, 'SESSION_EXPIRED');
+  });
+  test('F-19: localized EN and AR copy covers backend domain error codes and attendance outcomes', () {
+    const en = Copy(false);
+    const ar = Copy(true);
+    const codes = [
+      'CLIENT_NOT_ACTIVE',
+      'SESSION_CANCELLED',
+      'SCHEDULE_START_IN_PAST',
+      'BOOKING_ATTENDANCE_VERIFIED',
+      'MEMBERSHIP_EXPIRED',
+      'MEMBERSHIP_SUSPENDED',
+      'MEMBERSHIP_TERMINATED',
+      'INSUFFICIENT_ENTITLEMENT',
+      'ATTENDANCE_ALREADY_VERIFIED',
+      'REFUND_SOURCE_UNAVAILABLE',
+      'REFUND_AMOUNT_EXCEEDS_AVAILABLE',
+      'INVALID_EMAIL',
+      'PASSWORD_REQUIRED',
+    ];
+    for (final code in codes) {
+      expect(
+        en.error(ApiFailure(code)),
+        isNot(contains('Could not complete this request')),
+        reason: 'Missing EN translation for $code',
+      );
+      expect(
+        ar.error(ApiFailure(code)),
+        isNot(contains('تعذر إتمام الطلب')),
+        reason: 'Missing AR translation for $code',
+      );
+    }
+    expect(en.status('NO_SHOW'), 'No show');
+    expect(ar.status('NO_SHOW'), 'لم يحضر');
+    expect(en.status('RETRACTED'), 'Retracted');
+    expect(ar.status('RETRACTED'), 'تم التراجع');
   });
 }
 
