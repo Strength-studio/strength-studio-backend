@@ -12,6 +12,9 @@ CREATE INDEX IF NOT EXISTS purchase_client_version_type_idx
 CREATE FUNCTION public.guard_purchase_active_duplicate() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
+  IF NEW.type::text NOT IN ('COMPLIMENTARY', 'POSITIVE_PRICE') THEN
+    RETURN NEW;
+  END IF;
   IF EXISTS (
     SELECT 1
     FROM public.purchase p

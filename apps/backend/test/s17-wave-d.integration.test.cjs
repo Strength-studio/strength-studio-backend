@@ -5,7 +5,13 @@ const { PrismaClient } = require('@prisma/client');
 const { startApp } = require('../dist/app.js');
 const { loadConfig } = require('../dist/platform/config.js');
 const { hashPassword } = require('../dist/identity/password.js');
-const { riyadhDate, addRiyadhDays } = require('../dist/platform/riyadh-calendar.js');
+const { riyadhDate } = require('../dist/platform/riyadh-calendar.js');
+
+function addRiyadhDays(isoDate, delta) {
+  const d = new Date(isoDate + 'T00:00:00.000Z');
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
 const { Notifications } = require('../dist/notifications/notification.service.js');
 const { DeliveryWorkerService } = require('../dist/platform/delivery-worker.service.js');
 const { SandboxEmailTransport } = require('../dist/platform/sandbox-email.js');
@@ -312,8 +318,16 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
   assert.equal(badAdj.status, 409, JSON.stringify(badAdj.body));
   assert.equal(badAdj.body.code, 'INSUFFICIENT_ENTITLEMENT');
 
-  // Move sessions to non-overlapping started past windows so attendance can be submitted
+  // Move sessions to non-overlapping started past windows (after membership activation) so attendance can be submitted
   const baseStarted = Date.now() - 4 * 3600_000;
+  const activatedEarlier = new Date(baseStarted - 3600_000);
+  await db.membership.update({
+    where: { id: membershipId },
+    data: {
+      activatedAt: activatedEarlier,
+      validFrom: new Date(riyadhDate(activatedEarlier) + 'T00:00:00.000Z'),
+    },
+  });
   for (let i = 0; i < 3; i++) {
     const sid = [s1Id, s2Id, s3Id][i];
     const st = new Date(baseStarted + i * 70 * 60_000);
@@ -459,6 +473,7 @@ test('F-07: Day N+1 attendance verification succeeds after membership expiry and
   await db.membership.update({
     where: { id: membershipId },
     data: {
+      activatedAt: new Date(fiveDaysAgo + 'T00:00:00.000Z'),
       validFrom: new Date(fiveDaysAgo + 'T00:00:00.000Z'),
       validThrough: new Date(yesterday + 'T00:00:00.000Z'),
     },
@@ -988,7 +1003,7 @@ test('F-16: Database hardening enforces studio_api column UPDATE limits, staff_p
   await assert.rejects(
     () =>
       apiClient.$executeRawUnsafe(
-        `UPDATE public.staff_grant SET permission = 'PAYMENT_RECORD' WHERE false`,
+        `UPDATE public.staff_grant SET permission = 'payment.record' WHERE false`,
       ),
     /permission denied/i,
   );
