@@ -59,16 +59,18 @@ export class Notifications {
           : q.unread === 'false'
             ? Prisma.sql`AND i.read_at IS NOT NULL`
             : Prisma.empty;
-      if (
-        q.after &&
-        !(
-          (await tx.$queryRaw`SELECT i.id FROM notification_inbox i WHERE i.id=${q.after.toLowerCase()}::uuid AND i.recipient_id=${a.userId}::uuid ${unread}`) as unknown[]
-        ).length
-      )
-        throw failure(400, 'INVALID_NOTIFICATION_CURSOR');
+      const anchor = q.after
+        ? (
+            await tx.$queryRaw<
+              { id: string; createdAt: Date }[]
+            >`SELECT i.id, i.created_at AS "createdAt" FROM notification_inbox i WHERE i.id=${q.after.toLowerCase()}::uuid AND i.recipient_id=${a.userId}::uuid ${unread}`
+          )[0]
+        : undefined;
+      if (q.after && !anchor) throw failure(400, 'INVALID_NOTIFICATION_CURSOR');
       const preference = await tx.notificationPreference.findUnique({
         where: { userId: a.userId },
       });
+      // F-20.3: Chronological ordering (newest first) with deterministic tie-breaker on id.
       const rows = await tx.$queryRaw<
         {
           id: string;
@@ -77,7 +79,7 @@ export class Notifications {
           readAt: Date | null;
           createdAt: Date;
         }[]
-      >`SELECT i.id,o.category,o.resource_id AS "resourceId",i.read_at AS "readAt",i.created_at AS "createdAt" FROM notification_inbox i JOIN notification_outbox o ON o.id=i.id WHERE i.recipient_id=${a.userId}::uuid ${unread} ${q.after ? Prisma.sql`AND i.id>${q.after.toLowerCase()}::uuid` : Prisma.empty} ORDER BY i.id LIMIT ${(q.limit ?? 50) + 1}`;
+      >`SELECT i.id,o.category,o.resource_id AS "resourceId",i.read_at AS "readAt",i.created_at AS "createdAt" FROM notification_inbox i JOIN notification_outbox o ON o.id=i.id WHERE i.recipient_id=${a.userId}::uuid ${unread} ${anchor ? Prisma.sql`AND (i.created_at < ${anchor.createdAt} OR (i.created_at = ${anchor.createdAt} AND i.id < ${anchor.id}::uuid))` : Prisma.empty} ORDER BY i.created_at DESC, i.id DESC LIMIT ${(q.limit ?? 50) + 1}`;
       const [{ count }] = await tx.$queryRaw<
         { count: bigint }[]
       >`SELECT count(*) FROM notification_inbox WHERE recipient_id=${a.userId}::uuid AND read_at IS NULL`;
@@ -169,22 +171,30 @@ export class Notifications {
       await this.own(tx, a);
       await this.sessions.authorize(tx, a, ['notification.manage']);
       if (q.unread) throw failure(400, 'INVALID_INPUT');
-      if (
-        q.after &&
-        !(await tx.notificationOutbox.findFirst({
-          where: {
-            id: q.after.toLowerCase(),
-            state: { in: ['FAILED', 'PAUSED'] },
-          },
-        }))
-      )
-        throw failure(400, 'INVALID_NOTIFICATION_CURSOR');
+      const anchor = q.after
+        ? await tx.notificationOutbox.findFirst({
+            where: {
+              id: q.after.toLowerCase(),
+              state: { in: ['FAILED', 'PAUSED'] },
+            },
+            select: { id: true, createdAt: true },
+          })
+        : null;
+      if (q.after && !anchor) throw failure(400, 'INVALID_NOTIFICATION_CURSOR');
+      // F-20.3: Chronological ordering (newest first) with deterministic tie-breaker on id.
       const rows = await tx.notificationOutbox.findMany({
         where: {
           state: { in: ['FAILED', 'PAUSED'] },
-          ...(q.after ? { id: { gt: q.after.toLowerCase() } } : {}),
+          ...(anchor
+            ? {
+                OR: [
+                  { createdAt: { lt: anchor.createdAt } },
+                  { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+                ],
+              }
+            : {}),
         },
-        orderBy: { id: 'asc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: (q.limit ?? 50) + 1,
         select: {
           id: true,
@@ -248,6 +258,48 @@ export class Notifications {
           targetId: id,
           requestId,
           reason,
+        });
+        return { status: 204 };
+      },
+    });
+  }
+  async dismiss(
+    a: AccessContext,
+    id: string,
+    reason: string,
+    key: string | undefined,
+    requestId: string,
+  ) {
+    await this.commands.run({
+      access: a,
+      key,
+      action: 'notification.manage',
+      operation: 'notifications.dismiss',
+      args: [id, reason],
+      write: async (tx) => {
+        const [row] = await tx.$queryRaw<
+          { state: string; channel: string }[]
+        >`SELECT state,channel FROM notification_outbox WHERE id=${id}::uuid FOR NO KEY UPDATE`;
+        if (!row) throw failure(404, 'NOTIFICATION_NOT_FOUND');
+        if (!['PAUSED', 'FAILED'].includes(row.state))
+          throw failure(409, 'NOTIFICATION_NOT_DISMISSIBLE');
+        await tx.notificationOutbox.update({
+          where: { id },
+          data: {
+            state: 'SUPPRESSED',
+            leaseId: null,
+            leaseUntil: null,
+            failureCode: null,
+          },
+        });
+        await audit(tx, {
+          actorId: a.userId,
+          action: 'NOTIFICATION_REPLAYED',
+          targetType: 'NOTIFICATION',
+          targetId: id,
+          requestId,
+          reason,
+          redactedDetails: { outcome: 'DISMISSED_TO_SUPPRESSED', previousState: row.state },
         });
         return { status: 204 };
       },
@@ -324,9 +376,10 @@ export class Notifications {
       if (current?.state !== 'LEASED' || current.lease_id !== job.lease_id)
         return;
       const now = await databaseTime(tx);
-      if (current.channel === 'IN_APP' && !suppressed) {
+      let finalSuppressed = suppressed;
+      if (current.channel === 'IN_APP' && !finalSuppressed) {
         // Recipient state is checked again under identity lock before creating visible data.
-        // The source contains no sensitive payload even if account disable races this step.
+        // F-20.2: Concurrently disabled/unverified recipients transition to SUPPRESSED, never TRANSPORT_FAILED.
         const active = await tx.user.findFirst({
           where: {
             id: job.recipient_id,
@@ -340,9 +393,11 @@ export class Notifications {
             skipDuplicates: true,
           });
           success = true;
+        } else {
+          finalSuppressed = true;
         }
       }
-      const state = suppressed
+      const state = finalSuppressed
         ? 'SUPPRESSED'
         : paused
           ? 'PAUSED'

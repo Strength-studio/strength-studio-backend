@@ -76,6 +76,28 @@ export function useOperations(actor: Actor) {
       RATE_LIMITED: "Too many requests. Wait a moment and retry.",
       RETRY_TRANSACTION:
         "The operation is busy. Retry the original request to confirm its result.",
+      BOOKING_ATTENDANCE_VERIFIED:
+        "Attendance for this booking is already verified, so the booking cannot be cancelled.",
+      CLIENT_NOT_ACTIVE:
+        "This Client account is not active. Review account status before booking or purchasing.",
+      SESSION_CANCELLED:
+        "This scheduled session is cancelled and cannot accept bookings.",
+      SCHEDULE_START_IN_PAST:
+        "Choose a future scheduled session.",
+      SLOT_FULL:
+        "This session has reached capacity.",
+      BOOKING_ALREADY_EXISTS:
+        "An active booking already exists for this Client on this session.",
+      BOOKING_CHANGE_PENDING:
+        "A booking change request is already awaiting review.",
+      BOOKING_CHANGE_CONFLICT:
+        "The booking state changed. Refresh before deciding.",
+      NOTIFICATION_DISMISS_CONFLICT:
+        "Only paused or failed notifications can be dismissed.",
+      INVALID_STAFF_PERMISSION:
+        "Only active Staff permissions can be granted.",
+      ACTOR_CHANGED:
+        "Your signed-in session changed in another tab. Refresh the page before retrying.",
     };
     setMessageValue(
       errors[value] ??

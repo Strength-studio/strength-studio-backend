@@ -47,9 +47,15 @@ export async function POST(request: NextRequest, { params }: Route) {
     if (action === 'login') {
       const body = await loginInput(request);
       if (!body) return reply({ code: 'INVALID_INPUT' }, 400);
+      const priorRefresh = request.cookies.get(refreshCookie)?.value;
       const result = await api('auth/login', 'POST', { body, forwardedFor });
       if (!result.ok) return reply({ code: 'SIGN_IN_FAILED' }, result.status);
-      return keepSession(await result.json());
+      const pair = await result.json();
+      // F-17: Revoke any existing Dashboard session cookie when switching accounts.
+      if (priorRefresh) {
+        await api('auth/logout', 'POST', { body: { refreshToken: priorRefresh }, forwardedFor }).catch(() => null);
+      }
+      return keepSession(pair);
     }
     const refreshToken = request.cookies.get(refreshCookie)?.value;
     if (!refreshToken) return action === 'logout' ? clearSession() : clearSession(401);

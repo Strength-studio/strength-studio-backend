@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { dateTime } from '../../lib/catalog';
 import { Actor, useOperations } from '../operations/workspace';
 type Row = {
   id: string;
@@ -106,7 +107,7 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
             {r.text && <p>{r.text}</p>}
           </div>
           <p>
-            {new Date(r.createdAt).toLocaleString()} ·{' '}
+            {dateTime(r.createdAt)} ·{' '}
             {r.state ?? (r.readAt ? 'Read' : 'Unread')}
             {r.channel ? ' · ' + r.channel : ''}
           </p>

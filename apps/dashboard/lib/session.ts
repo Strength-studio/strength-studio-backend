@@ -18,6 +18,7 @@ export type IdentityActor = {
   id: string;
   email: string;
   role: string;
+  permissions?: string[];
 };
 
 export type IdentityResult =
@@ -134,7 +135,18 @@ export function resolveIdentity(token: string, forwardedFor?: string): Promise<I
     const body = await response.json();
     return {
       ok: true,
-      actor: { id: body.id, email: body.email, role: body.role },
+      actor: {
+        id: body.id,
+        email: body.email,
+        role: body.role,
+        ...(Array.isArray(body.permissions)
+          ? {
+              permissions: body.permissions.filter(
+                (p: unknown): p is string => typeof p === 'string',
+              ),
+            }
+          : {}),
+      },
     };
   })().finally(() => {
     if (inFlightIdentities.get(digest) === flight) {

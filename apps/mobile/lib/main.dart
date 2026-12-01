@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -106,6 +108,15 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     setState(() => obscured = state != AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed && widget.api != null) {
+      if (widget.api!.signedIn) {
+        unawaited(widget.api!.revalidateSession());
+      } else if (!restoring &&
+          error is ApiFailure &&
+          (error as ApiFailure).code == 'SERVER_UNAVAILABLE') {
+        unawaited(restore());
+      }
+    }
   }
 
   @override
@@ -224,13 +235,30 @@ class _LoginState extends State<Login> {
   }
 
   Future<void> login() async {
+    final trimmedEmail = email.text.trim();
+    if (trimmedEmail.isEmpty ||
+        !trimmedEmail.contains('@') ||
+        trimmedEmail.contains(' ')) {
+      setState(() {
+        error = const ApiFailure('INVALID_EMAIL');
+        recoveryRecorded = false;
+      });
+      return;
+    }
+    if (password.text.isEmpty) {
+      setState(() {
+        error = const ApiFailure('PASSWORD_REQUIRED');
+        recoveryRecorded = false;
+      });
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
       recoveryRecorded = false;
     });
     try {
-      await widget.api.login(email.text, password.text);
+      await widget.api.login(trimmedEmail, password.text);
     } catch (e) {
       if (mounted) setState(() => error = e);
     } finally {

@@ -147,18 +147,18 @@ export class ClientWorkflows {
       const scope = admin
         ? Prisma.sql`AND d.id IS NULL`
         : Prisma.sql`AND r.client_id=${a.userId}::uuid`;
-      if (
-        q.after &&
-        !(
-          await tx.$queryRaw<
-            unknown[]
-          >`SELECT r.id FROM booking_change_request r LEFT JOIN booking_change_decision d ON d.request_id=r.id WHERE r.id=${q.after.toLowerCase()}::uuid ${scope}`
-        ).length
-      )
-        throw failure(400, 'INVALID_BOOKING_CURSOR');
+      const anchor = q.after
+        ? (
+            await tx.$queryRaw<
+              { id: string; createdAt: Date }[]
+            >`SELECT r.id, r.created_at AS "createdAt" FROM booking_change_request r LEFT JOIN booking_change_decision d ON d.request_id=r.id WHERE r.id=${q.after.toLowerCase()}::uuid ${scope}`
+          )[0]
+        : undefined;
+      if (q.after && !anchor) throw failure(400, 'INVALID_BOOKING_CURSOR');
+      // F-20.3: Chronological ordering (newest first) with deterministic id tie-breaker.
       const rows = await tx.$queryRaw<
         Record<string, unknown>[]
-      >`SELECT r.id,r.booking_id AS "bookingId",r.client_id AS "clientId",cp.display_name AS "clientDisplayName",r.kind,r.target_session_id AS "targetSessionId",r.reason,r.created_at AS "createdAt",b.membership_id AS "membershipId",b.scheduled_session_id AS "sourceSessionId",s.starts_at AS "sourceStartsAt",t.starts_at AS "targetStartsAt",COALESCE(d.decision,'PENDING') AS status,d.replacement_booking_id AS "replacementBookingId" FROM booking_change_request r JOIN booking b ON b.id=r.booking_id JOIN client_profile cp ON cp.user_id=r.client_id JOIN scheduled_session s ON s.id=b.scheduled_session_id LEFT JOIN scheduled_session t ON t.id=r.target_session_id LEFT JOIN booking_change_decision d ON d.request_id=r.id WHERE true ${scope} ${q.after ? Prisma.sql`AND r.id>${q.after.toLowerCase()}::uuid` : Prisma.empty} ORDER BY r.id LIMIT ${(q.limit ?? 50) + 1}`;
+      >`SELECT r.id,r.booking_id AS "bookingId",r.client_id AS "clientId",cp.display_name AS "clientDisplayName",r.kind,r.target_session_id AS "targetSessionId",r.reason,r.created_at AS "createdAt",b.membership_id AS "membershipId",b.scheduled_session_id AS "sourceSessionId",s.starts_at AS "sourceStartsAt",t.starts_at AS "targetStartsAt",COALESCE(d.decision,'PENDING') AS status,d.replacement_booking_id AS "replacementBookingId" FROM booking_change_request r JOIN booking b ON b.id=r.booking_id JOIN client_profile cp ON cp.user_id=r.client_id JOIN scheduled_session s ON s.id=b.scheduled_session_id LEFT JOIN scheduled_session t ON t.id=r.target_session_id LEFT JOIN booking_change_decision d ON d.request_id=r.id WHERE true ${scope} ${anchor ? Prisma.sql`AND (r.created_at < ${anchor.createdAt} OR (r.created_at = ${anchor.createdAt} AND r.id < ${anchor.id}::uuid))` : Prisma.empty} ORDER BY r.created_at DESC, r.id DESC LIMIT ${(q.limit ?? 50) + 1}`;
       return {
         items: rows.slice(0, q.limit ?? 50),
         nextCursor:
@@ -226,14 +226,21 @@ export class ClientWorkflows {
       write: async (tx) => {
         const row = await this.locked(tx, id, target);
         await this.sessions.authorize(tx, ctx.access, ['booking.request']);
-        this.assertChangeable(row, await databaseTime(tx));
+        const now = await databaseTime(tx);
+        this.assertChangeable(row, now);
         if (target === row.scheduledSessionId)
           throw failure(400, 'INVALID_BOOKING_CHANGE');
         const [pending] = await tx.$queryRaw<
           unknown[]
         >`SELECT r.id FROM booking_change_request r WHERE r.booking_id=${id}::uuid AND NOT EXISTS(SELECT 1 FROM booking_change_decision d WHERE d.request_id=r.id)`;
         if (pending) throw failure(409, 'BOOKING_CHANGE_PENDING');
-        if (target) await this.bookings.session(tx, target);
+        if (target) {
+          const targetSession = await this.bookings.session(tx, target);
+          if (targetSession.cancelledAt)
+            throw failure(409, 'SESSION_CANCELLED');
+          if (targetSession.startsAt <= now)
+            throw failure(409, 'SCHEDULE_START_IN_PAST');
+        }
         const changeId = randomUUID(),
           event = await audit(tx, {
             actorId: ctx.access.userId,

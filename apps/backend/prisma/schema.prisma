@@ -627,6 +627,8 @@ model Booking {
 
 enum AttendanceOutcome {
   ATTENDED
+  NO_SHOW
+  RETRACTED
 
   @@map("attendance_outcome")
 }
@@ -641,6 +643,8 @@ model SessionAttendance {
   servedSessionType SessionType @relation(fields: [servedSessionTypeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   participants AttendanceParticipant[]
 
+    @@index([servedCoachId], map: "session_attendance_served_coach_id_idx")
+  @@index([servedSessionTypeId], map: "session_attendance_served_session_type_id_idx")
   @@map("session_attendance")
 }
 
@@ -668,6 +672,8 @@ model AttendanceRevision {
   reviewDecision AttendanceReviewDecision?
 
   @@unique([bookingId, revision])
+    @@index([bookingId], map: "attendance_revision_booking_id_idx")
+  @@index([submittedById], map: "attendance_revision_submitted_by_id_idx")
   @@map("attendance_revision")
 }
 
@@ -735,6 +741,7 @@ model Payment {
 
   @@index([clientId])
   @@index([recordedById])
+    @@index([verifiedById], map: "payment_verified_by_idx")
   @@map("payment")
 }
 
@@ -858,6 +865,8 @@ model ClientCoachAssignment {
 
   @@index([clientId, assignedAt])
   @@index([coachId, endedAt])
+  @@index([assignedBy], map: "client_coach_assignment_assigned_by_idx")
+  @@index([endedBy], map: "client_coach_assignment_ended_by_idx")
   @@map("client_coach_assignment")
 }
 
@@ -913,7 +922,7 @@ model AttendanceVerification {
   membershipId String @map("membership_id") @db.Uuid
   adminId String @map("admin_id") @db.Uuid
   scheduleRevision Int @map("schedule_revision")
-  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamptz(6)
+  verifiedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("verified_at") @db.Timestamptz(6)
   policyRef String @map("policy_ref")
   booking          Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   revision AttendanceRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -940,7 +949,7 @@ model EntitlementEntry {
   auditId String @map("audit_id") @db.Uuid
   policyRef String @map("policy_ref")
   reason String? @db.VarChar(1000)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -963,7 +972,7 @@ model InstallmentPlan {
  actorId String @map("actor_id") @db.Uuid
  agreementEvidence String @map("agreement_evidence") @db.VarChar(2000)
  auditId String @unique @map("audit_id") @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   audit             AuditLog      @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -982,7 +991,7 @@ model Installment {
  originalDueOn DateTime @map("original_due_on") @db.Date
   scheduledAmount Decimal                  @map("scheduled_amount") @db.Decimal(19, 4)
  currency String @default("SAR") @db.VarChar(3)
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   plan            InstallmentPlan          @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
  dueRevisions InstallmentDueRevision[]
@@ -1005,7 +1014,7 @@ model InstallmentDueRevision {
  reason String @db.VarChar(500)
  actorId String @map("actor_id") @db.Uuid
  auditId String @unique @map("audit_id") @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   installment   Installment @relation(fields: [installmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   audit         AuditLog    @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1019,7 +1028,7 @@ model FinanceAccount {
   clientId    String                @id @map("client_id") @db.Uuid
  currency String @default("SAR") @db.VarChar(3)
   lockVersion Int                   @default(0) @map("lock_version")
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
   creditLots  CreditLot[]
   corrections FinancialCorrection[]
@@ -1032,7 +1041,7 @@ model FinanceAccount {
 
 model ReceiptNamespace {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   code       String                 @unique @db.VarChar(40)
   label      String                 @db.VarChar(120)
   method       PaymentMethod
@@ -1049,7 +1058,7 @@ model ReceiptNamespace {
 
 model PaymentIdentityClaim {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   namespaceId String           @map("namespace_id") @db.Uuid
   identifier  String           @db.VarChar(200)
   paymentId     String   @map("payment_id") @db.Uuid
@@ -1063,7 +1072,7 @@ model PaymentIdentityClaim {
 
 model PaymentAuthorization {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   paymentId               String   @unique @map("payment_id") @db.Uuid
  actorId String @map("actor_id") @db.Uuid
  auditId String @unique @map("audit_id") @db.Uuid
@@ -1078,7 +1087,7 @@ model PaymentAuthorization {
 
 model CreditLot {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   clientId String @map("client_id") @db.Uuid
   kind      String         @db.VarChar(12)
   paymentId String?        @map("payment_id") @db.Uuid
@@ -1100,7 +1109,7 @@ model CreditLot {
 
 model FinancialCorrection {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   clientId String @map("client_id") @db.Uuid
   kind                    String                @db.VarChar(32)
   amount                  Decimal               @map("amount") @db.Decimal(19, 4)
@@ -1138,7 +1147,7 @@ model FinancialCorrection {
 
 model CorrectionInitiation {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   correctionId String              @unique @map("correction_id") @db.Uuid
  actorId String @map("actor_id") @db.Uuid
   reason       String              @db.VarChar(1000)
@@ -1153,7 +1162,7 @@ model CorrectionInitiation {
 
 model CorrectionDecision {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   correctionId String              @unique @map("correction_id") @db.Uuid
  actorId String @map("actor_id") @db.Uuid
   reason       String              @db.VarChar(1000)
@@ -1169,7 +1178,7 @@ model CorrectionDecision {
 
 model RefundCase {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   clientId String @map("client_id") @db.Uuid
   paymentId     String   @map("payment_id") @db.Uuid
   creditLotId     String?            @map("credit_lot_id") @db.Uuid
@@ -1197,7 +1206,7 @@ model RefundCase {
 
 model RefundDecision {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   refundId  String     @unique @map("refund_id") @db.Uuid
   decision  String     @db.VarChar(12)
   amount    Decimal    @map("amount") @db.Decimal(19, 4)
@@ -1214,7 +1223,7 @@ model RefundDecision {
 
 model RefundExecution {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   refundId   String        @unique @map("refund_id") @db.Uuid
   claimToken String        @unique @default(dbgenerated("gen_random_uuid()")) @map("claim_token") @db.Uuid
   method       PaymentMethod
@@ -1230,7 +1239,7 @@ model RefundExecution {
 
 model RefundResolution {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   refundId                String        @map("refund_id") @db.Uuid
   state                   String        @db.VarChar(12)
   actualAmount            Decimal       @map("actual_amount") @db.Decimal(19, 4)
@@ -1253,7 +1262,7 @@ model RefundResolution {
 
 model FinanceEntry {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
   clientId String @map("client_id") @db.Uuid
  currency String @default("SAR") @db.VarChar(3)
   kind                    String                @db.VarChar(32)
@@ -1298,6 +1307,7 @@ model FinanceEntry {
   @@index([refundId])
   @@index([originalAllocationId])
  @@index([actorId])
+    @@index([originalEntryId], map: "finance_entry_original_entry_id_idx")
   @@map("finance_entry")
 }
 
@@ -1314,16 +1324,17 @@ model NotificationOutbox {
  channel String @db.VarChar(12)
  state String @db.VarChar(12)
  attempts Int @default(0)
- availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+ availableAt DateTime @default(dbgenerated("clock_timestamp()")) @map("available_at") @db.Timestamptz(6)
  leaseId String? @map("lease_id") @db.Uuid
  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
  failureCode String? @map("failure_code") @db.VarChar(40)
  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  @@unique([auditId,recipientId,channel])
  @@index([state,availableAt,createdAt,id],map:"notification_dispatch")
  @@index([recipientId,id],map:"notification_recipient")
- @@map("notification_outbox")
+   @@index([createdAt(sort: Desc), id(sort: Desc)], map: "notification_outbox_created_idx")
+  @@map("notification_outbox")
 }
 model NotificationInbox {
  source NotificationOutbox @relation(fields:[id],references:[id],onDelete:Restrict,onUpdate:NoAction)
@@ -1331,16 +1342,17 @@ model NotificationInbox {
  id String @id @db.Uuid
  recipientId String @map("recipient_id") @db.Uuid
  readAt DateTime? @map("read_at") @db.Timestamptz(6)
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  @@index([recipientId,id],map:"notification_inbox_page")
- @@map("notification_inbox")
+   @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)], map: "notification_inbox_recipient_created_idx")
+  @@map("notification_inbox")
 }
 model NotificationPreference {
  user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  userId String @id @map("user_id") @db.Uuid
  locale String @default("en") @db.VarChar(2)
  emailEnabled Boolean @default(false) @map("email_enabled")
- updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
  @@map("notification_preference")
 }
 
@@ -1358,10 +1370,12 @@ model BookingChangeRequest {
  targetSessionId String? @map("target_session_id") @db.Uuid
  reason String @db.VarChar(500)
  auditId String @unique @map("audit_id") @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  @@index([clientId,id],map:"booking_change_own")
  @@index([bookingId,id],map:"booking_change_source")
- @@map("booking_change_request")
+   @@index([targetSessionId], map: "booking_change_request_target_session_id_idx")
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "booking_change_request_created_idx")
+  @@map("booking_change_request")
 }
 model BookingChangeDecision {
  request BookingChangeRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
@@ -1376,7 +1390,7 @@ model BookingChangeDecision {
  actorId String @map("actor_id") @db.Uuid
  reason String @db.VarChar(500)
  auditId String @unique @map("audit_id") @db.Uuid
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  @@index([actorId],map:"booking_change_decision_actor")
  @@map("booking_change_decision")
 }
@@ -1387,7 +1401,7 @@ model OperationalExport {
  auditId String @unique @map("audit_id") @db.Uuid
  kind String @db.VarChar(12)
  content Json @db.JsonB
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  @@index([actorId,id],map:"operational_export_actor")

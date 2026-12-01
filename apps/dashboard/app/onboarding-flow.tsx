@@ -72,8 +72,7 @@ export function OnboardingFlow({ step }: { step: 'setup' | 'verify' | 'password'
       <label>New password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required disabled={!ready || busy} /></label>
       <button className="button primary" disabled={!ready || busy}>Complete setup</button>
     </form>}
-    {done && <p role="status">{doneAction === 'password' ? 'Your account is active. Sign in to continue.' : 'If this request is eligible, verification email delivery has been queued. Check your email.'}</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice ? <p role="status">{notice}</p> : done && <p role="status">{doneAction === 'password' ? 'Your account is active. Sign in to continue.' : 'If this request is eligible, verification email delivery has been queued. Check your email.'}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <a className="button quiet" href="/">Sign in</a>
     {step !== 'password' && <p>A used or expired email proof can be replaced below. An expired unused setup link requires Admin reissue.</p>}

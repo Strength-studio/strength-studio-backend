@@ -149,6 +149,40 @@ export class SchedulingService {
         await tx.scheduledSession.update({ where: { id: sessionId }, data: {
           cancelledAt: now, cancellationReason: dto.reason, updatedAt: now, revision: { increment: 1 },
         } });
+        // F-18: Close open booking change requests on bookings of this session or targeting this session.
+        // Preserve booking.status on the cancelled session so historical status and race semantics remain intact,
+        // while notification_enqueue() notifies all affected booked Clients via SCHEDULED_SESSION_CANCELLED.
+        const openChanges = await tx.bookingChangeRequest.findMany({
+          where: {
+            decision: null,
+            OR: [
+              { targetSessionId: sessionId },
+              { source: { scheduledSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } },
+            ],
+          },
+          select: { id: true },
+        });
+        for (const change of openChanges) {
+          const closeReason = 'Superseded by scheduled session cancellation';
+          const closeEvent = await audit(tx, {
+            actorId: ctx.access.userId,
+            requestId: ctx.requestId,
+            action: AuditAction.BOOKING_CHANGE_DECIDED,
+            targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
+            targetId: change.id,
+            reason: closeReason,
+            redactedDetails: { decision: 'REJECTED', scheduledSessionCancelled: true },
+          });
+          await tx.bookingChangeDecision.create({
+            data: {
+              requestId: change.id,
+              decision: 'REJECTED',
+              actorId: ctx.access.userId,
+              reason: closeReason,
+              auditId: closeEvent.id,
+            },
+          });
+        }
         await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId }, dto.reason);
         return { status: 204 };
       },

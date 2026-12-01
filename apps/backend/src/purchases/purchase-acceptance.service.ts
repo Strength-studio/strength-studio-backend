@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { AccountState, AuditAction, AuditTarget, Prisma, PurchaseType, Role } from '@prisma/client';
+import { unitBalance } from '../entitlements/entitlement.service';
 import { AccessContext, Sessions } from '../identity/session.service';
+import { effectiveStatus, projectionFields } from '../memberships/state';
 import { audit } from '../platform/audit';
 import { Commands } from '../platform/commands';
 import { Database, databaseTime } from '../platform/database';
@@ -64,6 +66,55 @@ export class PurchaseAcceptanceService {
         const [{ terms }] = await tx.$queryRaw<{ terms: Prisma.InputJsonObject }[]>`
           SELECT public.purchase_terms_for_version(${packageVersionId}::uuid) AS terms`;
         const acceptedAt = await databaseTime(tx);
+        // F-11: Allow repeat renewal purchases once all prior purchases of this packageVersionId
+        // are expired, terminated, or exhausted (0 session balance and 0 active commitments),
+        // while still preventing duplicate active/pending purchases under targetUser lock.
+        const priorPurchases = await tx.purchase.findMany({
+          where: { clientId, packageVersionId, type },
+          select: {
+            id: true,
+            membership: {
+              select: {
+                id: true,
+                initialSessionAllowance: true,
+                ...projectionFields,
+              },
+            },
+          },
+        });
+        for (const prior of priorPurchases) {
+          const m = prior.membership;
+          if (!m) {
+            throw failure(
+              409,
+              complimentary
+                ? 'COMPLIMENTARY_ACCEPTANCE_EXISTS'
+                : 'POSITIVE_PRICE_ACCEPTANCE_EXISTS',
+            );
+          }
+          const st = effectiveStatus(m, acceptedAt);
+          if (st === 'EXPIRED' || st === 'TERMINATED') continue;
+          if (st === 'ACTIVE' && m.initialSessionAllowance !== null) {
+            const [bal, commitments] = await Promise.all([
+              unitBalance(tx, m.id),
+              tx.booking.count({
+                where: {
+                  membershipId: m.id,
+                  status: 'CONFIRMED',
+                  scheduledSession: { cancelledAt: null },
+                  verification: null,
+                },
+              }),
+            ]);
+            if (bal <= 0 && commitments === 0) continue;
+          }
+          throw failure(
+            409,
+            complimentary
+              ? 'COMPLIMENTARY_ACCEPTANCE_EXISTS'
+              : 'POSITIVE_PRICE_ACCEPTANCE_EXISTS',
+          );
+        }
         const purchase = await tx.purchase.create({
           data: {
             clientId, packageVersionId, type, acceptedById: access.userId,

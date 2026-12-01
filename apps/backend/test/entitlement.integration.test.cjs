@@ -441,7 +441,9 @@ for (const state of [
         await db.membership.update({
           where: { id: f.membership.id },
           data: {
-            suspendedFrom: new Date(riyadhDate(new Date()) + 'T00:00:00Z'),
+            suspendedFrom: new Date(
+              riyadhDate(f.session.startsAt) + 'T00:00:00Z',
+            ),
           },
         });
       if (state === 'terminated')

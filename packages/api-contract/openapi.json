@@ -818,6 +818,52 @@
         ]
       }
     },
+    "/api/v1/notifications/{id}/dismiss": {
+      "post": {
+        "operationId": "NotificationController_dismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationReplayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/api/v1/finance/purchases": {
       "get": {
         "operationId": "FinanceController_list",
@@ -10271,7 +10317,9 @@
           "outcome": {
             "type": "string",
             "enum": [
-              "ATTENDED"
+              "ATTENDED",
+              "NO_SHOW",
+              "RETRACTED"
             ],
             "nullable": true
           },
@@ -10354,7 +10402,9 @@
           "outcome": {
             "type": "string",
             "enum": [
-              "ATTENDED"
+              "ATTENDED",
+              "NO_SHOW",
+              "RETRACTED"
             ]
           },
           "submissionKind": {
@@ -10474,7 +10524,9 @@
           "outcome": {
             "type": "string",
             "enum": [
-              "ATTENDED"
+              "ATTENDED",
+              "NO_SHOW",
+              "RETRACTED"
             ]
           }
         },
@@ -10525,7 +10577,8 @@
           "outcome": {
             "type": "string",
             "enum": [
-              "ATTENDED"
+              "ATTENDED",
+              "NO_SHOW"
             ]
           }
         },

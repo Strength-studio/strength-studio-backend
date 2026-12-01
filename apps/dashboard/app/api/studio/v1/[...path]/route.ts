@@ -101,6 +101,12 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
     if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
     let options: Parameters<typeof api>[2] = { token, query };
     if (method !== 'GET') {
+      // F-17: Enforce X-Studio-Actor fencing on legacy write relays whenever supplied.
+      if (request.headers.has('x-studio-actor')) {
+        const identity = await resolveIdentity(token);
+        if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+        if (identity.actor.id !== request.headers.get('x-studio-actor')) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      }
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request, booking === 'approve');

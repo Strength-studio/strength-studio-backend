@@ -60,7 +60,7 @@ export class RecoveryDeliveryService {
           c.expiresAt <= time ||
           c.purpose !== 'PASSWORD_RESET' ||
           c.sessionId ||
-          !['CLIENT', 'ADMIN'].includes(user.role) ||
+          !['CLIENT', 'ADMIN', 'STAFF', 'COACH'].includes(user.role) ||
           user.accountState !== 'ACTIVE' ||
           !user.emailVerifiedAt ||
           !user.passwordHash ||

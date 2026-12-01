@@ -1,31 +1,35 @@
-# Disposable backup and recovery rehearsal
+# Encrypted Backup and Restore Tooling (Disposable Test & Operational Staging)
 
-This tooling refuses production and shared development database names. It accepts
-only an explicit loopback `studio_*test_*` source and creates/drops its own unique
-`studio_restore_test_*` target. Never point it at production. Production O-12 setup
-(storage, off-VPS copy, key custody, monitoring and schedules) remains unattested.
+This tooling supports two explicit, mutually isolated scopes and **strictly refuses production**:
+
+1. **`DISPOSABLE_TEST_ONLY` (default):** Accepts only loopback `studio_*test_*` sources and creates/drops its own unique `studio_restore_test_*` target.
+2. **`STAGING_OPERATIONAL` (explicit opt-in):** Requires `STUDIO_BACKUP_SCOPE=staging`, `APP_ENV=staging`, and `STUDIO_BACKUP_EXPECTED_DB` containing a `staging` segment (refusing any `prod`/`production`/`live` token in DB name or host). Verifies both URL DB match and live server-side `SELECT current_database()` before dump/restore. Supports `--target-db <staging_target> --keep-target --post-restore-sanitize` for verified staging restore and application startup qualification (refusing in-place overwrite of the active source DB and refusing `--keep-target` without `--post-restore-sanitize`).
+
+Never point this tooling at production. Production **O-12** setup (off-VPS storage provider, key custody, monitoring, alerting, and scheduled restore drills) remains separate and unattested.
 
 Prerequisites: PostgreSQL 17 client tools on PATH, Python 3 and `cryptography`
-(pinned rehearsal dependency: 50.0.2; install `-r infra/backup/requirements.txt`). Keep the source connection and 32-byte encryption key
+(pinned dependency: 50.0.2; install `-r infra/backup/requirements.txt`). Keep the source connection and 32-byte encryption key
 outside the repository. Set `STUDIO_BACKUP_DATABASE_URL` in the process environment
-from a private test configuration; do not put a URL/password in CLI arguments or logs.
-Set `STUDIO_BACKUP_KEY_FILE` to a private 0600 binary key file, then:
+from a private configuration; do not put a URL/password in CLI arguments or logs.
+Set `STUDIO_BACKUP_KEY_FILE` to a private `0600` binary key file, then:
 
 ```sh
+# Disposable rehearsal (default):
 python3 infra/backup/studio_backup.py backup --directory /private/rehearsal-archives
 python3 infra/backup/studio_backup.py restore --archive /private/rehearsal-archives/studio-TIMESTAMP-ID.bak.gcm
 python3 infra/backup/studio_backup.py retention --directory /private/rehearsal-archives
+
+# Operational staging backup & sanitized restore:
+STUDIO_BACKUP_SCOPE=staging APP_ENV=staging STUDIO_BACKUP_EXPECTED_DB=strength_studio_staging \
+  python3 infra/backup/studio_backup.py backup --directory /private/staging-archives
+
+STUDIO_BACKUP_SCOPE=staging APP_ENV=staging STUDIO_BACKUP_EXPECTED_DB=strength_studio_staging \
+  python3 infra/backup/studio_backup.py restore \
+    --archive /private/staging-archives/studio-TIMESTAMP-ID.bak.gcm \
+    --target-db strength_studio_restore_staging --keep-target --post-restore-sanitize
 ```
 
-The backup uses pg_dump's custom-format snapshot and AES-256-GCM authenticated
-encryption. Only ciphertext is streamed to the archive. The authenticated manifest records its
-SHA-256, scope, post-dump source counts and ledger/financial totals. Use an idle disposable fixture for the
-count-comparison rehearsal; post-dump counts are not a claim of snapshot consistency
-under concurrent writes. Authenticated decryption completes before restore or target
-database creation. Temporary verified plaintext exists only inside a private temporary
-directory and is removed on exit. A restore restores schema/data/privileges, compares
-source counts/totals and runtime append-only privileges, then drops only the exact generated target database. Wrong keys and
-modified archives fail before any database creation. Preserve original archives/keys.
+The backup uses `pg_dump --format=custom --no-owner` with AES-256-GCM authenticated encryption. Only ciphertext is streamed to the archive. The HMAC-authenticated manifest records its SHA-256, scope, post-dump source counts, and ledger/financial totals. On restore, AES-256-GCM tag verification (`decrypt.finalize()`) completes **entirely in memory** before any plaintext touches disk or any target database is created. `--post-restore-sanitize` revokes all active `auth_session` rows, pauses pending/leased `notification_outbox` rows, and safely fails in-flight `onboarding_delivery`/`recovery_delivery` rows (clearing ciphertext) after verifying exact pre-sanitization row-count, ledger/financial-total, and `studio_api` append-only ACL parity. Retention evaluation verifies `manifestMac` whenever `STUDIO_BACKUP_KEY_FILE` is set or `STUDIO_BACKUP_SCOPE=staging`.
 
 Retention is **dry-run only**: latest per 30 distinct days, 12 ISO weeks and 12 months;
 union the selections. No archives are deleted. Production jobs must be reviewed and

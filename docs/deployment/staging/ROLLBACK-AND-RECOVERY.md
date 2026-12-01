@@ -1,6 +1,6 @@
 # Strength Studio — Staging Rollback, Recovery & Backup Boundaries
 
-> **Scope Notice:** This runbook covers **isolated staging** application rollback, database restore boundaries, and partial `F-15` staging storage/key-custody hygiene. Full production disaster recovery (`O-12`, off-VPS automated replication, alerting, and measured RPO/RTO drills) remains assigned to **S17-D5** and is **not** claimed complete here.
+> **Scope Notice:** This runbook covers **isolated staging** application rollback, operational staging encrypted backup/restore (`infra/backup/studio_backup.py` in `STUDIO_BACKUP_SCOPE=staging` mode), and post-restore sanitization. Full production disaster recovery (`O-12`, off-VPS automated replication, alerting, and measured production RPO/RTO drills) remains bound to Owner Policy **O-12** and is **not** claimed complete here.
 
 ---
 
@@ -53,10 +53,19 @@ Before restoring any staging snapshot:
    ```bash
    docker compose -f compose.staging.yml --env-file /etc/strength-studio-staging/staging.env stop backend dashboard
    ```
-2. **Restore into a clean target database** (verify encrypted archive integrity / checksum / MAC before creating the target DB; note `infra/backup/studio_backup.py` currently enforces disposable test DB naming until full `S17-D5` / `O-12` commissioning).
-3. **Mandatory Post-Restore Safety Actions (BEFORE restarting `backend`):**
-   - **Revoke resurrected sessions:** Expire all restored active rows in `auth_session` (`UPDATE auth_session SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL;`) so tokens revoked after the backup timestamp cannot be replayed.
-   - **Prevent duplicate deliveries from restored outboxes:** Before re-enabling `STAGING_WORKERS_ENABLED=true`, inspect and pause or mark stale pending rows in `notification_outbox`, `onboarding_delivery`, and `recovery_delivery` (clearing `ciphertext` on obsolete proofs) so the worker does not re-emit already-sent notifications or stale links.
+2. **Restore into a clean target database using operational staging mode:**
+   ```bash
+   STUDIO_BACKUP_SCOPE=staging APP_ENV=staging STUDIO_BACKUP_EXPECTED_DB=strength_studio_staging \
+     python3 infra/backup/studio_backup.py restore \
+       --archive /private/staging-archives/studio-TIMESTAMP-ID.bak.gcm \
+       --target-db strength_studio_restore_staging \
+       --keep-target \
+       --post-restore-sanitize
+   ```
+   `studio_backup.py` verifies `manifestMac`, archive SHA-256, and AES-256-GCM tag in memory before creating the target DB or writing plaintext, verifies row counts, financial/entitlement totals, and `studio_api` append-only ACLs, and executes automated post-restore sanitization (Step 3).
+3. **Mandatory Post-Restore Safety Actions (automated by `--post-restore-sanitize` BEFORE restarting `backend`):**
+   - **Revoke resurrected sessions:** Expires all restored active rows in `auth_session` (`UPDATE auth_session SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL;`) so tokens revoked after the backup timestamp cannot be replayed.
+   - **Prevent duplicate deliveries from restored outboxes:** Pauses `PENDING`/`LEASED` rows in `notification_outbox` and fails unaccepted `onboarding_delivery`/`recovery_delivery` rows (clearing `ciphertext`) before re-enabling `STAGING_WORKERS_ENABLED=true`.
    - **Rotate keys if compromise triggered the restore:** Rotate `AUTH_SIGNING_KEY`, `ONBOARDING_DELIVERY_KEY`, and `DASHBOARD_CSRF_KEY` in `/etc/strength-studio-staging/staging.env` (`0600`). Note that rotating `ONBOARDING_DELIVERY_KEY` invalidates in-flight encrypted `onboarding_delivery`/`recovery_delivery` rows (fail them safely before restart).
 4. **Restart `backend` and `dashboard`**, then run the post-startup verification checklist in `DEPLOYMENT-RUNBOOK.md`.
 

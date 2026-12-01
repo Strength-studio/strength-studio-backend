@@ -37,8 +37,7 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
     [from, setFrom] = useState(''),
     [until, setUntil] = useState(''),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [retry, setRetry] = useState<CatalogWrite>();
+    [message, setMessage] = useState('');
   async function load(after?: string) {
     setBusy(true);
     setMessage('');
@@ -75,20 +74,9 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
         intent ? JSON.parse(intent.body) : undefined,
       );
       if (!result) return;
-      setRetry(undefined);
       await load();
       setMessage(
         'Attendance verified. The exact membership was updated atomically.',
-      );
-    } catch (e) {
-      if (e instanceof CatalogError && e.status === 401)
-        window.location.replace('/?session=expired');
-      setRetry(intent);
-      setMessage(
-        e instanceof CatalogError
-          ? e.code +
-              ' · No partial verification or debit was committed. Refresh to review the current state.'
-          : 'The result could not be confirmed. Retry the same request.',
       );
     } finally {
       setBusy(false);

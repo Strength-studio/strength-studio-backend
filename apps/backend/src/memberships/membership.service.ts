@@ -281,11 +281,22 @@ export class MembershipService {
           update.suspendedFrom = start;
           update.resumeOn = resume;
         } else if (kind === 'resume') {
-          if (status !== 'SUSPENDED' || row.resumeOn !== null)
+          const hasScheduledSuspension =
+            !!row.suspendedFrom && dateOnly(row.suspendedFrom) > today;
+          if (status !== 'SUSPENDED' && !hasScheduledSuspension)
             throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
-          update.resumeOn = new Date(today + 'T00:00:00Z');
+          if (hasScheduledSuspension) {
+            update.suspendedFrom = null;
+            update.resumeOn = null;
+          } else {
+            update.resumeOn = new Date(today + 'T00:00:00Z');
+          }
         } else {
-          if (status !== 'ACTIVE' && status !== 'SUSPENDED')
+          if (
+            status !== 'ACTIVE' &&
+            status !== 'SUSPENDED' &&
+            status !== 'SCHEDULED'
+          )
             throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
           update.terminatedAt = now;
         }
@@ -324,11 +335,21 @@ export class MembershipService {
               resumeOn: update.resumeOn as Date | null,
             },
           });
-        if (kind === 'resume')
-          await tx.membershipSuspension.updateMany({
-            where: { membershipId: id, resumeOn: null },
-            data: { resumeOn: update.resumeOn as Date },
-          });
+        if (kind === 'resume') {
+          const hasScheduledSuspension =
+            !!row.suspendedFrom && dateOnly(row.suspendedFrom) > today;
+          if (hasScheduledSuspension && row.suspendedFrom) {
+            await tx.membershipSuspension.updateMany({
+              where: { membershipId: id, startsOn: row.suspendedFrom },
+              data: { resumeOn: row.suspendedFrom },
+            });
+          } else if (row.suspendedFrom) {
+            await tx.membershipSuspension.updateMany({
+              where: { membershipId: id, startsOn: row.suspendedFrom },
+              data: { resumeOn: update.resumeOn as Date },
+            });
+          }
+        }
         const updated = await tx.membership.update({
           where: { id },
           data: update,

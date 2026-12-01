@@ -57,15 +57,14 @@ export function lifecycleCovers(
 ) {
   return (
     (!m.terminatedAt || endsAt <= m.terminatedAt) &&
-    !(m.suspensions
-      ? m.suspensions.some((s) =>
-          suspensionOverlaps(
-            { suspendedFrom: s.startsOn, resumeOn: s.resumeOn },
-            startsAt,
-            endsAt,
-          ),
-        )
-      : suspensionOverlaps(m, startsAt, endsAt))
+    !suspensionOverlaps(m, startsAt, endsAt) &&
+    !(m.suspensions ?? []).some((s) =>
+      suspensionOverlaps(
+        { suspendedFrom: s.startsOn, resumeOn: s.resumeOn },
+        startsAt,
+        endsAt,
+      ),
+    )
   );
 }
 export function calendarDate(value: string) {

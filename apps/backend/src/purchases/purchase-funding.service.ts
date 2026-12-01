@@ -101,6 +101,10 @@ export class PurchaseFundingService {
         OR (a.target_type='FINANCE_ENTRY' AND a.action='FINANCE_POSTED' AND EXISTS(SELECT 1 FROM finance_entry e WHERE e.id=a.target_id AND e.purchase_id=${purchaseId}::uuid))
         OR (a.target_type = 'MEMBERSHIP' AND a.action IN ('MEMBERSHIP_ACTIVATED','MEMBERSHIP_LIFECYCLE_CHANGED') AND EXISTS (
           SELECT 1 FROM membership m WHERE m.purchase_id = ${purchaseId}::uuid AND m.id = a.target_id))
+        OR (a.target_type = 'INSTALLMENT_PLAN' AND a.action = 'INSTALLMENT_SCHEDULE_CREATED' AND EXISTS (
+          SELECT 1 FROM installment_plan ip WHERE ip.purchase_id = ${purchaseId}::uuid AND ip.id = a.target_id))
+        OR (a.target_type = 'INSTALLMENT' AND a.action = 'INSTALLMENT_DUE_REVISED' AND EXISTS (
+          SELECT 1 FROM installment i WHERE i.purchase_id = ${purchaseId}::uuid AND i.id = a.target_id))
       )`;
       const [anchor] = query.after
         ? await tx.$queryRaw<{ createdAt: Date; id: string }[]>`

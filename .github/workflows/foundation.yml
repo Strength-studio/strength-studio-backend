@@ -105,6 +105,45 @@ jobs:
           ! docker run --rm --entrypoint sh strength-studio/backend:ci-check -c 'test -f /app/.env'
           ! docker run --rm --entrypoint sh strength-studio/dashboard:ci-check -c 'test -f /app/.env'
 
+  c4-requalification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate && pnpm --filter @strength-studio/backend build
+      - name: Prepare PostgreSQL 17 client & backup dependencies
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          python -m pip install -r infra/backup/requirements.txt
+      - name: Start disposable PostgreSQL 17 for upgrade & backup qualification
+        run: |
+          cp .env.example .env
+          sed -i "s/^AUTH_SIGNING_KEY=.*/AUTH_SIGNING_KEY=$(openssl rand -hex 32)/" .env
+          sed -i "s/^DASHBOARD_CSRF_KEY=.*/DASHBOARD_CSRF_KEY=$(openssl rand -hex 32)/" .env
+          docker compose -f compose.dev.yml up -d --wait
+      - name: Gate 1 — Populated DB upgrade (main 16 -> 31 migrations) & live app boot
+        run: node --env-file=.env scripts/qualification/populated-upgrade.mjs
+      - name: Gate 2 — Operational staging encrypted backup, sanitized restore & live app boot (F-15)
+        run: node --env-file=.env scripts/qualification/staging-backup-restore.mjs
+      - name: Stop dev PostgreSQL before isolated Compose fault injection
+        if: always()
+        run: docker compose -f compose.dev.yml down -v
+      - name: Gate 3 — Isolated Docker Compose runtime fault injection & secret-leak audit
+        run: bash scripts/qualification/compose-fault-injection.sh
+
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
