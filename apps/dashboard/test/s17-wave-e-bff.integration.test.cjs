@@ -381,25 +381,15 @@ test('ADV-13: Legacy BFF routes strictly reject malformed/empty/spoofed X-Studio
 });
 
 test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx error and form edit in headless Chrome', async () => {
-  await withChrome(dashboardOrigin, 'wave-e-marker', async (browser) => {
+  const staffJar = new CookieJar();
+  await staffJar.login(users.staffGranted.normalizedEmail, '198.51.100.39');
+  await withChrome(dashboardOrigin, 'Record Client Payment (Unverified)', async (browser) => {
     const waitText = (text) =>
       browser.until(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, text);
 
-    await browser.go('/');
-    await browser.until(`document.querySelectorAll('input').length >= 2`, 'login inputs');
-    await browser.evaluate(`(() => {
-      const inputs = [...document.querySelectorAll('input')];
-      const set = (el, val) => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        setter.call(el, val);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      set(inputs[0], ${JSON.stringify(users.staffGranted.normalizedEmail)});
-      set(inputs[1], ${JSON.stringify(password)});
-      document.querySelector('button[type="submit"]').click();
-    })()`);
-    await waitText('Purchase operations');
-
+    for (const [k, v] of staffJar.map.entries()) {
+      await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    }
     await browser.go('/commercial');
     await waitText('Record Client Payment (Unverified)');
 
@@ -413,8 +403,13 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
       };
       set('input[name="clientId"]', ${JSON.stringify(users.client.id)});
       set('input[name="amount"]', 'not-a-number');
-      document.querySelector('form button[type="submit"]').click();
+      return true;
     })()`);
+    await browser.until(
+      `document.querySelector('input[name="amount"]')?.value === 'not-a-number'`,
+      'invalid amount committed',
+    );
+    await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
     await waitText('Payment could not be recorded (INVALID_INPUT)');
 
     // 2. Correct amount to "75.00" WITHOUT reloading page -> must succeed (previously froze stale payload!)
@@ -423,8 +418,13 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(el, '75.00');
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      document.querySelector('form button[type="submit"]').click();
+      return true;
     })()`);
+    await browser.until(
+      `document.querySelector('input[name="amount"]')?.value === '75.00'`,
+      'valid amount committed',
+    );
+    await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
     await waitText('status: UNVERIFIED');
   });
 });
