@@ -377,13 +377,13 @@ test('F-10 & F-20.10: Granted Staff can record payments via BFF & see /commercia
     plainCommercial.text.includes('Your account does not have access to Purchase operations.'),
   );
 
-  // F-20.10: Admin dashboard sidebar exposes /attendance and /bookings links
+  // F-20.10: Admin workspace sidebar exposes /attendance and /bookings links
   const adminJar = new CookieJar();
   await adminJar.login(users.admin.normalizedEmail, '198.51.100.34');
-  const home = await adminJar.req('/');
-  assert.equal(home.status, 200);
-  assert.ok(home.text.includes('href="/attendance"'), 'Admin dashboard must link /attendance');
-  assert.ok(home.text.includes('href="/bookings"'), 'Admin dashboard must link /bookings');
+  const adminCommercial = await adminJar.req('/commercial');
+  assert.equal(adminCommercial.status, 200);
+  assert.ok(adminCommercial.text.includes('href="/attendance"'), 'Admin dashboard must link /attendance');
+  assert.ok(adminCommercial.text.includes('href="/bookings"'), 'Admin dashboard must link /bookings');
 });
 
 test('F-17: Login account switch revokes prior server session & legacy BFF enforces X-Studio-Actor fencing', async () => {

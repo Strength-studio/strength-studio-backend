@@ -25,7 +25,7 @@ export default async function CommercialPage() {
   return <ClientHistoryBoundary>
     <aside className="sidebar"><div className="brand"><strong>Strength Studio</strong></div><nav aria-label="Studio navigation">
       <a href="/">Catalog</a><a href="/clients">Clients</a><a href="/commercial" className="active" aria-current="page">{account.role === 'ADMIN' ? 'Purchase operations' : 'Record payment'}</a>
-      {account.role === 'ADMIN' ? <a href="/purchase-funding">Purchase funding</a> : null}
+      {account.role === 'ADMIN' ? <><a href="/purchase-funding">Purchase funding</a><a href="/bookings">Bookings</a><a href="/attendance">Attendance</a></> : null}
     </nav></aside><main className="workspace-main"><div className="workspace-content">
       <header className="section-heading"><div><h1>{account.role === 'ADMIN' ? 'Purchase operations' : 'Record payment'}</h1><p>{account.role === 'ADMIN' ? 'Existing-Client purchase or SAR 0 issuance, funding review and explicit activation.' : 'Delegated Staff receipt recording only.'}</p></div></header>
       {account.role === 'ADMIN' ? <CommercialWorkspace /> : <StaffPaymentRecorder actorId={account.id} />}
