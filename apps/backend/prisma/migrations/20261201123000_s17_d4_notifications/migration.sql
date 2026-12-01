@@ -115,6 +115,34 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- F-18: Also notify Clients with active bookings when a scheduled session is cancelled.
+  IF NEW.action::text = 'SCHEDULED_SESSION_CANCELLED' THEN
+    FOR recipient, resource IN
+      SELECT DISTINCT b.client_id, b.id
+      FROM public.booking b
+      JOIN public.app_user u ON u.id = b.client_id
+      WHERE b.scheduled_session_id = NEW.target_id
+        AND b.status IN ('PENDING', 'CONFIRMED')
+        AND u.role::text = 'CLIENT'
+        AND u.account_state::text = 'ACTIVE'
+        AND u.email_verified_at IS NOT NULL
+    LOOP
+      IF EXISTS (
+        SELECT 1 FROM public.notification_preference np
+        WHERE np.user_id = recipient AND np.email_enabled = true
+      ) THEN
+        email_state := 'PAUSED';
+      ELSE
+        email_state := 'SUPPRESSED';
+      END IF;
+      INSERT INTO public.notification_outbox(audit_id, recipient_id, category, resource_id, channel, state)
+      VALUES
+        (NEW.id, recipient, 'BOOKING', resource, 'IN_APP', 'PENDING'),
+        (NEW.id, recipient, 'BOOKING', resource, 'EMAIL', email_state)
+      ON CONFLICT DO NOTHING;
+    END LOOP;
+  END IF;
+
   RETURN NEW;
 END;
 $$;

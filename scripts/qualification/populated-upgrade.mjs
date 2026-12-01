@@ -179,8 +179,8 @@ try {
     VALUES (${bookingId}::uuid, ${clientId}::uuid, ${sessionId}::uuid, ${membershipId}::uuid, 'CONFIRMED')
   `;
   await db.$executeRaw`
-    INSERT INTO public.audit_log (id, actor_id, action, target_type, target_id, request_id)
-    VALUES (${auditId}::uuid, ${adminId}::uuid, 'MEMBERSHIP_ACTIVATED', 'MEMBERSHIP', ${membershipId}::uuid, ${randomUUID()})
+    INSERT INTO public.audit_log (id, actor_id, action, target_type, target_id, request_id, redacted_details)
+    VALUES (${auditId}::uuid, ${adminId}::uuid, 'MEMBERSHIP_ACTIVATED', 'MEMBERSHIP', ${membershipId}::uuid, ${randomUUID()}, '{}'::jsonb)
   `;
 
   const [preCounts] = await db.$queryRaw`

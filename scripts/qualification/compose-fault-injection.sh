@@ -149,8 +149,8 @@ python3 -c '
 import json, sys
 a = json.load(open(sys.argv[1]))
 b = json.load(open(sys.argv[2]))
-assert "id" in a and a["id"] == b["id"], f"Idempotent collision: {a} vs {b}"
-print("[C4-COMPOSE] Fault 1 PASS: duplicate idempotent command returned identical id", a["id"])
+assert "sessionTypeId" in a and a["sessionTypeId"] == b["sessionTypeId"], f"Idempotent collision: {a} vs {b}"
+print("[C4-COMPOSE] Fault 1 PASS: duplicate idempotent command returned identical sessionTypeId", a["sessionTypeId"])
 ' "$WORK_DIR/idem1.json" "$WORK_DIR/idem2.json"
 
 # FAULT 2: PostgreSQL container restart mid-operation

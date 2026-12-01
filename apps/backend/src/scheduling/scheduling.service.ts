@@ -149,57 +149,37 @@ export class SchedulingService {
         await tx.scheduledSession.update({ where: { id: sessionId }, data: {
           cancelledAt: now, cancellationReason: dto.reason, updatedAt: now, revision: { increment: 1 },
         } });
-        // F-18: Cancel active unverified bookings on the cancelled session & close pending change requests so clients are notified.
-        const affectedBookings = await tx.booking.findMany({
+        // F-18: Close open booking change requests on bookings of this session or targeting this session.
+        // Preserve booking.status on the cancelled session so historical status and race semantics remain intact,
+        // while notification_enqueue() notifies all affected booked Clients via SCHEDULED_SESSION_CANCELLED.
+        const openChanges = await tx.bookingChangeRequest.findMany({
           where: {
-            scheduledSessionId: sessionId,
-            status: { in: ['PENDING', 'CONFIRMED'] },
-            verification: null,
+            decision: null,
+            OR: [
+              { targetSessionId: sessionId },
+              { source: { scheduledSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } },
+            ],
           },
-          select: { id: true, status: true },
+          select: { id: true },
         });
-        for (const booking of affectedBookings) {
-          await tx.booking.update({
-            where: { id: booking.id },
-            data: { status: 'CANCELLED', updatedAt: now },
-          });
-          const openChanges = await tx.bookingChangeRequest.findMany({
-            where: { bookingId: booking.id, decision: null },
-            select: { id: true },
-          });
-          for (const change of openChanges) {
-            const closeReason = 'Superseded by scheduled session cancellation';
-            const closeEvent = await audit(tx, {
-              actorId: ctx.access.userId,
-              requestId: ctx.requestId,
-              action: AuditAction.BOOKING_CHANGE_DECIDED,
-              targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
-              targetId: change.id,
-              reason: closeReason,
-              redactedDetails: { decision: 'REJECTED', scheduledSessionCancelled: true },
-            });
-            await tx.bookingChangeDecision.create({
-              data: {
-                requestId: change.id,
-                decision: 'REJECTED',
-                actorId: ctx.access.userId,
-                reason: closeReason,
-                auditId: closeEvent.id,
-              },
-            });
-          }
-          await audit(tx, {
+        for (const change of openChanges) {
+          const closeReason = 'Superseded by scheduled session cancellation';
+          const closeEvent = await audit(tx, {
             actorId: ctx.access.userId,
             requestId: ctx.requestId,
-            action: AuditAction.BOOKING_CANCELLED,
-            targetType: AuditTarget.BOOKING,
-            targetId: booking.id,
-            reason: dto.reason,
-            redactedDetails: {
-              previousStatus: booking.status,
-              status: 'CANCELLED',
-              scheduledSessionId: sessionId,
-              scheduledSessionCancelled: true,
+            action: AuditAction.BOOKING_CHANGE_DECIDED,
+            targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
+            targetId: change.id,
+            reason: closeReason,
+            redactedDetails: { decision: 'REJECTED', scheduledSessionCancelled: true },
+          });
+          await tx.bookingChangeDecision.create({
+            data: {
+              requestId: change.id,
+              decision: 'REJECTED',
+              actorId: ctx.access.userId,
+              reason: closeReason,
+              auditId: closeEvent.id,
             },
           });
         }

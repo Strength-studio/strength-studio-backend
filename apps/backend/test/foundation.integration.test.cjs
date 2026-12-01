@@ -605,7 +605,17 @@ test('complimentary acceptance rejects unauthorized actors and invalid agreement
   }));
   const write = acceptanceRequest(offer);
   const before = await acceptanceCounts();
-  await expectStatus(204, `/staff-grants/${users.staff.id}/purchase.record`, grantOptions(true));
+  // F-17: Dormant Staff grant purchase.record is rejected upfront (400 INVALID_STAFF_PERMISSION),
+  // and even a legacy DB grant row cannot authorize complimentary acceptance.
+  assert.equal(
+    (await expectStatus(400, `/staff-grants/${users.staff.id}/purchase.record`, grantOptions(true))).code,
+    'INVALID_STAFF_PERMISSION',
+  );
+  await migrator.staffGrant.upsert({
+    where: { staffUserId_permission: { staffUserId: users.staff.id, permission: 'PURCHASE_RECORD' } },
+    create: { staffUserId: users.staff.id, permission: 'PURCHASE_RECORD', changedById: users.admin.id },
+    update: { revokedAt: null, changedById: users.admin.id },
+  });
   for (const role of ['staff', 'coach', 'client']) {
     await expectStatus(403, complimentaryPath, { ...write, access: sessions[role].accessToken });
   }
@@ -1764,14 +1774,29 @@ test('purchase funding validates IDs and denies non-Admins including Staff with 
     assert.equal((await expectStatus(403, path, { access: sessions[role].accessToken })).code, 'FORBIDDEN');
   }
 
-  const grants = ['purchase.read', 'finance.read'];
+  const grants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
   try {
-    for (const grant of grants) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true));
+    for (const [grant, perm] of grants) {
+      assert.equal(
+        (await expectStatus(400, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true))).code,
+        'INVALID_STAFF_PERMISSION',
+      );
+      await migrator.staffGrant.upsert({
+        where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+        create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+        update: { revokedAt: null, changedById: users.admin.id },
+      });
+    }
     const staff = { access: sessions.staff.accessToken };
     assert.equal((await expectStatus(403, path, staff)).code, 'FORBIDDEN');
     assert.equal((await expectStatus(403, fundingPath(randomUUID()), staff)).code, 'FORBIDDEN');
   } finally {
-    for (const grant of grants) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(false));
+    for (const [, perm] of grants) {
+      await migrator.staffGrant.updateMany({
+        where: { staffUserId: users.staff.id, permission: perm },
+        data: { revokedAt: new Date(), changedById: users.admin.id },
+      });
+    }
   }
 });
 
@@ -1915,8 +1940,19 @@ test('complimentary activation reuses the pending membership and creates no fina
 test('membership activation denies unauthenticated, Staff with grants, Coach, and Client requests', async () => {
   const { purchaseId } = await allocationPurchase();
   const path = activationPath(purchaseId);
-  const assigned = ['payment.record', 'purchase.read', 'finance.read'];
-  for (const grant of assigned) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true));
+  await expectStatus(204, `/staff-grants/${users.staff.id}/payment.record`, grantOptions(true));
+  const dormantGrants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
+  for (const [grant, perm] of dormantGrants) {
+    assert.equal(
+      (await expectStatus(400, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true))).code,
+      'INVALID_STAFF_PERMISSION',
+    );
+    await migrator.staffGrant.upsert({
+      where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+      create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+      update: { revokedAt: null, changedById: users.admin.id },
+    });
+  }
   const legacy = await migrator.staffGrant.findUniqueOrThrow({
     where: { staffUserId_permission: { staffUserId: users.staff.id, permission: 'MEMBERSHIP_ACTIVATE' } },
   });
@@ -1932,7 +1968,13 @@ test('membership activation denies unauthenticated, Staff with grants, Coach, an
     assert.equal((await expectStatus(404, activationPath(randomUUID()), adminWrite({}))).code, 'PURCHASE_NOT_FOUND');
     assert.equal(await migrator.membership.count({ where: { purchaseId } }), 0);
   } finally {
-    for (const grant of assigned) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(false));
+    await expectStatus(204, `/staff-grants/${users.staff.id}/payment.record`, grantOptions(false));
+    for (const [, perm] of dormantGrants) {
+      await migrator.staffGrant.updateMany({
+        where: { staffUserId: users.staff.id, permission: perm },
+        data: { revokedAt: new Date(), changedById: users.admin.id },
+      });
+    }
   }
 });
 
@@ -2078,8 +2120,16 @@ test('scheduling authorization scopes Coaches to themselves and denies Staff eve
   assert(coaches.some(row => row.id === other.id));
   assert(!coaches.some(row => row.id === users.client.id));
 
-  for (const permission of ['schedule.read', 'schedule.manage']) {
-    await expectStatus(204, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(true));
+  for (const [permission, perm] of [['schedule.read', 'SCHEDULE_READ'], ['schedule.manage', 'SCHEDULE_MANAGE']]) {
+    assert.equal(
+      (await expectStatus(400, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(true))).code,
+      'INVALID_STAFF_PERMISSION',
+    );
+    await migrator.staffGrant.upsert({
+      where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+      create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+      update: { revokedAt: null, changedById: users.admin.id },
+    });
   }
   for (const role of ['coach', 'staff', 'client']) {
     const access = sessions[role].accessToken;
@@ -2090,8 +2140,11 @@ test('scheduling authorization scopes Coaches to themselves and denies Staff eve
     await expectStatus(403, schedulePath + '/' + sessionId + '/cancel', { ...adminWrite({ reason: 'Test' }), access });
     if (role !== 'coach') await expectStatus(403, self, { access });
   }
-  for (const permission of ['schedule.read', 'schedule.manage']) {
-    await expectStatus(204, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(false));
+  for (const perm of ['SCHEDULE_READ', 'SCHEDULE_MANAGE']) {
+    await migrator.staffGrant.updateMany({
+      where: { staffUserId: users.staff.id, permission: perm },
+      data: { revokedAt: new Date(), changedById: users.admin.id },
+    });
   }
   for (const id of [sessionId, another.sessionId]) {
     await expectStatus(204, schedulePath + '/' + id + '/cancel', adminWrite({ expectedRevision: 1, reason: 'Fixture complete' }));

@@ -7,7 +7,7 @@ const { loadConfig } = require('../dist/platform/config.js');
 const { hashPassword } = require('../dist/identity/password.js');
 const { riyadhDate, addRiyadhDays } = require('../dist/platform/riyadh-calendar.js');
 const { Notifications } = require('../dist/notifications/notification.service.js');
-const { RecoveryDelivery } = require('../dist/accounts/recovery-delivery.service.js');
+const { DeliveryWorkerService } = require('../dist/platform/delivery-worker.service.js');
 const { SandboxEmailTransport } = require('../dist/platform/sandbox-email.js');
 
 const dbName = 'studio_s17_wave_d_test_' + randomBytes(6).toString('hex');
@@ -66,7 +66,7 @@ async function setupCatalogAndClient({ sessions = 4, price = '200.00', complimen
     },
   });
   assert.equal(stRes.status, 201, JSON.stringify(stRes.body));
-  const sessionTypeId = stRes.body.id;
+  const sessionTypeId = stRes.body.sessionTypeId;
 
   const setRes = await req(`/scheduling/settings/${sessionTypeId}`, {
     method: 'PATCH',
@@ -92,8 +92,12 @@ async function setupCatalogAndClient({ sessions = 4, price = '200.00', complimen
     },
   });
   assert.equal(pkgRes.status, 201, JSON.stringify(pkgRes.body));
-  const packageId = pkgRes.body.id;
-  const packageVersionId = pkgRes.body.versionId;
+  const packageId = pkgRes.body.packageId;
+  const mgmtRes = await req(`/packages/${packageId}/management`, {
+    access: tokens.admin.accessToken,
+  });
+  assert.equal(mgmtRes.status, 200, JSON.stringify(mgmtRes.body));
+  const packageVersionId = mgmtRes.body.items[0].id;
 
   const pubRes = await req(`/packages/${packageId}/versions/${packageVersionId}/publish`, {
     method: 'POST',
@@ -121,7 +125,7 @@ async function createComplimentaryActiveMembership(clientId, catalog) {
     },
   });
   assert.equal(pur.status, 201, JSON.stringify(pur.body));
-  const act = await req(`/memberships/${pur.body.membershipId}/activate`, {
+  const act = await req(`/purchases/${pur.body.purchaseId}/activate-membership`, {
     method: 'POST',
     access: tokens.admin.accessToken,
     key: randomUUID(),
@@ -250,7 +254,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
     },
   });
   assert.equal(s1Res.status, 201, JSON.stringify(s1Res.body));
-  const s1Id = s1Res.body.id;
+  const s1Id = s1Res.body.sessionId;
 
   const s2Res = await req('/scheduling/sessions', {
     method: 'POST',
@@ -263,7 +267,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
     },
   });
   assert.equal(s2Res.status, 201, JSON.stringify(s2Res.body));
-  const s2Id = s2Res.body.id;
+  const s2Id = s2Res.body.sessionId;
 
   const s3Res = await req('/scheduling/sessions', {
     method: 'POST',
@@ -276,7 +280,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
     },
   });
   assert.equal(s3Res.status, 201, JSON.stringify(s3Res.body));
-  const s3Id = s3Res.body.id;
+  const s3Id = s3Res.body.sessionId;
 
   // Book & approve all 3 sessions for client
   const bookings = [];
@@ -652,10 +656,9 @@ test('F-08, F-11, F-20.1, F-20.4 & F-21: FOR SHARE finance reads, repeat renewal
     ).status,
     201,
   );
-  const mem = await db.membership.findUniqueOrThrow({ where: { purchaseId: p1.body.purchaseId } });
   assert.equal(
     (
-      await req(`/memberships/${mem.id}/activate`, {
+      await req(`/purchases/${p1.body.purchaseId}/activate-membership`, {
         method: 'POST',
         access: tokens.admin.accessToken,
         key: randomUUID(),
@@ -664,6 +667,7 @@ test('F-08, F-11, F-20.1, F-20.4 & F-21: FOR SHARE finance reads, repeat renewal
     ).status,
     200,
   );
+  const mem = await db.membership.findUniqueOrThrow({ where: { purchaseId: p1.body.purchaseId } });
   assert.equal(
     (
       await req(`/memberships/${mem.id}/lifecycle/terminate`, {
@@ -709,7 +713,7 @@ test('F-08, F-11, F-20.1, F-20.4 & F-21: FOR SHARE finance reads, repeat renewal
 
 test('F-12 & F-21: Staff & Coach password recovery works end-to-end and consumed refresh token fails logout', async () => {
   const transport = app.get(SandboxEmailTransport);
-  const delivery = app.get(RecoveryDelivery);
+  const worker = app.get(DeliveryWorkerService);
 
   for (const key of ['staff', 'coach']) {
     const email = users[key].normalizedEmail;
@@ -718,7 +722,7 @@ test('F-12 & F-21: Staff & Coach password recovery works end-to-end and consumed
       body: { email },
     });
     assert.equal(reqRes.status, 202);
-    await delivery.dispatch(transport, 10);
+    await worker.runOnce();
     const msg = transport
       .messages()
       .find((m) => m.kind === 'ACCOUNT_RECOVERY' && m.to === email);
@@ -807,11 +811,11 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
   assert.equal(schedPur.status, 201);
   assert.equal(
     (
-      await req(`/memberships/${schedPur.body.membershipId}/activate`, {
+      await req(`/purchases/${schedPur.body.purchaseId}/activate-membership`, {
         method: 'POST',
         access: tokens.admin.accessToken,
         key: randomUUID(),
-        body: { validFrom: addRiyadhDays(riyadhDate(new Date()), 5) },
+        body: { startsOn: addRiyadhDays(riyadhDate(new Date()), 5) },
       })
     ).status,
     200,
@@ -842,7 +846,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
     key: randomUUID(),
     body: {
       clientId: users.disabledClient.id,
-      scheduledSessionId: sFuture.body.id,
+      scheduledSessionId: sFuture.body.sessionId,
       membershipId,
     },
   });
@@ -868,7 +872,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
     key: randomUUID(),
     body: {
       clientId: users.client2.id,
-      scheduledSessionId: sFuture.body.id,
+      scheduledSessionId: sFuture.body.sessionId,
       membershipId,
     },
   });
@@ -892,7 +896,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
     method: 'POST',
     access: tokens.client2.accessToken,
     key: randomUUID(),
-    body: { kind: 'RESCHEDULE', targetSessionId: sTarget.body.id, reason: 'Need later slot' },
+    body: { kind: 'RESCHEDULE', targetSessionId: sTarget.body.sessionId, reason: 'Need later slot' },
   });
   assert.equal(chg.status, 201, JSON.stringify(chg.body));
   const dec = await req(`/client-workflows/changes/${chg.body.id}/decision`, {
@@ -917,16 +921,36 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
     'Email-disabled recipient must insert EMAIL rows as SUPPRESSED, not PAUSED (F-13)',
   );
 
-  // F-18: Cancelling target session auto-cancels the moved booking
-  const cancelSess = await req(`/scheduling/sessions/${sTarget.body.id}/cancel`, {
+  // F-18: Cancelling target session notifies booked Client & auto-closes any open change request on that session
+  const pendingChg = await req(`/client-workflows/bookings/${dec.body.replacementBookingId}/changes`, {
+    method: 'POST',
+    access: tokens.client2.accessToken,
+    key: randomUUID(),
+    body: { kind: 'CANCEL', reason: 'Might cancel' },
+  });
+  assert.equal(pendingChg.status, 201, JSON.stringify(pendingChg.body));
+  const clientNotifBeforeCancel = await db.notificationOutbox.count({
+    where: { recipientId: users.client2.id, channel: 'IN_APP' },
+  });
+  const cancelSess = await req(`/scheduling/sessions/${sTarget.body.sessionId}/cancel`, {
     method: 'POST',
     access: tokens.admin.accessToken,
     key: randomUUID(),
     body: { expectedRevision: 1, reason: 'Coach unavailable' },
   });
   assert.equal(cancelSess.status, 204, JSON.stringify(cancelSess.body));
-  const movedBooking = await db.booking.findUniqueOrThrow({ where: { id: dec.body.replacementBookingId } });
-  assert.equal(movedBooking.status, 'CANCELLED');
+  const closedDecision = await db.bookingChangeDecision.findUnique({
+    where: { requestId: pendingChg.body.id },
+  });
+  assert.equal(closedDecision?.decision, 'REJECTED', 'Pending change request must auto-close on session cancel');
+  const clientNotifAfterCancel = await db.notificationOutbox.count({
+    where: { recipientId: users.client2.id, channel: 'IN_APP' },
+  });
+  assert.equal(
+    clientNotifAfterCancel,
+    clientNotifBeforeCancel + 1,
+    'Booked client must receive notification when scheduled session is cancelled (F-18)',
+  );
 
   // F-13: Admin dismiss transitions FAILED/PAUSED outbox row to SUPPRESSED
   const sampleOutbox = outboxAfter[0];
@@ -957,7 +981,7 @@ test('F-16: Database hardening enforces studio_api column UPDATE limits, staff_p
   await assert.rejects(
     () =>
       apiClient.$executeRawUnsafe(
-        `UPDATE public.auth_token SET token_hash = 'tampered' WHERE false`,
+        `UPDATE public.auth_token SET digest = 'tampered' WHERE false`,
       ),
     /permission denied/i,
   );

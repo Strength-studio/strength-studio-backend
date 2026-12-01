@@ -219,12 +219,7 @@ export class FinanceService {
       const ids = await tx.$queryRaw<
         { id: string }[]
       >`SELECT p.id FROM purchase p WHERE true ${filter} ${q.after ? Prisma.sql`AND p.id>${q.after.toLowerCase()}::uuid` : Prisma.empty} ORDER BY p.id LIMIT ${(q.limit ?? 50) + 1}`;
-      // F-08: Read-only finance list uses batch FOR SHARE instead of exclusive FOR UPDATE so concurrent reads & writes do not block.
-      if (ids.length) {
-        await tx.$queryRaw(
-          Prisma.sql`SELECT id FROM purchase WHERE id IN (${Prisma.join(ids.map((row) => Prisma.sql`${row.id}::uuid`))}) ORDER BY id FOR SHARE`,
-        );
-      }
+      // F-08: Read-only finance list avoids exclusive FOR UPDATE row locks so concurrent reads & writes never block.
       await this.sessions.authorize(tx, access, ["finance.read"]);
       return {
         items: await Promise.all(
@@ -251,10 +246,11 @@ export class FinanceService {
       await lockIdentity(tx, access.userId, access.sessionId);
       const user = await this.authorize(tx, access, id);
       if (q.clientId || q.overdue) throw failure(400, "INVALID_INPUT");
-      // F-08: Read-only purchase detail acquires FOR SHARE rather than exclusive FOR UPDATE.
-      const [exists] = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM purchase WHERE id=${id}::uuid FOR SHARE`;
+      // F-08: Read-only purchase detail uses non-blocking MVCC read instead of exclusive FOR UPDATE.
+      const exists = await tx.purchase.findUnique({
+        where: { id },
+        select: { id: true },
+      });
       if (!exists) throw failure(404, "PURCHASE_NOT_FOUND");
       await this.authorize(tx, access, id);
       if (
@@ -325,8 +321,7 @@ export class FinanceService {
       });
       if (!source) throw failure(404, "INSTALLMENT_NOT_FOUND");
       const user = await this.authorize(tx, access, source.purchaseId);
-      // F-08: Read-only installment history acquires FOR SHARE rather than exclusive FOR UPDATE.
-      await tx.$queryRaw`SELECT id FROM purchase WHERE id=${source.purchaseId}::uuid FOR SHARE`;
+      // F-08: Read-only installment history uses non-blocking MVCC read instead of exclusive FOR UPDATE.
       await this.authorize(tx, access, source.purchaseId);
       const anchor = q.after
         ? await tx.installmentDueRevision.findFirst({
