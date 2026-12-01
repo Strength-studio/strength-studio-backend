@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { catalogBody } from './catalog-relay';
-import { accessCookie, api, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from './session';
+import { accessCookie, api, forwardedClientIp, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from './session';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const amount = /^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,2})?$/;
@@ -61,15 +61,19 @@ export async function commercialRelay(request: NextRequest, parts: string[]) {
   if ('status' in parsed) return reply({ code: parsed.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT', }, parsed.status);
   if (!validBody(parts, parsed.body as Record<string, unknown>)) return reply({ code: 'INVALID_INPUT' }, 400);
   try {
-    const identity = await resolveIdentity(token);
+    const forwardedFor = forwardedClientIp(request);
+    if (request.headers.has('x-studio-actor') && !uuid.test(request.headers.get('x-studio-actor') ?? '')) {
+      return reply({ code: 'ACTOR_CHANGED' }, 403);
+    }
+    const identity = await resolveIdentity(token, forwardedFor);
     if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
     const actor = identity.actor;
-    if(request.headers.has('x-studio-actor')&&request.headers.get('x-studio-actor')!==actor.id)return reply({code:'ACTOR_CHANGED'},403);
+    if (request.headers.has('x-studio-actor') && request.headers.get('x-studio-actor') !== actor.id) return reply({ code: 'ACTOR_CHANGED' }, 403);
     // F-10: Staff with PAYMENT_RECORD may record payments via POST /payments (Backend enforces grant);
     // all other commercial endpoints remain strictly Admin-only.
     const staffAllowed = path === 'payments' && actor?.role === 'STAFF';
     if (actor?.role !== 'ADMIN' && !staffAllowed) return reply({ code: 'FORBIDDEN' }, 403);
-    const response = await api(path, 'POST', { token, body: parsed.body, idempotencyKey: key });
+    const response = await api(path, 'POST', { token, body: parsed.body, idempotencyKey: key, forwardedFor });
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       const code = errors.get(response.status);

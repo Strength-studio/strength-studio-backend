@@ -3,6 +3,7 @@ import { catalogBody } from './catalog-relay';
 import {
   accessCookie,
   api,
+  forwardedClientIp,
   refreshCookie,
   reply,
   resolveIdentity,
@@ -144,7 +145,8 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
     query.set(k, v);
   }
   try {
-    let options: Parameters<typeof api>[2] = { token, query };
+    const forwardedFor = forwardedClientIp(r);
+    let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (r.method === 'POST') {
       const refresh = r.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(r) || !refresh || !validCsrf(r, refresh))
@@ -157,7 +159,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         return reply({ code: 'INVALID_INPUT' }, body.status);
       if (!uuid.test(r.headers.get('x-studio-actor') ?? ''))
         return reply({ code: 'ACTOR_CHANGED' }, 403);
-      const identity = await resolveIdentity(token);
+      const identity = await resolveIdentity(token, forwardedFor);
       if (!identity.ok)
         return reply(
           { code: 'UNAUTHENTICATED' },
@@ -165,7 +167,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         );
       if (identity.actor.id !== r.headers.get('x-studio-actor'))
         return reply({ code: 'ACTOR_CHANGED' }, 403);
-      options = { token, body: body.body, idempotencyKey: key };
+      options = { token, body: body.body, idempotencyKey: key, forwardedFor };
     }
     const response = await api(
       p.join('/'),
@@ -252,6 +254,13 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         allocations: body.allocations.map((a: any) =>
           fields(a, ['id', 'amount', 'installmentId', 'createdAt']),
         ),
+        ...(Array.isArray(body.settlementAdjustments)
+          ? {
+              settlementAdjustments: body.settlementAdjustments.map((e: any) =>
+                fields(e, ['id', 'kind', 'amount', 'installmentId', 'createdAt']),
+              ),
+            }
+          : {}),
         nextCursor: body.nextCursor,
       });
     if (kind === 'entry')
@@ -281,6 +290,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
           'startsAt',
           'scheduleRevision',
           'revision',
+          'outcome',
           'submittedAt',
           'reviewStatus',
           'balance',

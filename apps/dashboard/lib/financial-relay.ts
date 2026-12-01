@@ -3,6 +3,7 @@ import { catalogBody } from "./catalog-relay";
 import {
   accessCookie,
   api,
+  forwardedClientIp,
   refreshCookie,
   reply,
   resolveIdentity,
@@ -209,14 +210,15 @@ export async function financialRelay(r: NextRequest, p: string[]) {
     query.set(k, v);
   }
   try {
-    const identity = await resolveIdentity(token);
+    const forwardedFor = forwardedClientIp(r);
+    const identity = await resolveIdentity(token, forwardedFor);
     if (!identity.ok)
       return reply(
         { code: "UNAUTHENTICATED" },
         identity.status === 401 ? 401 : 503,
       );
     const actor = identity.actor;
-    let options: Parameters<typeof api>[2] = { token, query };
+    let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (r.method === "POST") {
       const refresh = r.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(r) || !refresh || !validCsrf(r, refresh))
@@ -231,7 +233,7 @@ export async function financialRelay(r: NextRequest, p: string[]) {
         return reply({ code: "INVALID_INPUT" }, data.status);
       if (Object.keys(data.body).some((k) => !allowed.includes(k)))
         return reply({ code: "INVALID_INPUT" }, 400);
-      options = { token, body: data.body, idempotencyKey: key };
+      options = { token, body: data.body, idempotencyKey: key, forwardedFor };
     }
     const response = await api(
       p.join("/"),

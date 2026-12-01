@@ -253,6 +253,22 @@ class ClientDetailPage extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (items({'items': r['settlementAdjustments']}).isNotEmpty) ...[
+                      StudioSection(
+                        c.t('Settlement adjustments', 'تعديلات التسوية'),
+                      ),
+                      ...items({'items': r['settlementAdjustments']}).map(
+                        (e) => StudioSummary(
+                          title: c.status(e['kind']),
+                          copy: c,
+                          children: [
+                            if (e['amount'] != null)
+                              StudioAmount(e['amount'].toString(), copy: c),
+                            StudioDate(e['createdAt'], copy: c),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                   if (kind == 'refund')
                     StudioSummary(

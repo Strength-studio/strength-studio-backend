@@ -121,7 +121,12 @@ export class ClientWorkflows {
               coach: { select: { displayName: true } },
             },
           },
-          verification: { select: { verifiedAt: true } },
+          verification: {
+            select: {
+              verifiedAt: true,
+              revision: { select: { outcome: true } },
+            },
+          },
         },
       });
       return {
@@ -135,6 +140,7 @@ export class ClientWorkflows {
             coachName: s.coach.displayName,
             sessionCancelled: s.cancelledAt !== null,
             attendanceStatus: verification ? 'VERIFIED' : 'NOT_VERIFIED',
+            attendanceOutcome: verification?.revision.outcome ?? null,
           })),
         nextCursor:
           rows.length > (q.limit ?? 50) ? rows[(q.limit ?? 50) - 1].id : null,

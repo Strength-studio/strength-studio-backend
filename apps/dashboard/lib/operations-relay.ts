@@ -3,6 +3,7 @@ import { catalogBody } from './catalog-relay';
 import {
   accessCookie,
   api,
+  forwardedClientIp,
   refreshCookie,
   reply,
   resolveIdentity,
@@ -79,6 +80,7 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
   const token = request.cookies.get(accessCookie)?.value;
   if (!token) return reply({ code: 'UNAUTHENTICATED' }, 401);
   try {
+    const forwardedFor = forwardedClientIp(request);
     const write = request.method !== 'GET';
     const query = new URLSearchParams(request.nextUrl.searchParams);
     if (
@@ -105,7 +107,7 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh))
         return reply({ code: 'CSRF_DENIED' }, 403);
-      const identity = await resolveIdentity(token);
+      const identity = await resolveIdentity(token, forwardedFor);
       if (!identity.ok)
         return reply(
           {
@@ -132,7 +134,7 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
     }
     let path = p.join('/');
     if (p[0] === 'team' && p[2] === 'disable') {
-      const target = await api('team/' + p[1], 'GET', { token });
+      const target = await api('team/' + p[1], 'GET', { token, forwardedFor });
       if (!target.ok)
         return reply(
           { code: 'TEAM_MEMBER_NOT_FOUND' },
@@ -145,7 +147,7 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
     const response = await api(
       path,
       request.method as 'GET' | 'POST' | 'PATCH' | 'PUT',
-      { token, body, idempotencyKey: key, query },
+      { token, body, idempotencyKey: key, query, forwardedFor },
     );
     if (response.status === 204)
       return new NextResponse(null, {

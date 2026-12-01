@@ -124,8 +124,11 @@ export class PurchaseAcceptanceService {
           },
           select: { id: true, acceptance: { select: { id: true } } },
         }).catch(error => {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
-            && Array.isArray(error.meta?.target) && error.meta.target.includes('package_version_id')) {
+          const isUniqueConflict =
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            (error.code === 'P2002' ||
+              (error.code === 'P2010' && error.meta?.code === '23505'));
+          if (isUniqueConflict) {
             throw failure(409, complimentary ? 'COMPLIMENTARY_ACCEPTANCE_EXISTS' : 'POSITIVE_PRICE_ACCEPTANCE_EXISTS');
           }
           throw error;

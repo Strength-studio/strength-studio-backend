@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { catalogBody } from './catalog-relay';
 import { fundingStatuses, membershipStatuses, purchaseUuid } from './purchase-funding';
-import { accessCookie, api, refreshCookie, reply, trustedOrigin, validCsrf } from './session';
+import { accessCookie, api, forwardedClientIp, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from './session';
 
 const amount = /^(?:0|[1-9][0-9]{0,14})\.[0-9]{2}$/;
 const isAmount = (value: unknown): value is string => typeof value === 'string' && amount.test(value);
@@ -24,7 +24,7 @@ export async function purchaseFundingRelay(request: NextRequest, parts: string[]
   if (request.nextUrl.search) return reply({ code: 'INVALID_INPUT' }, 400);
 
   try {
-    const response = await api(`purchases/${id}/funding`, 'GET', { token });
+    const response = await api(`purchases/${id}/funding`, 'GET', { token, forwardedFor: forwardedClientIp(request) });
     if (!response.ok) {
       const code = errorCodes.get(response.status);
       if (code) return reply({ code }, response.status);
@@ -67,15 +67,23 @@ export async function purchaseMembershipRelay(request: NextRequest, parts: strin
   if (!token) return reply({ code: 'UNAUTHENTICATED' }, 401);
   if (request.nextUrl.search) return reply({ code: 'INVALID_INPUT' }, 400);
   try {
-    let options: Parameters<typeof api>[2] = { token };
+    const forwardedFor = forwardedClientIp(request);
+    let options: Parameters<typeof api>[2] = { token, forwardedFor };
     if (activating) {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
+      if (request.headers.has('x-studio-actor')) {
+        const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+        if (!purchaseUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
+        const identity = await resolveIdentity(token, forwardedFor);
+        if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+        if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      }
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request);
       if ('status' in payload) return reply({ code: payload.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT' }, payload.status);
-      options = { token, body: payload.body, idempotencyKey: key };
+      options = { token, body: payload.body, idempotencyKey: key, forwardedFor };
     }
     const response = await api(`purchases/${id}/${parts[2]}`, method, options);
     const body = await response.json().catch(() => null);
@@ -132,11 +140,11 @@ async function purchaseAuditRelay(request: NextRequest, parts: string[]) {
     query.set(key, value);
   }
   try {
-    const response = await api(`purchases/${id}/audit`, 'GET', { token, query });
+    const response = await api(`purchases/${id}/audit`, 'GET', { token, query, forwardedFor: forwardedClientIp(request) });
     const body = await response.json().catch(() => null);
     if (!response.ok) return reply({ code: errorCodes.get(response.status) ?? 'DASHBOARD_UNAVAILABLE' }, errorCodes.has(response.status) ? response.status : 503);
-    const actions = new Set(['PURCHASE_ACCEPTED_RECORDED', 'PAYMENT_RECORDED','PAYMENT_AUTHORIZED','FINANCE_POSTED', 'PAYMENT_VERIFIED', 'PAYMENT_ALLOCATED', 'MEMBERSHIP_ACTIVATED', 'MEMBERSHIP_LIFECYCLE_CHANGED']);
-    const targets = new Set(['COMPLIMENTARY_ACCEPTANCE', 'PURCHASE', 'PAYMENT','PAYMENT_AUTHORIZATION','FINANCE_ENTRY', 'PAYMENT_ALLOCATION', 'MEMBERSHIP']);
+    const actions = new Set(['PURCHASE_ACCEPTED_RECORDED', 'PAYMENT_RECORDED','PAYMENT_AUTHORIZED','FINANCE_POSTED', 'PAYMENT_VERIFIED', 'PAYMENT_ALLOCATED', 'MEMBERSHIP_ACTIVATED', 'MEMBERSHIP_LIFECYCLE_CHANGED', 'INSTALLMENT_SCHEDULE_CREATED', 'INSTALLMENT_DUE_REVISED']);
+    const targets = new Set(['COMPLIMENTARY_ACCEPTANCE', 'PURCHASE', 'PAYMENT','PAYMENT_AUTHORIZATION','FINANCE_ENTRY', 'PAYMENT_ALLOCATION', 'MEMBERSHIP', 'INSTALLMENT_PLAN', 'INSTALLMENT']);
     if (!body || !Array.isArray(body.items) || body.items.length > 50
       || (body.nextCursor !== null && (typeof body.nextCursor !== 'string' || !purchaseUuid.test(body.nextCursor)))) throw new Error('Invalid page');
     const items = body.items.map((item: Record<string, unknown>) => {

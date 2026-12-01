@@ -3,6 +3,7 @@ import { catalogBody } from './catalog-relay';
 import {
   accessCookie,
   api,
+  forwardedClientIp,
   refreshCookie,
   reply,
   resolveIdentity,
@@ -21,7 +22,11 @@ function fields(p: string[], method: string): string[] | null {
   if (method === 'POST' && p.length === 2 && p[1] === 'preferences')
     return ['locale', 'emailEnabled'];
   if (method === 'POST' && p.length === 3 && uuid.test(p[1]))
-    return p[2] === 'read' ? ['read'] : p[2] === 'replay' ? ['reason'] : null;
+    return p[2] === 'read'
+      ? ['read']
+      : p[2] === 'replay' || p[2] === 'dismiss'
+        ? ['reason']
+        : null;
   return null;
 }
 const safe = [
@@ -87,12 +92,13 @@ export async function notificationRelay(r: NextRequest, p: string[]) {
     query.set(k, v);
   }
   try {
-    let options: Parameters<typeof api>[2] = { token, query };
+    const forwardedFor = forwardedClientIp(r);
+    let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (r.method === 'POST') {
       const refresh = r.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(r) || !refresh || !validCsrf(r, refresh))
         return reply({ code: 'CSRF_DENIED' }, 403);
-      const identity = await resolveIdentity(token);
+      const identity = await resolveIdentity(token, forwardedFor);
       if (!identity.ok)
         return reply(
           { code: 'UNAUTHENTICATED' },
@@ -108,7 +114,7 @@ export async function notificationRelay(r: NextRequest, p: string[]) {
         return reply({ code: 'INVALID_INPUT' }, data.status);
       if (Object.keys(data.body).some((k) => !allowed.includes(k)))
         return reply({ code: 'INVALID_INPUT' }, 400);
-      options = { token, body: data.body, idempotencyKey: key };
+      options = { token, body: data.body, idempotencyKey: key, forwardedFor };
     }
     const response = await api(
       p.join('/'),

@@ -59,10 +59,22 @@ const staffActions = new Set<Action>([
 ]);
 
 // F-17: Reject all dormant/unimplemented Staff grants; only effective staffActions are assignable.
+export const allStaffPermissions = new Map<string, StaffPermission>(
+  Object.values(StaffPermission).map(
+    (value) => [value.toLowerCase().replaceAll("_", "."), value] as const,
+  ),
+);
+
+export const effectiveStaffPermissionSet = new Set<StaffPermission>(
+  Object.values(StaffPermission).filter((value) =>
+    staffActions.has(value.toLowerCase().replaceAll("_", ".") as Action),
+  ),
+);
+
 export const staffPermissions = new Map<string, StaffPermission>(
-  Object.values(StaffPermission)
-    .map((value) => [value.toLowerCase().replaceAll("_", "."), value] as const)
-    .filter(([action]) => staffActions.has(action as Action)),
+  [...allStaffPermissions.entries()].filter(([action]) =>
+    staffActions.has(action as Action),
+  ),
 );
 
 const adminActions = new Set<Action>([

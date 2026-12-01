@@ -261,6 +261,7 @@ export class AttendanceQueueItemDto {
   @ApiProperty({ format: 'date-time' }) startsAt!: Date;
   @ApiProperty() scheduleRevision!: number;
   @ApiProperty() revision!: number;
+  @ApiProperty({ enum: AttendanceOutcome }) outcome!: AttendanceOutcome;
   @ApiProperty({ format: 'date-time' }) submittedAt!: Date;
   @ApiProperty({ enum: ['PENDING_REVIEW', 'RETURNED', 'VERIFIED'] })
   reviewStatus!: string;
