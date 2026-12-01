@@ -32,6 +32,22 @@ class ApiFailure implements Exception {
   String toString() => code;
 }
 
+/// Formats a [DateTime] as a canonical UTC ISO-8601 instant with millisecond
+/// precision (`YYYY-MM-DDTHH:MM:SS.mmmZ`), preserving UTC conversion without
+/// Dart VM 6-digit microseconds.
+String formatApiInstant(DateTime value) {
+  final u = value.toUtc();
+  return DateTime.utc(
+    u.year,
+    u.month,
+    u.day,
+    u.hour,
+    u.minute,
+    u.second,
+    u.millisecond,
+  ).toIso8601String();
+}
+
 class PendingCommand {
   PendingCommand(this.path, Map<String, dynamic> body)
     : body = jsonEncode(body),
@@ -67,6 +83,7 @@ class StudioApi extends ChangeNotifier {
   String? _sessionEndCode;
   String? get sessionEndCode => _sessionEndCode;
   Future<void>? _refreshFlight;
+  int _refreshEpoch = 0;
   int _epoch = 0;
   Map<String, dynamic>? actor;
   PendingCommand? pending;
@@ -91,6 +108,8 @@ class StudioApi extends ChangeNotifier {
   }) => client
       .send(
         http.Request(method, uri(path))
+          ..followRedirects = false
+          ..maxRedirects = 0
           ..headers.addAll({
             'Accept': 'application/json',
             if (body != null) 'Content-Type': 'application/json',
@@ -110,16 +129,29 @@ class StudioApi extends ChangeNotifier {
     }
   }
 
-  Future<void> _revokePair(Map<String, dynamic> pair) async {
+  Future<void> _revokeCredentials(String? refresh, String? access) async {
+    if (refresh == null && access == null) return;
     try {
-      await _send(
+      final r = await _send(
         'auth/logout',
         method: 'POST',
-        body: jsonEncode({'refreshToken': pair['refreshToken']}),
+        token: refresh == null ? access : null,
+        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
       );
+      if (r.statusCode == 401 && refresh != null && access != null) {
+        await _send('auth/logout', method: 'POST', token: access, body: '{}');
+      }
     } catch (_) {
       /* No token is logged or retained. */
     }
+  }
+
+  Future<void> _revokePair(Map<String, dynamic> pair) async {
+    final refresh = pair['refreshToken'], access = pair['accessToken'];
+    await _revokeCredentials(
+      refresh is String ? refresh : null,
+      access is String ? access : null,
+    );
   }
 
   Future<void> _accept(Map<String, dynamic> pair, int epoch) async {
@@ -138,7 +170,9 @@ class StudioApi extends ChangeNotifier {
       throw const ApiFailure('SECURE_STORAGE_UNAVAILABLE');
     }
     if (epoch != _epoch) {
-      await credentials.delete();
+      try {
+        await credentials.delete();
+      } catch (_) {}
       await _revokePair(pair);
       throw const ApiFailure('SESSION_EXPIRED');
     }
@@ -149,6 +183,8 @@ class StudioApi extends ChangeNotifier {
   Future<void> _clear({String? reason}) async {
     _sessionEndCode = reason;
     _epoch++;
+    _refreshFlight = null;
+    _refreshEpoch = _epoch;
     _access = null;
     _refresh = null;
     actor = null;
@@ -160,25 +196,62 @@ class StudioApi extends ChangeNotifier {
     }
   }
 
+  Future<void> _rollbackSession(int epoch) async {
+    if (epoch != _epoch) return;
+    final refresh = _refresh, access = _access;
+    try {
+      await _clear();
+    } catch (_) {}
+    await _revokeCredentials(refresh, access);
+  }
+
   Future<void> login(String email, String password) async {
+    final previousRefresh = _refresh, previousAccess = _access;
     final epoch = ++_epoch;
+    _refreshFlight = null;
+    _refreshEpoch = epoch;
+    _access = null;
+    _refresh = null;
+    actor = null;
+    pending = null;
     logoutUnconfirmed = false;
     _sessionEndCode = null;
-    pending = null;
+    if (previousRefresh != null || previousAccess != null) {
+      try {
+        await credentials.delete();
+      } catch (_) {}
+      unawaited(_revokeCredentials(previousRefresh, previousAccess));
+    }
     final r = await _send(
       'auth/login',
       method: 'POST',
       body: jsonEncode({'email': email.trim(), 'password': password}),
     );
+    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
     if (r.statusCode != 200) {
-      throw ApiFailure(r.statusCode == 429 ? 'RATE_LIMITED' : 'SIGN_IN_DENIED');
+      if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+      if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
+        throw const ApiFailure('SERVER_UNAVAILABLE');
+      }
+      throw const ApiFailure('SIGN_IN_DENIED');
     }
     await _accept(Map<String, dynamic>.from(decode(r)), epoch);
-    await _loadActor();
+    try {
+      await _loadActor(epoch);
+    } on ApiFailure catch (e) {
+      if (e.code != 'MOBILE_ROLE_UNSUPPORTED') {
+        await _rollbackSession(epoch);
+      }
+      rethrow;
+    } catch (_) {
+      await _rollbackSession(epoch);
+      rethrow;
+    }
   }
 
-  Future<void> _loadActor() async {
+  Future<void> _loadActor(int epoch) async {
     final me = Map<String, dynamic>.from(await get('me'));
+    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
     if (!['CLIENT', 'COACH'].contains(me['role'])) {
       await logout();
       throw const ApiFailure('MOBILE_ROLE_UNSUPPORTED');
@@ -189,30 +262,35 @@ class StudioApi extends ChangeNotifier {
 
   Future<void> restore() async {
     if (signedIn) return;
+    final epoch = _epoch;
     try {
       _refresh = await credentials.read();
-      if (_refresh == null) return;
+      if (epoch != _epoch || _refresh == null) return;
       await _rotate();
-      await _loadActor();
+      await _loadActor(epoch);
     } catch (_) {
-      await _clear(reason: 'SESSION_EXPIRED');
+      if (epoch == _epoch) await _clear(reason: 'SESSION_EXPIRED');
       rethrow;
     }
   }
 
   Future<void> _rotate() {
+    final epoch = _epoch;
     final flight = _refreshFlight;
-    if (flight != null) return flight;
-    final future = _performRotation();
+    if (flight != null && _refreshEpoch == epoch) return flight;
+    final future = _performRotation(epoch);
     _refreshFlight = future;
+    _refreshEpoch = epoch;
     return future.whenComplete(() {
       if (identical(_refreshFlight, future)) _refreshFlight = null;
     });
   }
 
-  Future<void> _performRotation() async {
-    final epoch = _epoch, token = _refresh;
-    if (token == null) throw const ApiFailure('SESSION_EXPIRED');
+  Future<void> _performRotation(int epoch) async {
+    final token = _refresh;
+    if (epoch != _epoch || token == null) {
+      throw const ApiFailure('SESSION_EXPIRED');
+    }
     _refresh = null;
     // Persist consumption before sending. Ambiguous refresh is never replayed after restart.
     try {
@@ -264,7 +342,9 @@ class StudioApi extends ChangeNotifier {
       await _clear(reason: 'SESSION_EXPIRED');
       throw const ApiFailure('SESSION_EXPIRED');
     }
-    if (r.statusCode >= 500) throw const ApiFailure('SERVER_UNAVAILABLE');
+    if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
     if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
     final data = decode(r);
     if (r.statusCode >= 400) {
@@ -340,17 +420,34 @@ class StudioApi extends ChangeNotifier {
     } catch (_) {
       storageCleared = false;
     }
+    if (access == null && refresh == null) {
+      logoutUnconfirmed = logoutUnconfirmed || !storageCleared;
+      notifyListeners();
+      return;
+    }
     logoutUnconfirmed = false;
     try {
+      // Prefer refreshToken so sessions idle >= 5 minutes (expired access JWT)
+      // still revoke cleanly on the server; fall back to access token on 401.
       final r = await _send(
         'auth/logout',
         method: 'POST',
-        token: access,
-        body: jsonEncode({
-          if (access == null && refresh != null) 'refreshToken': refresh,
-        }),
+        token: refresh == null ? access : null,
+        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
       );
-      logoutUnconfirmed = r.statusCode != 204;
+      if (r.statusCode == 204) {
+        logoutUnconfirmed = false;
+      } else if (r.statusCode == 401 && refresh != null && access != null) {
+        final fallback = await _send(
+          'auth/logout',
+          method: 'POST',
+          token: access,
+          body: '{}',
+        );
+        logoutUnconfirmed = fallback.statusCode != 204;
+      } else {
+        logoutUnconfirmed = true;
+      }
     } catch (_) {
       logoutUnconfirmed = true;
     }

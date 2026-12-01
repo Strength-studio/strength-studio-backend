@@ -115,8 +115,8 @@ class _CoachHomeState extends State<CoachHome> {
         until = start.add(Duration(days: days));
     final query = Uri(
       queryParameters: {
-        'from': start.toIso8601String(),
-        'until': until.toIso8601String(),
+        'from': formatApiInstant(start),
+        'until': formatApiInstant(until),
         'limit': '25',
       },
     ).query;

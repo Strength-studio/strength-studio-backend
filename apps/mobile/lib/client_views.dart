@@ -512,7 +512,7 @@ class _ClientChangeFormState extends State<ClientChangeForm>
                   Records(
                     api: widget.api,
                     path:
-                        'client-workflows/sessions?from=${Uri.encodeComponent(from.toIso8601String())}&until=${Uri.encodeComponent(until.toIso8601String())}&limit=25',
+                        'client-workflows/sessions?from=${Uri.encodeComponent(formatApiInstant(from))}&until=${Uri.encodeComponent(formatApiInstant(until))}&limit=25',
                     copy: c,
                     emptyMessage: c.t(
                       'No sessions in this window.',

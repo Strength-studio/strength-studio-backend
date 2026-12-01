@@ -305,4 +305,168 @@ void main() {
     expect(revoked, true);
     expect(api.signedIn, false);
   });
+  test('F-01: formatApiInstant truncates microseconds to UTC milliseconds matching backend offsetInstant', () {
+    final strictMsRegex = RegExp(
+      r'^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$',
+    );
+    final withMicros = DateTime.utc(2026, 12, 1, 0, 53, 12, 123, 456);
+    expect(formatApiInstant(withMicros), '2026-12-01T00:53:12.123Z');
+    expect(strictMsRegex.hasMatch(formatApiInstant(withMicros)), true);
+
+    final zeroFrac = DateTime.utc(2026, 12, 1, 9, 0, 0);
+    expect(formatApiInstant(zeroFrac), '2026-12-01T09:00:00.000Z');
+    expect(strictMsRegex.hasMatch(formatApiInstant(zeroFrac)), true);
+
+    final leapBoundary = DateTime.utc(2028, 2, 29, 23, 59, 59, 999, 999);
+    expect(formatApiInstant(leapBoundary), '2028-02-29T23:59:59.999Z');
+    expect(strictMsRegex.hasMatch(formatApiInstant(leapBoundary)), true);
+
+    final localSample = DateTime(2026, 12, 31, 23, 59, 59, 500, 789);
+    expect(strictMsRegex.hasMatch(formatApiInstant(localSample)), true);
+  });
+  test('F-05: logout revokes server session via refreshToken when access JWT is expired', () async {
+    final store = MemoryCredentials();
+    http.Request? logoutRequest;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      if (r.url.path.endsWith('auth/logout')) {
+        logoutRequest = r;
+        // Simulate backend rejecting expired access Bearer if sent without refresh
+        if (r.headers.containsKey('Authorization')) {
+          return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+        }
+        expect(jsonDecode(r.body), {'refreshToken': 'refresh1'});
+        return http.Response('', 204);
+      }
+      return jsonResponse({});
+    });
+    await api.login('e', 'p');
+    await api.logout();
+    expect(logoutRequest, isNotNull);
+    expect(logoutRequest!.headers.containsKey('Authorization'), false);
+    expect(api.logoutUnconfirmed, false);
+    expect(api.signedIn, false);
+    expect(store.value, null);
+  });
+  test('F-05: logout reports unconfirmed on already-revoked session and repeated logout makes no extra call', () async {
+    final store = MemoryCredentials();
+    int logoutCalls = 0;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      if (r.url.path.endsWith('auth/logout')) {
+        logoutCalls++;
+        return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+      }
+      return jsonResponse({});
+    });
+    await api.login('e', 'p');
+    await api.logout();
+    // Attempts refreshToken then falls back to access token (both 401 on already-revoked session)
+    expect(logoutCalls, 2);
+    expect(api.logoutUnconfirmed, true);
+    expect(api.signedIn, false);
+    expect(store.value, null);
+    // Repeated logout while already signed out makes no unauthenticated HTTP call
+    await api.logout();
+    expect(logoutCalls, 2);
+    expect(api.logoutUnconfirmed, true);
+  });
+  test('F-19: failed post-login /me wipes local credentials and revokes server session', () async {
+    final store = MemoryCredentials();
+    final revoked = <String>[];
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return http.Response('{}', 503);
+      if (r.url.path.endsWith('auth/logout')) {
+        revoked.add(r.body);
+        return http.Response('', 204);
+      }
+      return jsonResponse({});
+    });
+    await expectLater(
+      api.login('e', 'p'),
+      throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
+    );
+    expect(store.value, null);
+    expect(api.signedIn, false);
+    expect(api.actor, null);
+    expect(revoked.any((b) => b.contains('refresh1')), true);
+  });
+  test('F-19: account switch mid-refresh clears _refreshFlight so new account does not join stale flight', () async {
+    final store = MemoryCredentials();
+    final oldRefreshStarted = Completer<void>();
+    final oldRefreshResponse = Completer<http.Response>();
+    int refreshCalls = 0;
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) {
+        final email = (jsonDecode(r.body) as Map)['email'];
+        return jsonResponse(pair(email == 'a' ? 'A1' : 'B1'));
+      }
+      if (r.url.path.endsWith('/me')) {
+        final id = r.headers['Authorization'] == 'Bearer accessA1' ? 'userA' : 'userB';
+        return jsonResponse({...actor, 'id': id});
+      }
+      if (r.url.path.endsWith('auth/refresh')) {
+        refreshCalls++;
+        final body = jsonDecode(r.body) as Map;
+        if (body['refreshToken'] == 'refreshA1') {
+          oldRefreshStarted.complete();
+          return oldRefreshResponse.future;
+        }
+        return jsonResponse(pair('B2'));
+      }
+      if (r.url.path.endsWith('auth/logout')) return http.Response('', 204);
+      if (r.headers['Authorization'] == 'Bearer accessA1' ||
+          r.headers['Authorization'] == 'Bearer accessB1') {
+        return jsonResponse({'code': 'UNAUTHENTICATED'}, 401);
+      }
+      return jsonResponse({'items': ['ok-for-B']});
+    });
+    await api.login('a', 'p');
+    final staleRead = api.get('notifications');
+    final staleAssertion = expectLater(staleRead, throwsA(isA<ApiFailure>()));
+    await oldRefreshStarted.future;
+    await api.logout();
+    await api.login('b', 'p');
+    // Account B hits 401 and must start its OWN refresh, not await Account A's stuck future
+    final bData = await api.get('notifications');
+    expect(bData['items'], ['ok-for-B']);
+    expect(refreshCalls, 2);
+    expect(store.value, 'refreshB2');
+    oldRefreshResponse.complete(jsonResponse(pair('A2')));
+    await staleAssertion;
+    expect(store.value, 'refreshB2');
+    expect(api.actor?['id'], 'userB');
+  });
+  test('F-19: requests disable followRedirects and reject 3xx responses safely', () async {
+    final store = MemoryCredentials();
+    final api = apiFor(store, (r) {
+      expect(r.followRedirects, false);
+      expect(r.maxRedirects, 0);
+      if (r.url.path.endsWith('auth/login')) {
+        return http.Response('', 302, headers: {'location': 'https://evil.example/steal'});
+      }
+      return jsonResponse({});
+    });
+    await expectLater(
+      api.login('e', 'p'),
+      throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
+    );
+    expect(store.value, null);
+
+    final store2 = MemoryCredentials();
+    final api2 = apiFor(store2, (r) {
+      expect(r.followRedirects, false);
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      return http.Response('', 307, headers: {'location': 'https://evil.example/steal'});
+    });
+    await api2.login('e', 'p');
+    await expectLater(
+      api2.get('notifications'),
+      throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
+    );
+  });
 }

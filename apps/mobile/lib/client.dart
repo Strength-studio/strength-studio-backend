@@ -354,7 +354,7 @@ class _ClientHomeState extends State<ClientHome> {
             key: ValueKey('available-$revision'),
             api: api,
             path:
-                'client-workflows/sessions?from=${Uri.encodeComponent(availabilityFrom.toIso8601String())}&until=${Uri.encodeComponent(availabilityUntil.toIso8601String())}&limit=25',
+                'client-workflows/sessions?from=${Uri.encodeComponent(formatApiInstant(availabilityFrom))}&until=${Uri.encodeComponent(formatApiInstant(availabilityUntil))}&limit=25',
             copy: c,
             emptyMessage: c.t(
               'No available sessions in this window.',

@@ -225,3 +225,54 @@ test('Admin approval rechecks lifecycle and cancelled target; no auto substituti
 test('booking-change evidence is append-only and a standalone approval cannot omit its atomic service effects',async()=>{
  const f=await fixture(),b=await request(f),r=await change(b.bookingId);await assert.rejects(runtime.bookingChangeRequest.delete({where:{id:r.requestId}}));await assert.rejects(runtime.bookingChangeRequest.update({where:{id:r.requestId},data:{reason:'Rewrite'}}));const a=await db.auditLog.create({data:{actorId:users.ADMIN.id,action:'BOOKING_CHANGE_DECIDED',targetType:'BOOKING_CHANGE_REQUEST',targetId:r.requestId,redactedDetails:{}}});await assert.rejects(db.bookingChangeDecision.create({data:{requestId:r.requestId,decision:'APPROVED',actorId:users.ADMIN.id,reason:'Orphan',auditId:a.id}}));
 });
+test('S17-C1 F-01: client-workflows/sessions accepts 6-digit microseconds, milliseconds, no-fractional, offsets and rejects invalid instants',async()=>{
+ const f=await fixture();
+ const startIso=new Date(f.session.startsAt.valueOf()-60000).toISOString();
+ const endIso=new Date(f.session.startsAt.valueOf()+3600000).toISOString();
+ const withMicros=(iso)=>iso.replace(/\.(\d{3})Z$/,'.$1456Z');
+ const noFrac=(iso)=>iso.replace(/\.\d{3}Z$/,'Z');
+ const riyadh=(iso)=>{const d=new Date(new Date(iso).valueOf()+3*3600000);return d.toISOString().replace(/\.\d{3}Z$/,'+03:00');};
+ const negOffset=(iso)=>{const d=new Date(new Date(iso).valueOf()-5*3600000);return d.toISOString().replace(/\.\d{3}Z$/,'.123456-05:00');};
+ for(const [from,until] of [
+  [withMicros(startIso),withMicros(endIso)],
+  [startIso,endIso],
+  [noFrac(startIso),noFrac(endIso)],
+  [riyadh(startIso),riyadh(endIso)],
+  [negOffset(startIso),negOffset(endIso)],
+ ]){
+  const page=await ok(200,`${own}/sessions?from=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}&limit=25`,undefined,'CLIENT');
+  assert(page.items.some(x=>x.id===f.session.id),`Missing session for window ${from}..${until}`);
+ }
+ for(const bad of ['2026-12-01T00:00:00','2026-12-01 00:00:00Z','2026-12-01T00:00:00.1234567Z','2026-02-29T00:00:00Z','invalid']){
+  assert.equal((await req(`${own}/sessions?from=${encodeURIComponent(bad)}&until=${encodeURIComponent(endIso)}`,undefined,'CLIENT')).status,400);
+ }
+});
+test('S17-C1 F-05: logout with expired access JWT and valid refreshToken revokes the server session and blocks reuse',async()=>{
+ const { JwtService }=require('@nestjs/jwt');
+ const cfg=loadConfig({ ...process.env, DATABASE_URL: urls.api.href });
+ const pair=await app.get(Sessions).login(users.CLIENT.normalizedEmail,password);
+ const jwt=new JwtService({ secret: cfg.signingKey });
+ const decoded=jwt.decode(pair.accessToken);
+ const expiredAccess=jwt.sign({ sid: decoded.sid },{ subject: decoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
+ const logoutRes=await fetch(base+'/auth/logout',{
+  method:'POST',
+  headers:{ Authorization: 'Bearer '+expiredAccess, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ refreshToken: pair.refreshToken }),
+ });
+ assert.equal(logoutRes.status,204);
+ const sessionRow=await db.authSession.findUniqueOrThrow({ where: { id: decoded.sid } });
+ assert.notEqual(sessionRow.revokedAt,null);
+ // Refresh and repeated logout must fail with 401 after revocation
+ const reuseRes=await fetch(base+'/auth/refresh',{
+  method:'POST',
+  headers:{ 'Content-Type': 'application/json' },
+  body: JSON.stringify({ refreshToken: pair.refreshToken }),
+ });
+ assert.equal(reuseRes.status,401);
+ const repeatRes=await fetch(base+'/auth/logout',{
+  method:'POST',
+  headers:{ 'Content-Type': 'application/json' },
+  body: JSON.stringify({ refreshToken: pair.refreshToken }),
+ });
+ assert.equal(repeatRes.status,401);
+});
