@@ -420,9 +420,9 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
     access: tokens.coach.accessToken,
   });
   assert.equal(coachHist.status, 200);
-  assert.ok(coachHist.body.verification);
-  assert.equal(coachHist.body.verification.adminId, undefined);
-  assert.equal(coachHist.body.verification.membershipId, undefined);
+  assert.ok(coachHist.body.items?.[0]?.verification);
+  assert.equal(coachHist.body.items[0].verification.adminId, null);
+  assert.equal(coachHist.body.items[0].verification.membershipId, null);
 
   // F-06: Cancelling a verified booking is rejected at app layer (409 BOOKING_ATTENDANCE_VERIFIED)
   const cancelVerified = await req(`/bookings/${bookings[0]}/cancel`, {
@@ -914,13 +914,16 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
     body: { kind: 'RESCHEDULE', targetSessionId: sTarget.body.sessionId, reason: 'Need later slot' },
   });
   assert.equal(chg.status, 201, JSON.stringify(chg.body));
-  const dec = await req(`/client-workflows/changes/${chg.body.id}/decision`, {
+  const dec = await req(`/client-workflows/changes/${chg.body.requestId}/decision`, {
     method: 'POST',
     access: tokens.admin.accessToken,
     key: randomUUID(),
     body: { decision: 'APPROVED', reason: 'Approved move' },
   });
   assert.equal(dec.status, 200, JSON.stringify(dec.body));
+  const decRow = await db.bookingChangeDecision.findUniqueOrThrow({
+    where: { requestId: chg.body.requestId },
+  });
 
   const outboxAfter = await db.notificationOutbox.findMany({
     where: { recipientId: users.client2.id },
@@ -937,7 +940,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
   );
 
   // F-18: Cancelling target session notifies booked Client & auto-closes any open change request on that session
-  const pendingChg = await req(`/client-workflows/bookings/${dec.body.replacementBookingId}/changes`, {
+  const pendingChg = await req(`/client-workflows/bookings/${decRow.replacementBookingId}/changes`, {
     method: 'POST',
     access: tokens.client2.accessToken,
     key: randomUUID(),
@@ -955,7 +958,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
   });
   assert.equal(cancelSess.status, 204, JSON.stringify(cancelSess.body));
   const closedDecision = await db.bookingChangeDecision.findUnique({
-    where: { requestId: pendingChg.body.id },
+    where: { requestId: pendingChg.body.requestId },
   });
   assert.equal(closedDecision?.decision, 'REJECTED', 'Pending change request must auto-close on session cancel');
   const clientNotifAfterCancel = await db.notificationOutbox.count({
