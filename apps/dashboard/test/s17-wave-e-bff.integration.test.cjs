@@ -275,7 +275,13 @@ test('ADV-04, ADV-05 & ADV-14: BFF relays preserve queue outcome, client attenda
   const membershipId = act.body.membership.id;
 
   const now = Date.now();
-  await db.membership.update({ where: { id: membershipId }, data: { activatedAt: new Date(now - 4 * 3600_000) } });
+  await db.membership.update({
+    where: { id: membershipId },
+    data: {
+      activatedAt: new Date(now - 4 * 3600_000),
+      validFrom: new Date(now - 3 * 86400_000),
+    },
+  });
   const s1 = await db.scheduledSession.create({
     data: {
       sessionTypeId, coachId: users.coach.id,

@@ -97,8 +97,16 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   }
 
   Future<void> restore() async {
+    if (widget.api == null || widget.api!.signedIn) {
+      if (mounted && restoring) {
+        setState(() => restoring = false);
+      } else {
+        restoring = false;
+      }
+      return;
+    }
     // ADV-10: Guard against concurrent restore() calls from rapid app resume events.
-    if (_restoreInFlight || widget.api == null || widget.api!.signedIn) return;
+    if (_restoreInFlight) return;
     _restoreInFlight = true;
     if (mounted && !restoring) setState(() => restoring = true);
     try {

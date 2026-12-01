@@ -415,24 +415,25 @@ test('ADV-03: Pre-termination and boundary-served attendance verify cleanly afte
   const { membershipId } = await createComplimentaryActiveMembership(users.client1.id, catalog);
 
   const now = Date.now();
-  const activatedAt = new Date(now - 5 * 3600_000);
-  await db.membership.update({ where: { id: membershipId }, data: { activatedAt } });
+  const validFromPast = new Date(addRiyadhDays(riyadhDate(new Date()), -3) + 'T00:00:00Z');
+  const activatedAt = new Date(now - 14 * 3600_000);
+  await db.membership.update({ where: { id: membershipId }, data: { activatedAt, validFrom: validFromPast } });
 
-  // Session 1: ended 3h ago (strictly before termination)
+  // Session 1: ended 11h ago (strictly before termination)
   const sBefore = await seedPastConfirmedBooking(
     users.client1.id, membershipId, catalog.sessionTypeId,
-    new Date(now - 4 * 3600_000), new Date(now - 3 * 3600_000),
+    new Date(now - 12 * 3600_000), new Date(now - 11 * 3600_000),
   );
-  // Session 2: ended exactly 2h ago (exact boundary: endsAt === terminatedAt)
-  const boundaryTime = new Date(now - 2 * 3600_000);
+  // Session 2: ended exactly 9h ago (exact boundary: endsAt === terminatedAt)
+  const boundaryTime = new Date(now - 9 * 3600_000);
   const sBoundary = await seedPastConfirmedBooking(
     users.client1.id, membershipId, catalog.sessionTypeId,
-    new Date(now - 3 * 3600_000), boundaryTime,
+    new Date(now - 10 * 3600_000), boundaryTime,
   );
-  // Session 3: ended 1h ago (after termination at boundaryTime)
+  // Session 3: ended 7h ago (after termination at boundaryTime)
   const sAfter = await seedPastConfirmedBooking(
     users.client1.id, membershipId, catalog.sessionTypeId,
-    new Date(now - 2 * 3600_000), new Date(now - 1 * 3600_000),
+    new Date(now - 8 * 3600_000), new Date(now - 7 * 3600_000),
   );
 
   // Coach submits ATTENDED for all three
@@ -494,11 +495,15 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   const { membershipId } = await createComplimentaryActiveMembership(users.client2.id, catalog);
 
   const now = Date.now();
-  await db.membership.update({ where: { id: membershipId }, data: { activatedAt: new Date(now - 6 * 3600_000) } });
+  const validFromPast = new Date(addRiyadhDays(riyadhDate(new Date()), -3) + 'T00:00:00Z');
+  await db.membership.update({
+    where: { id: membershipId },
+    data: { activatedAt: new Date(now - 7 * 3600_000), validFrom: validFromPast },
+  });
 
   const sAttended = await seedPastConfirmedBooking(
     users.client2.id, membershipId, catalog.sessionTypeId,
-    new Date(now - 5 * 3600_000), new Date(now - 4 * 3600_000),
+    new Date(now - 6 * 3600_000), new Date(now - 5 * 3600_000),
   );
   const sNoShow = await seedPastConfirmedBooking(
     users.client2.id, membershipId, catalog.sessionTypeId,
@@ -506,7 +511,7 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   );
   const sRetracted = await seedPastConfirmedBooking(
     users.client2.id, membershipId, catalog.sessionTypeId,
-    new Date(now - 3 * 3600_000), new Date(now - 2 * 3600_000),
+    new Date(now - 2 * 3600_000), new Date(now - 1 * 3600_000),
   );
 
   // Consume the single session unit on sAttended so balance drops to 0
