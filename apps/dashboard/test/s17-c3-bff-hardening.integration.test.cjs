@@ -11,7 +11,7 @@ const { startApp } = require('../../backend/dist/app.js');
 const { loadConfig } = require('../../backend/dist/platform/config.js');
 const { hashPassword } = require('../../backend/dist/identity/password.js');
 
-const dbName = 'studio_s17_c3_bff_' + randomBytes(6).toString('hex');
+const dbName = 'studio_s17_c3_bff_test_' + randomBytes(6).toString('hex');
 const password = 'dashboard c3 fixture passphrase';
 const deliveryKeyHex = randomBytes(32).toString('hex');
 

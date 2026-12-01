@@ -83,7 +83,8 @@ jobs:
           docker build -f infra/docker/dashboard.Dockerfile -t strength-studio/dashboard:ci-check .
           test "$(docker run --rm --entrypoint id strength-studio/backend:ci-check -u)" -ne 0
           test "$(docker run --rm --entrypoint id strength-studio/dashboard:ci-check -u)" -ne 0
-          docker run --rm --entrypoint node strength-studio/backend:ci-check -e "const { PrismaClient } = require('./apps/backend/node_modules/@prisma/client'); if (typeof PrismaClient !== 'function') process.exit(1);"
+          docker run --rm --entrypoint node strength-studio/backend:ci-check -e "const { PrismaClient } = require('./apps/backend/node_modules/@prisma/client'); const c = new PrismaClient({ datasourceUrl: 'postgresql://127.0.0.1/unused' }); if (typeof c.\$connect !== 'function') process.exit(1);"
+          docker run --rm --entrypoint ./node_modules/.bin/next strength-studio/dashboard:ci-check --version
           ! docker run --rm --entrypoint sh strength-studio/backend:ci-check -c 'test -f /app/.env'
           ! docker run --rm --entrypoint sh strength-studio/dashboard:ci-check -c 'test -f /app/.env'
 

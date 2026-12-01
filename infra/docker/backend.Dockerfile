@@ -19,7 +19,16 @@ RUN DATABASE_URL=postgresql://localhost/unused \
     MIGRATION_DATABASE_URL=postgresql://localhost/unused \
     pnpm --filter @strength-studio/backend db:generate && \
     pnpm --filter @strength-studio/backend build && \
-    pnpm prune --prod
+    mkdir -p /tmp/generated-prisma && \
+    cp -a "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../../.prisma')")" /tmp/generated-prisma/.prisma
+
+FROM base AS prod-deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/backend/package.json ./apps/backend/package.json
+RUN pnpm install --frozen-lockfile --prod --filter @strength-studio/backend...
+COPY --from=builder /tmp/generated-prisma/.prisma /tmp/generated-prisma/.prisma
+RUN cp -a /tmp/generated-prisma/.prisma "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../..')")" && \
+    rm -rf /tmp/generated-prisma
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
@@ -31,11 +40,11 @@ RUN mkdir -p /var/lib/strength-studio/sandbox-mail && \
     chown -R node:node /var/lib/strength-studio && \
     chmod 0700 /var/lib/strength-studio/sandbox-mail
 
-COPY --from=builder --chown=node:node /app/package.json ./package.json
-COPY --from=builder --chown=node:node /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/apps/backend/package.json ./apps/backend/package.json
-COPY --from=builder --chown=node:node /app/apps/backend/node_modules ./apps/backend/node_modules
+COPY --from=prod-deps --chown=node:node /app/package.json ./package.json
+COPY --from=prod-deps --chown=node:node /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=node:node /app/apps/backend/package.json ./apps/backend/package.json
+COPY --from=prod-deps --chown=node:node /app/apps/backend/node_modules ./apps/backend/node_modules
 COPY --from=builder --chown=node:node /app/apps/backend/dist ./apps/backend/dist
 COPY --from=builder --chown=node:node /app/apps/backend/prisma/schema.prisma ./apps/backend/prisma/schema.prisma
 COPY --from=builder --chown=node:node /app/apps/backend/prisma/migrations ./apps/backend/prisma/migrations
