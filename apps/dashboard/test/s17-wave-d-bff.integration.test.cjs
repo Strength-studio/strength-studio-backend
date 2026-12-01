@@ -109,7 +109,7 @@ before(async () => {
         accountState: 'ACTIVE',
         emailVerifiedAt: new Date(),
         passwordHash,
-        normalizedEmail: `${key}-${randomUUID()}@staging.example`,
+        normalizedEmail: `${key.toLowerCase()}-${randomUUID()}@staging.example`,
         ...(role === 'CLIENT'
           ? { client: { create: { displayName: 'BFF Client' } } }
           : {}),
@@ -257,7 +257,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
     method: 'POST',
     origin: dashboardOrigin,
     csrf,
-    headers: { 'idempotency-key': randomUUID() },
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
     body: {
       paymentId,
       bucket: 'UNAPPLIED',
@@ -274,7 +274,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
         method: 'POST',
         origin: dashboardOrigin,
         csrf,
-        headers: { 'idempotency-key': randomUUID() },
+        headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
         body: { decision: 'APPROVED', amount: '40.00', reason: 'Approved' },
       })
     ).status,
@@ -286,7 +286,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
         method: 'POST',
         origin: dashboardOrigin,
         csrf,
-        headers: { 'idempotency-key': randomUUID() },
+        headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
         body: { method: 'CASH' },
       })
     ).status,
@@ -297,7 +297,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
     method: 'POST',
     origin: dashboardOrigin,
     csrf,
-    headers: { 'idempotency-key': randomUUID() },
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
     body: {
       state: 'PAID',
       actualAmount: '40.00',
@@ -385,18 +385,29 @@ test('F-10 & F-20.10: Granted Staff can record payments via BFF & see /commercia
 });
 
 test('F-17: Login account switch revokes prior server session & legacy BFF enforces X-Studio-Actor fencing', async () => {
+  const preExisting = new Set(
+    (
+      await db.authSession.findMany({
+        where: { userId: users.admin.id, revokedAt: null },
+        select: { id: true },
+      })
+    ).map((s) => s.id),
+  );
   const jar = new CookieJar();
   await jar.login(users.admin.normalizedEmail, '198.51.100.35');
-  const activeBefore = await db.authSession.findMany({
-    where: { userId: users.admin.id, revokedAt: null },
-  });
-  assert.ok(activeBefore.length >= 1);
+  const createdSessions = (
+    await db.authSession.findMany({
+      where: { userId: users.admin.id, revokedAt: null },
+      select: { id: true },
+    })
+  ).filter((s) => !preExisting.has(s.id));
+  assert.equal(createdSessions.length, 1);
 
   const csrf2 = await jar.login(users.admin2.normalizedEmail, '198.51.100.36');
 
   const remainingOld = await db.authSession.findMany({
     where: {
-      id: { in: activeBefore.map((s) => s.id) },
+      id: { in: createdSessions.map((s) => s.id) },
       revokedAt: null,
     },
   });
