@@ -183,6 +183,14 @@ class ClientFixture {
         });
       }
       if (p.endsWith('client-workflows/sessions')) {
+        final offsetInstant = RegExp(
+          r'^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$',
+        );
+        final from = r.url.queryParameters['from'] ?? '';
+        final until = r.url.queryParameters['until'] ?? '';
+        if (!offsetInstant.hasMatch(from) || !offsetInstant.hasMatch(until)) {
+          return jsonResponse({'code': 'INVALID_INPUT'}, 400);
+        }
         return jsonResponse({
           'items': [
             {

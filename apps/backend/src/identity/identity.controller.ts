@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpException, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AccountState, AuditAction, AuditTarget, Role } from '@prisma/client';
@@ -33,9 +33,22 @@ export class AuthController {
   // Either credential may revoke its own session. No refresh rotation is needed just to log out.
   @Post('logout') @Public() @HttpCode(204)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
+  async logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
     if (req.headers.authorization) {
-      return this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
+      // Cryptographically verify Bearer signature/claims even when expired; forged/malformed
+      // Authorization headers are rejected immediately and never fall back to refreshToken.
+      const verified = this.sessions.parseAccess(req.headers.authorization, { ignoreExpiration: true });
+      try {
+        return await this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
+      } catch (error) {
+        if (dto?.refreshToken && error instanceof HttpException && error.getStatus() === 401) {
+          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId, {
+            userId: verified.userId,
+            sessionId: verified.sessionId,
+          });
+        }
+        throw error;
+      }
     }
     if (dto?.refreshToken) return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId);
     throw failure(401, 'UNAUTHENTICATED');
