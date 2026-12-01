@@ -94,6 +94,7 @@ const safe = [
   "allocationId",
   "kind",
   "status",
+  "state",
   "amount",
   "effectivePrincipal",
   "currency",

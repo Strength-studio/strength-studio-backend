@@ -1,4 +1,4 @@
-export type Account = { id: string; email: string; role: string };
+export type Account = { id: string; email: string; role: string; permissions?: string[] };
 export type SessionType = { id: string; code: string; name: string; mode: 'INDIVIDUAL' | 'GROUP' };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 export type Terms = {
@@ -78,11 +78,11 @@ export function newWrite(path: string, payload: object, method: CatalogWrite['me
   return { path, method, body: JSON.stringify(payload), key: crypto.randomUUID() };
 }
 
-export async function write<T = { packageId?: string; versionId?: string; sessionTypeId?: string }>(intent: CatalogWrite, signal?: AbortSignal): Promise<Partial<T>> {
+export async function write<T = { packageId?: string; versionId?: string; sessionTypeId?: string }>(intent: CatalogWrite, signal?: AbortSignal, extraHeaders?: Record<string, string>): Promise<Partial<T>> {
   const { csrfToken } = await (await request('/api/session/csrf', { signal })).json();
   const response = await request('/api/studio/v1/' + intent.path, {
     method: intent.method, body: intent.body, signal,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken, 'Idempotency-Key': intent.key },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken, 'Idempotency-Key': intent.key, ...extraHeaders },
   });
   return response.status === 204 ? {} : await response.json() as T;
 }

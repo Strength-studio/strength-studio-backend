@@ -219,7 +219,12 @@ export class FinanceService {
       const ids = await tx.$queryRaw<
         { id: string }[]
       >`SELECT p.id FROM purchase p WHERE true ${filter} ${q.after ? Prisma.sql`AND p.id>${q.after.toLowerCase()}::uuid` : Prisma.empty} ORDER BY p.id LIMIT ${(q.limit ?? 50) + 1}`;
-      for (const row of ids) await lockPurchase(tx, row.id);
+      // F-08: Read-only finance list uses batch FOR SHARE instead of exclusive FOR UPDATE so concurrent reads & writes do not block.
+      if (ids.length) {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM purchase WHERE id IN (${Prisma.join(ids.map((row) => Prisma.sql`${row.id}::uuid`))}) ORDER BY id FOR SHARE`,
+        );
+      }
       await this.sessions.authorize(tx, access, ["finance.read"]);
       return {
         items: await Promise.all(
@@ -246,7 +251,11 @@ export class FinanceService {
       await lockIdentity(tx, access.userId, access.sessionId);
       const user = await this.authorize(tx, access, id);
       if (q.clientId || q.overdue) throw failure(400, "INVALID_INPUT");
-      await lockPurchase(tx, id);
+      // F-08: Read-only purchase detail acquires FOR SHARE rather than exclusive FOR UPDATE.
+      const [exists] = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM purchase WHERE id=${id}::uuid FOR SHARE`;
+      if (!exists) throw failure(404, "PURCHASE_NOT_FOUND");
       await this.authorize(tx, access, id);
       if (
         q.after &&
@@ -268,6 +277,22 @@ export class FinanceService {
           createdAt: true,
         },
       });
+      // F-20.1: Also surface UNALLOCATION / CREDIT_APPLY settlement adjustments so detail reconciles with settledAmount.
+      const settlementEntries = await tx.financeEntry.findMany({
+        where: {
+          purchaseId: id,
+          kind: { in: ["UNALLOCATION", "CREDIT_APPLY"] },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 100,
+        select: {
+          id: true,
+          kind: true,
+          amount: true,
+          installmentId: true,
+          createdAt: true,
+        },
+      });
       return {
         ...(await this.projection(
           tx,
@@ -278,6 +303,13 @@ export class FinanceService {
         allocations: rows
           .slice(0, q.limit ?? 50)
           .map((a) => ({ ...a, amount: a.amount.toFixed(2) })),
+        settlementAdjustments: settlementEntries.map((e) => ({
+          id: e.id,
+          kind: e.kind,
+          amount: e.amount.toFixed(2),
+          installmentId: e.installmentId,
+          createdAt: e.createdAt,
+        })),
         nextCursor:
           rows.length > (q.limit ?? 50) ? rows[(q.limit ?? 50) - 1].id : null,
       };
@@ -293,7 +325,8 @@ export class FinanceService {
       });
       if (!source) throw failure(404, "INSTALLMENT_NOT_FOUND");
       const user = await this.authorize(tx, access, source.purchaseId);
-      await lockPurchase(tx, source.purchaseId);
+      // F-08: Read-only installment history acquires FOR SHARE rather than exclusive FOR UPDATE.
+      await tx.$queryRaw`SELECT id FROM purchase WHERE id=${source.purchaseId}::uuid FOR SHARE`;
       await this.authorize(tx, access, source.purchaseId);
       const anchor = q.after
         ? await tx.installmentDueRevision.findFirst({

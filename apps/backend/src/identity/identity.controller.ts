@@ -72,7 +72,14 @@ export class AccountsController {
   @Get('me') @RequireAction('account.self')
   async me(@CurrentAccess() access: AccessContext) {
     const { user } = await this.sessions.authorize(this.db, access, ['account.self']);
-    return { id: user.id, email: user.normalizedEmail, role: user.role };
+    return {
+      id: user.id,
+      email: user.normalizedEmail,
+      role: user.role,
+      ...(user.role === Role.STAFF
+        ? { permissions: user.grants.map((g) => g.permission).sort() }
+        : {}),
+    };
   }
 
   @Get('users/:id') @RequireAction('user.manage', 'client.manage')
