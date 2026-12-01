@@ -177,7 +177,7 @@ async function createAttendanceFixture(
       version: 1,
       name: 'Staging Session Pack',
       description: 'Staging integration package',
-      price: '0.00',
+      price: '100.00',
       kind: 'SESSION',
       validityDays: 30,
       sessionAllowance: 2,
@@ -194,7 +194,7 @@ async function createAttendanceFixture(
     data: {
       clientId,
       packageVersionId: version.id,
-      type: 'COMPLIMENTARY',
+      type: 'POSITIVE_PRICE',
       acceptedById: users.ADMIN.id,
       acceptedAt: new Date(Date.now() - 86400_000),
       terms,
@@ -319,11 +319,11 @@ test('staging runtime enables onboarding invite, self-registration, email verifi
   const mailDir = mkdtempSync(join(tmpdir(), 'studio-s17-c2-mail-'));
   const stdoutChunks = [];
   const origWrite = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk) => {
+  process.stdout.write = (chunk, ...rest) => {
     stdoutChunks.push(
       typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'),
     );
-    return true;
+    return origWrite(chunk, ...rest);
   };
 
   try {
