@@ -1,102 +1,443 @@
 #!/usr/bin/env python3
-"""Disposable local backup/restore rehearsal. Never a production backup agent."""
-import argparse,datetime,hashlib,hmac,json,os,re,secrets,stat,subprocess,tempfile
+"""Encrypted PostgreSQL backup and restore tool for Strength Studio.
+
+Supports two explicit scopes:
+- DISPOSABLE_TEST_ONLY (default): loopback `studio_*test_*` disposable rehearsal databases.
+- STAGING_OPERATIONAL (opt-in via STUDIO_BACKUP_SCOPE=staging & APP_ENV=staging):
+  explicitly authorized staging databases verified by STUDIO_BACKUP_EXPECTED_DB and live
+  server-side `SELECT current_database()`.
+
+Production databases are strictly refused; production O-12 DR commissioning remains separate.
+"""
+import argparse
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import stat
+import subprocess
+import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit,unquote
-from cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes
-MAGIC=b'STUDIOBK1'
+from urllib.parse import unquote, urlsplit
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+MAGIC = b'STUDIOBK1'
+SCOPE_TEST = 'DISPOSABLE_TEST_ONLY'
+SCOPE_STAGING = 'STAGING_OPERATIONAL'
+PROD_TOKEN_RE = re.compile(r'(^|[._-])(prod|production|live)([._-]|$)', re.IGNORECASE)
+STAGING_DB_RE = re.compile(r'^[a-z0-9_]+$')
+STAGING_TOKEN_RE = re.compile(r'(^|_)staging(_|$)')
+STAGING_HOSTS = {'localhost', '127.0.0.1', 'postgres', 'studio-postgres'}
+
+
+def resolve_scope():
+    raw = os.environ.get('STUDIO_BACKUP_SCOPE', 'test').strip().lower()
+    if raw in ('', 'test', 'disposable_test_only'):
+        return SCOPE_TEST
+    if raw in ('staging', 'staging_operational'):
+        app_env = os.environ.get('APP_ENV', '').strip().lower()
+        if app_env != 'staging':
+            raise ValueError('STAGING_OPERATIONAL backup scope requires APP_ENV=staging')
+        return SCOPE_STAGING
+    raise ValueError('Unsupported STUDIO_BACKUP_SCOPE; production scope is refused')
+
+
+def validate_staging_db_name(name, label='database'):
+    if not name or not STAGING_DB_RE.fullmatch(name):
+        raise ValueError(f'Invalid staging {label} name')
+    if PROD_TOKEN_RE.search(name):
+        raise ValueError(f'Refused production-like {label} name')
+    if not STAGING_TOKEN_RE.search(name):
+        raise ValueError(f'Staging {label} name must explicitly contain a staging segment')
+
+
 def source_env(database=None):
-    u=urlsplit(os.environ.get('STUDIO_BACKUP_DATABASE_URL',''))
-    name=unquote(u.path.lstrip('/'))
-    if u.scheme not in ('postgres','postgresql') or u.hostname not in ('localhost','127.0.0.1') or not re.fullmatch(r'studio_[a-z0-9_]*test_[a-z0-9]+',name):
-        raise ValueError('Only an explicitly configured disposable loopback studio test database is allowed')
-    env={**os.environ,'PGHOST':u.hostname,'PGPORT':str(u.port or 5432),'PGUSER':unquote(u.username or ''),'PGPASSWORD':unquote(u.password or ''),'PGDATABASE':database or name,'PGAPPNAME':'studio-backup-rehearsal'}
-    if os.environ.get('STUDIO_BACKUP_PG_LIBRARY_PATH'):env['LD_LIBRARY_PATH']=os.environ['STUDIO_BACKUP_PG_LIBRARY_PATH']+':'+env.get('LD_LIBRARY_PATH','')
-    return env,name
+    scope = resolve_scope()
+    u = urlsplit(os.environ.get('STUDIO_BACKUP_DATABASE_URL', ''))
+    name = unquote(u.path.lstrip('/'))
+    host = (u.hostname or '').strip()
+    if u.scheme not in ('postgres', 'postgresql') or not host:
+        raise ValueError('A valid PostgreSQL STUDIO_BACKUP_DATABASE_URL is required')
+
+    if scope == SCOPE_TEST:
+        if host not in ('localhost', '127.0.0.1') or not re.fullmatch(
+            r'studio_[a-z0-9_]*test_[a-z0-9]+', name
+        ):
+            raise ValueError(
+                'Only an explicitly configured disposable loopback studio test database is allowed'
+            )
+    else:
+        expected_db = os.environ.get('STUDIO_BACKUP_EXPECTED_DB', '').strip()
+        validate_staging_db_name(expected_db, 'STUDIO_BACKUP_EXPECTED_DB')
+        validate_staging_db_name(name, 'source database')
+        if name != expected_db:
+            raise ValueError('STUDIO_BACKUP_DATABASE_URL database does not match STUDIO_BACKUP_EXPECTED_DB')
+        if PROD_TOKEN_RE.search(host):
+            raise ValueError('Production-like database host is refused')
+        allow_remote = os.environ.get('STUDIO_BACKUP_ALLOW_REMOTE_STAGING_HOST', '').strip().lower() == 'true'
+        if host not in STAGING_HOSTS and not allow_remote:
+            raise ValueError(
+                'Staging backup host must be loopback or local compose postgres unless explicitly allowed'
+            )
+
+    env = {
+        **os.environ,
+        'PGHOST': host,
+        'PGPORT': str(u.port or 5432),
+        'PGUSER': unquote(u.username or ''),
+        'PGPASSWORD': unquote(u.password or ''),
+        'PGDATABASE': database or name,
+        'PGAPPNAME': 'studio-backup-staging' if scope == SCOPE_STAGING else 'studio-backup-rehearsal',
+    }
+    if os.environ.get('STUDIO_BACKUP_PG_LIBRARY_PATH'):
+        env['LD_LIBRARY_PATH'] = (
+            os.environ['STUDIO_BACKUP_PG_LIBRARY_PATH'] + ':' + env.get('LD_LIBRARY_PATH', '')
+        )
+    return env, name
+
 
 def key():
-    p=Path(os.environ.get('STUDIO_BACKUP_KEY_FILE',''))
-    if not p.is_file() or stat.S_IMODE(p.stat().st_mode)&0o077:raise ValueError('A private external 32-byte key file is required')
-    data=p.read_bytes()
-    if len(data)!=32:raise ValueError('Backup key must have exactly 32 bytes')
+    p = Path(os.environ.get('STUDIO_BACKUP_KEY_FILE', ''))
+    if not p.is_file() or stat.S_IMODE(p.stat().st_mode) & 0o077:
+        raise ValueError('A private external 32-byte key file is required')
+    data = p.read_bytes()
+    if len(data) != 32:
+        raise ValueError('Backup key must have exactly 32 bytes')
     return data
 
-def run(args,env,**kwargs):
-    result=subprocess.run(args,env=env,stderr=subprocess.PIPE,**kwargs)
-    if result.returncode:raise RuntimeError('PostgreSQL rehearsal command failed; credentials and raw tool output are withheld')
+
+def run(args, env, **kwargs):
+    result = subprocess.run(args, env=env, stderr=subprocess.PIPE, **kwargs)
+    if result.returncode:
+        raise RuntimeError(
+            'PostgreSQL backup/restore command failed; credentials and raw tool output are withheld'
+        )
     return result
 
+
+def verify_live_database_identity(env, expected_name):
+    actual = (
+        run(
+            ['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT current_database()'],
+            env,
+            stdout=subprocess.PIPE,
+        )
+        .stdout.decode('utf-8', errors='replace')
+        .strip()
+    )
+    if actual != expected_name:
+        raise ValueError('Live PostgreSQL current_database() does not match expected target')
+    return actual
+
+
 def counts(env):
-    sql="SELECT jsonb_object_agg(name,total) FROM (SELECT 'users' name,count(*) total FROM app_user UNION ALL SELECT 'purchases' name,count(*) total FROM purchase UNION ALL SELECT 'payments' name,count(*) total FROM payment UNION ALL SELECT 'authorizations' name,count(*) total FROM payment_authorization UNION ALL SELECT 'allocations' name,count(*) total FROM payment_allocation UNION ALL SELECT 'memberships' name,count(*) total FROM membership UNION ALL SELECT 'bookings' name,count(*) total FROM booking UNION ALL SELECT 'attendance_verifications' name,count(*) total FROM attendance_verification UNION ALL SELECT 'entitlement_entries' name,count(*) total FROM entitlement_entry UNION ALL SELECT 'finance_entries' name,count(*) total FROM finance_entry UNION ALL SELECT 'credit_lots' name,count(*) total FROM credit_lot UNION ALL SELECT 'refund_cases' name,count(*) total FROM refund_case UNION ALL SELECT 'operational_exports' name,count(*) total FROM operational_export UNION ALL SELECT 'notification_outbox' name,count(*) total FROM notification_outbox UNION ALL SELECT 'notification_inbox' name,count(*) total FROM notification_inbox UNION ALL SELECT 'audit' name,count(*) total FROM audit_log UNION ALL SELECT 'migrations' name,count(*) total FROM _prisma_migrations)x"
-    return json.loads(run(['psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-c',sql],env,stdout=subprocess.PIPE).stdout)
+    sql = (
+        "SELECT jsonb_object_agg(name,total) FROM ("
+        "SELECT 'users' name,count(*) total FROM app_user UNION ALL "
+        "SELECT 'purchases' name,count(*) total FROM purchase UNION ALL "
+        "SELECT 'payments' name,count(*) total FROM payment UNION ALL "
+        "SELECT 'authorizations' name,count(*) total FROM payment_authorization UNION ALL "
+        "SELECT 'allocations' name,count(*) total FROM payment_allocation UNION ALL "
+        "SELECT 'memberships' name,count(*) total FROM membership UNION ALL "
+        "SELECT 'bookings' name,count(*) total FROM booking UNION ALL "
+        "SELECT 'attendance_verifications' name,count(*) total FROM attendance_verification UNION ALL "
+        "SELECT 'entitlement_entries' name,count(*) total FROM entitlement_entry UNION ALL "
+        "SELECT 'finance_entries' name,count(*) total FROM finance_entry UNION ALL "
+        "SELECT 'credit_lots' name,count(*) total FROM credit_lot UNION ALL "
+        "SELECT 'refund_cases' name,count(*) total FROM refund_case UNION ALL "
+        "SELECT 'operational_exports' name,count(*) total FROM operational_export UNION ALL "
+        "SELECT 'notification_outbox' name,count(*) total FROM notification_outbox UNION ALL "
+        "SELECT 'notification_inbox' name,count(*) total FROM notification_inbox UNION ALL "
+        "SELECT 'audit' name,count(*) total FROM audit_log UNION ALL "
+        "SELECT 'migrations' name,count(*) total FROM _prisma_migrations)x"
+    )
+    return json.loads(
+        run(['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
+    )
+
 
 def totals(env):
-    sql="SELECT jsonb_build_object('ledgerUnits',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),'netSettlement',(SELECT COALESCE(sum(settlement_delta),0)::text FROM financial_posting),'receivable',(SELECT COALESCE(sum(outstanding_amount),0)::text FROM purchase_position),'credit',(SELECT COALESCE(sum(balance_amount),0)::text FROM credit_position))"
-    return json.loads(run(['psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-c',sql],env,stdout=subprocess.PIPE).stdout)
-def manifest_mac(secret,manifest):
-    subkey=hmac.new(secret,b'studio-backup-manifest-key-v1',hashlib.sha256).digest()
-    return hmac.new(subkey,json.dumps({k:v for k,v in manifest.items()if k!='manifestMac'},sort_keys=True,separators=(',',':')).encode(),hashlib.sha256).hexdigest()
+    sql = (
+        "SELECT jsonb_build_object("
+        "'ledgerUnits',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),"
+        "'netSettlement',(SELECT COALESCE(sum(settlement_delta),0)::text FROM financial_posting),"
+        "'receivable',(SELECT COALESCE(sum(outstanding_amount),0)::text FROM purchase_position),"
+        "'credit',(SELECT COALESCE(sum(balance_amount),0)::text FROM credit_position))"
+    )
+    return json.loads(
+        run(['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
+    )
+
+
+def sanitize_restored_database(env):
+    sql = (
+        "WITH "
+        "s AS (UPDATE public.auth_session SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL RETURNING 1), "
+        "n AS (UPDATE public.notification_outbox SET state = 'PAUSED', lease_id = NULL, lease_until = NULL WHERE state IN ('PENDING', 'LEASED') RETURNING 1), "
+        "o AS (UPDATE public.onboarding_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1), "
+        "r AS (UPDATE public.recovery_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1) "
+        "SELECT jsonb_build_object("
+        "'revokedSessions', (SELECT count(*) FROM s), "
+        "'pausedNotifications', (SELECT count(*) FROM n), "
+        "'failedOnboardingDeliveries', (SELECT count(*) FROM o), "
+        "'failedRecoveryDeliveries', (SELECT count(*) FROM r))"
+    )
+    return json.loads(
+        run(['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
+    )
+
+
+def manifest_mac(secret, manifest):
+    subkey = hmac.new(secret, b'studio-backup-manifest-key-v1', hashlib.sha256).digest()
+    payload = json.dumps(
+        {k: v for k, v in manifest.items() if k != 'manifestMac'},
+        sort_keys=True,
+        separators=(',', ':'),
+    ).encode()
+    return hmac.new(subkey, payload, hashlib.sha256).hexdigest()
+
 
 def backup(directory):
-    env,name=source_env();secret=key();directory=Path(directory);directory.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if stat.S_IMODE(directory.stat().st_mode)&0o077:raise ValueError('Backup directory must be private')
-    stamp=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ');archive=directory/f'studio-{stamp}-{secrets.token_hex(6)}.bak.gcm';nonce=secrets.token_bytes(12)
-    encrypt=Cipher(algorithms.AES(secret),modes.GCM(nonce)).encryptor();encrypt.authenticate_additional_data(MAGIC)
-    process=subprocess.Popen(['pg_dump','--format=custom','--no-owner'],env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-    with os.fdopen(os.open(archive,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as out:
-        out.write(MAGIC+nonce)
+    scope = resolve_scope()
+    env, name = source_env()
+    secret = key()
+    verify_live_database_identity(env, name)
+
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if stat.S_IMODE(directory.stat().st_mode) & 0o077:
+        raise ValueError('Backup directory must be private')
+
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    archive = directory / f'studio-{stamp}-{secrets.token_hex(6)}.bak.gcm'
+    nonce = secrets.token_bytes(12)
+    encrypt = Cipher(algorithms.AES(secret), modes.GCM(nonce)).encryptor()
+    encrypt.authenticate_additional_data(MAGIC)
+    process = subprocess.Popen(
+        ['pg_dump', '--format=custom', '--no-owner'],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    with os.fdopen(os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
+        out.write(MAGIC + nonce)
         while True:
-            chunk=process.stdout.read(65536)
-            if not chunk:break
+            chunk = process.stdout.read(65536)
+            if not chunk:
+                break
             out.write(encrypt.update(chunk))
         process.stdout.close()
-        if process.wait()!=0:raise RuntimeError('pg_dump failed; the incomplete encrypted artifact must be retained for review')
-        out.write(encrypt.finalize());out.write(encrypt.tag);out.flush();os.fsync(out.fileno())
-    manifest={'version':1,'createdAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'database':name,'archive':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'encryption':'AES-256-GCM','countsAfterDump':counts(env),'integrityTotalsAfterDump':totals(env),'scope':'DISPOSABLE_TEST_ONLY'}
-    manifest['manifestMac']=manifest_mac(secret,manifest)
-    m=Path(str(archive)+'.json')
-    with os.fdopen(os.open(m,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as f:json.dump(manifest,f,indent=2);f.write('\n')
-    return {'archive':str(archive),'manifest':str(m),'scope':'DISPOSABLE_TEST_ONLY'}
+        if process.wait() != 0:
+            raise RuntimeError('pg_dump failed; the incomplete encrypted artifact must be retained for review')
+        out.write(encrypt.finalize())
+        out.write(encrypt.tag)
+        out.flush()
+        os.fsync(out.fileno())
 
-def restore(archive):
-    env,_=source_env();secret=key();archive=Path(archive);manifest=json.loads(Path(str(archive)+'.json').read_text());raw=archive.read_bytes()
-    if not hmac.compare_digest(str(manifest.get('manifestMac','')),manifest_mac(secret,manifest)):raise ValueError('Manifest authentication failed')
-    if manifest.get('scope')!='DISPOSABLE_TEST_ONLY' or manifest.get('version')!=1 or hashlib.sha256(raw).hexdigest()!=manifest.get('sha256') or not raw.startswith(MAGIC) or len(raw)<len(MAGIC)+28:raise ValueError('Archive manifest/integrity mismatch')
-    created=False;target='studio_restore_test_'+secrets.token_hex(8);control={**env,'PGDATABASE':'postgres'}
-    with tempfile.TemporaryDirectory(prefix='studio-restore-rehearsal-') as temp:
-        plain=Path(temp)/'verified.dump';decrypt=Cipher(algorithms.AES(secret),modes.GCM(raw[len(MAGIC):len(MAGIC)+12],raw[-16:])).decryptor();decrypt.authenticate_additional_data(MAGIC)
-        with os.fdopen(os.open(plain,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb')as out:
-            out.write(decrypt.update(raw[len(MAGIC)+12:-16]));out.write(decrypt.finalize())
+    manifest = {
+        'version': 1,
+        'createdAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        'database': name,
+        'archive': archive.name,
+        'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+        'encryption': 'AES-256-GCM',
+        'countsAfterDump': counts(env),
+        'integrityTotalsAfterDump': totals(env),
+        'scope': scope,
+    }
+    manifest['manifestMac'] = manifest_mac(secret, manifest)
+    m = Path(str(archive) + '.json')
+    with os.fdopen(os.open(m, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+        json.dump(manifest, f, indent=2)
+        f.write('\n')
+    return {'archive': str(archive), 'manifest': str(m), 'scope': scope, 'database': name}
+
+
+def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=False):
+    scope = resolve_scope()
+    env, source_name = source_env()
+    secret = key()
+    archive = Path(archive)
+    manifest = json.loads(Path(str(archive) + '.json').read_text())
+    raw = archive.read_bytes()
+
+    if not hmac.compare_digest(str(manifest.get('manifestMac', '')), manifest_mac(secret, manifest)):
+        raise ValueError('Manifest authentication failed')
+    if (
+        manifest.get('scope') != scope
+        or manifest.get('version') != 1
+        or hashlib.sha256(raw).hexdigest() != manifest.get('sha256')
+        or not raw.startswith(MAGIC)
+        or len(raw) < len(MAGIC) + 28
+    ):
+        raise ValueError('Archive manifest/integrity mismatch')
+
+    if scope == SCOPE_TEST:
+        if target_db is not None or keep_target:
+            raise ValueError('Disposable test scope cannot specify --target-db or --keep-target')
+        target = 'studio_restore_test_' + secrets.token_hex(8)
+    else:
+        if keep_target and not post_restore_sanitize:
+            raise ValueError('Retaining a restored staging database requires --post-restore-sanitize')
+        if target_db is not None:
+            validate_staging_db_name(target_db, '--target-db')
+            if target_db == source_name:
+                raise ValueError('Refusing to restore in-place over the active source database')
+            target = target_db
+        else:
+            target = 'studio_restore_staging_' + secrets.token_hex(8)
+
+    # Authenticate and finalize GCM decryption completely in memory before any plaintext touches disk (F-21).
+    decrypt = Cipher(
+        algorithms.AES(secret), modes.GCM(raw[len(MAGIC) : len(MAGIC) + 12], raw[-16:])
+    ).decryptor()
+    decrypt.authenticate_additional_data(MAGIC)
+    plaintext = decrypt.update(raw[len(MAGIC) + 12 : -16]) + decrypt.finalize()
+
+    created = False
+    control = {**env, 'PGDATABASE': 'postgres'}
+    with tempfile.TemporaryDirectory(prefix='studio-restore-') as temp:
+        plain = Path(temp) / 'verified.dump'
+        with os.fdopen(os.open(plain, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
+            out.write(plaintext)
+        del plaintext
         # No restore or database creation occurs before authentication succeeds.
-        run(['psql','-X','-v','ON_ERROR_STOP=1','-c',f'CREATE DATABASE "{target}"'],control,stdout=subprocess.DEVNULL);created=True
-        restored={**env,'PGDATABASE':target}
+        run(
+            ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'CREATE DATABASE "{target}"'],
+            control,
+            stdout=subprocess.DEVNULL,
+        )
+        created = True
+        restored = {**env, 'PGDATABASE': target}
         try:
-            run(['pg_restore','--exit-on-error','--no-owner','--dbname',target,str(plain)],restored,stdout=subprocess.DEVNULL)
-            actual=counts(restored)
-            if actual!=manifest['countsAfterDump']:raise ValueError('Restored source counts differ; investigate concurrent fixture writes or corruption')
-            actual_totals=totals(restored)
-            if actual_totals!=manifest['integrityTotalsAfterDump']:raise ValueError('Restored ledger/financial totals differ')
-            acl=run(['psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-c',"SELECT bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'))x(name)"],restored,stdout=subprocess.PIPE).stdout.strip()
-            if acl!=b't':raise ValueError('Restored runtime append-only privileges differ')
-            return {'status':'VERIFIED_TEST_RESTORE','database':target,'counts':actual,'integrityTotals':actual_totals,'runtimeAppendOnlyVerified':True,'scope':'DISPOSABLE_TEST_ONLY'}
-        finally:
-            if created:run(['psql','-X','-v','ON_ERROR_STOP=1','-c',f'DROP DATABASE "{target}" WITH (FORCE)'],control,stdout=subprocess.DEVNULL)
+            run(
+                ['pg_restore', '--exit-on-error', '--no-owner', '--dbname', target, str(plain)],
+                restored,
+                stdout=subprocess.DEVNULL,
+            )
+            actual = counts(restored)
+            if actual != manifest['countsAfterDump']:
+                raise ValueError(
+                    'Restored source counts differ; investigate concurrent fixture writes or corruption'
+                )
+            actual_totals = totals(restored)
+            if actual_totals != manifest['integrityTotalsAfterDump']:
+                raise ValueError('Restored ledger/financial totals differ')
+            acl = run(
+                [
+                    'psql',
+                    '-X',
+                    '-A',
+                    '-t',
+                    '-v',
+                    'ON_ERROR_STOP=1',
+                    '-c',
+                    "SELECT bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'))x(name)",
+                ],
+                restored,
+                stdout=subprocess.PIPE,
+            ).stdout.strip()
+            if acl != b't':
+                raise ValueError('Restored runtime append-only privileges differ')
 
-def retention(directory):
-    entries=[]
+            sanitized = sanitize_restored_database(restored) if post_restore_sanitize else None
+            status = (
+                'VERIFIED_STAGING_RESTORE' if scope == SCOPE_STAGING else 'VERIFIED_TEST_RESTORE'
+            )
+            result = {
+                'status': status,
+                'database': target,
+                'retained': bool(keep_target),
+                'counts': actual,
+                'integrityTotals': actual_totals,
+                'runtimeAppendOnlyVerified': True,
+                'scope': scope,
+            }
+            if sanitized is not None:
+                result['sanitized'] = sanitized
+            return result
+        finally:
+            if created and not keep_target:
+                run(
+                    ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'DROP DATABASE "{target}" WITH (FORCE)'],
+                    control,
+                    stdout=subprocess.DEVNULL,
+                )
+
+
+def retention(directory, require_mac=None):
+    scope = resolve_scope()
+    key_file_set = bool(os.environ.get('STUDIO_BACKUP_KEY_FILE', '').strip())
+    verify_mac = (
+        require_mac if require_mac is not None else (scope == SCOPE_STAGING or key_file_set)
+    )
+    secret = key() if verify_mac else None
+    entries = []
     for path in Path(directory).glob('studio-*.bak.gcm.json'):
-        data=json.loads(path.read_text())
-        if data.get('scope')=='DISPOSABLE_TEST_ONLY':entries.append((datetime.datetime.fromisoformat(data['createdAt']),data['archive']))
-    entries.sort(reverse=True);keep=set()
-    for budget,group in [(30,lambda d:d.date()),(12,lambda d:d.isocalendar()[:2]),(12,lambda d:(d.year,d.month))]:
-        seen=set()
-        for date,name in entries:
-            k=group(date)
-            if k not in seen and len(seen)<budget:seen.add(k);keep.add(name)
-    return {'mode':'DRY_RUN_ONLY','retain':sorted(keep),'wouldDelete':sorted(name for _,name in entries if name not in keep),'policy':'30 daily / 12 weekly / 12 monthly','scope':'DISPOSABLE_TEST_ONLY'}
+        data = json.loads(path.read_text())
+        if data.get('scope') != scope:
+            continue
+        if verify_mac:
+            if not hmac.compare_digest(str(data.get('manifestMac', '')), manifest_mac(secret, data)):
+                raise ValueError('Manifest authentication failed during retention evaluation')
+        entries.append((datetime.datetime.fromisoformat(data['createdAt']), data['archive']))
+    entries.sort(reverse=True)
+    keep = set()
+    for budget, group in [
+        (30, lambda d: d.date()),
+        (12, lambda d: d.isocalendar()[:2]),
+        (12, lambda d: (d.year, d.month)),
+    ]:
+        seen = set()
+        for date, name in entries:
+            k = group(date)
+            if k not in seen and len(seen) < budget:
+                seen.add(k)
+                keep.add(name)
+    return {
+        'mode': 'DRY_RUN_ONLY',
+        'retain': sorted(keep),
+        'wouldDelete': sorted(name for _, name in entries if name not in keep),
+        'policy': '30 daily / 12 weekly / 12 monthly',
+        'scope': scope,
+        'macVerified': bool(verify_mac),
+    }
+
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True);sub.add_parser('backup').add_argument('--directory',required=True);sub.add_parser('restore').add_argument('--archive',required=True);sub.add_parser('retention').add_argument('--directory',required=True);a=p.parse_args()
-    try:result=backup(a.directory)if a.command=='backup'else restore(a.archive)if a.command=='restore'else retention(a.directory);print(json.dumps(result))
-    except Exception as exc:raise SystemExit('Rehearsal failed: '+type(exc).__name__+' (no credentials or provider text logged)')from None
-if __name__=='__main__':main()
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest='command', required=True)
+    sub.add_parser('backup').add_argument('--directory', required=True)
+    rp = sub.add_parser('restore')
+    rp.add_argument('--archive', required=True)
+    rp.add_argument('--target-db', default=None)
+    rp.add_argument('--keep-target', action='store_true')
+    rp.add_argument('--post-restore-sanitize', action='store_true')
+    ret = sub.add_parser('retention')
+    ret.add_argument('--directory', required=True)
+    a = p.parse_args()
+    try:
+        if a.command == 'backup':
+            result = backup(a.directory)
+        elif a.command == 'restore':
+            result = restore(
+                a.archive,
+                target_db=a.target_db,
+                keep_target=a.keep_target,
+                post_restore_sanitize=a.post_restore_sanitize,
+            )
+        else:
+            result = retention(a.directory)
+        print(json.dumps(result))
+    except Exception as exc:
+        raise SystemExit(
+            'Backup/restore failed: ' + type(exc).__name__ + ' (no credentials or provider text logged)'
+        ) from None
+
+
+if __name__ == '__main__':
+    main()
