@@ -30,7 +30,13 @@ export class StudioController {
     const settings = await this.db.studioSettings.findUniqueOrThrow({
       where: { singletonKey: 'studio' }, select: { activePolicy: { select: policyFields } },
     });
-    return settings;
+    return {
+      ...settings,
+      operationalRuntime: {
+        ledgerCurrency: 'SAR',
+        businessTimezone: 'Asia/Riyadh',
+      },
+    };
   }
 
   @Put() @RequireAction('studio.configure') @HttpCode(200)

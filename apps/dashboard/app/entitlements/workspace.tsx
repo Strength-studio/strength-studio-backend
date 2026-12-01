@@ -41,7 +41,6 @@ export function EntitlementsWorkspace({ actor }: { actor: Actor }) {
     [clientId, setClientId] = useState(''),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
-    [retry, setRetry] = useState<CatalogWrite>(),
     [units, setUnits] = useState(''),
     [reason, setReason] = useState('');
   const root = 'entitlements/memberships';
@@ -105,15 +104,11 @@ export function EntitlementsWorkspace({ actor }: { actor: Actor }) {
         intent ? JSON.parse(intent.body) : undefined,
       );
       if (!result) return;
-      setRetry(undefined);
       setUnits('');
       setReason('');
       setMessage('Entitlement change recorded.');
       if (detail) await open(detail.id);
       await load();
-    } catch (e) {
-      setRetry(intent);
-      setMessage(error(e));
     } finally {
       setBusy(false);
     }
