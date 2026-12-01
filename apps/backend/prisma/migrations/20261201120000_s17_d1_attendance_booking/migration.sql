@@ -61,3 +61,29 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.verification_requires_debit() FROM PUBLIC;
+
+-- F-18: Allow early resume / cancellation of active or scheduled fixed-end suspensions
+-- while keeping completed historical suspensions strictly immutable.
+CREATE OR REPLACE FUNCTION public.guard_suspension_history()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  today_riyadh date := (clock_timestamp() AT TIME ZONE 'Asia/Riyadh')::date;
+BEGIN
+  IF NEW.resume_on IS NULL
+     OR (NEW.id, NEW.membership_id, NEW.starts_on) IS DISTINCT FROM (OLD.id, OLD.membership_id, OLD.starts_on)
+  THEN
+    RAISE EXCEPTION 'immutable suspension history' USING ERRCODE = '23514';
+  END IF;
+  IF OLD.resume_on IS NOT NULL THEN
+    IF OLD.resume_on <= today_riyadh OR NEW.resume_on >= OLD.resume_on OR NEW.resume_on < OLD.starts_on THEN
+      RAISE EXCEPTION 'immutable suspension history' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.guard_suspension_history() FROM PUBLIC;

@@ -413,7 +413,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
     access: tokens.admin.accessToken,
   });
   assert.equal(ent.status, 200);
-  assert.equal(ent.body.remainingUnits, 2);
+  assert.equal(ent.body.balance, 2);
 
   // F-21: Coach attendance history redacts adminId and membershipId on verified booking
   const coachHist = await req(`/attendance/sessions/${s1Id}/participants/${bookings[0]}`, {
