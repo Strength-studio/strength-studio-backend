@@ -14,7 +14,9 @@ import { purchaseRelay } from '../../../../../lib/purchase-funding-relay';
 import { commercialRelay } from '../../../../../lib/commercial-relay';
 import { clientWriteRelay, clientWriteRoute, rejectedClientWrite } from '../../../../../lib/client-write-relay';
 import { schedulingQuery, schedulingResponse, schedulingRoute } from '../../../../../lib/scheduling';
-import { accessCookie, api, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from '../../../../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from '../../../../../lib/session';
+
+const actorUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Route = { params: Promise<{ path: string[] }> };
 
@@ -73,17 +75,18 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
   const token = request.cookies.get(accessCookie)?.value;
   if (!token) return reply({ code: 'UNAUTHENTICATED' }, 401);
   try {
+    const forwardedFor = forwardedClientIp(request);
     if (method !== 'GET') {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
     }
     if (legacy) {
       if (legacy === 'me') {
-        const identity = await resolveIdentity(token);
+        const identity = await resolveIdentity(token, forwardedFor);
         if (!identity.ok) return reply({ code: 'API_REQUEST_FAILED' }, identity.status);
         return reply(identity.actor);
       }
-      const result = await api(legacy, method, { token });
+      const result = await api(legacy, method, { token, forwardedFor });
       if (!result.ok) return reply({ code: 'API_REQUEST_FAILED' }, result.status);
       const body = await result.json();
       return reply({ ticket: body.ticket, expiresAt: body.expiresAt });
@@ -91,7 +94,7 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
     if (client) {
       const query = clientQuery(client, request.nextUrl.searchParams);
       if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
-      const result = await readClientRoute(client, parts.join('/'), token, query);
+      const result = await readClientRoute(client, parts.join('/'), token, query, forwardedFor);
       return result.ok ? reply(result.data) : reply(result.error, result.status);
     }
     const query = attendance ? attendanceQuery(attendance, request.nextUrl.searchParams)
@@ -99,19 +102,22 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
       : scheduling ? schedulingQuery(scheduling, request.nextUrl.searchParams)
       : catalog ? catalogQuery(catalog, request.nextUrl.searchParams) : null;
     if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
-    let options: Parameters<typeof api>[2] = { token, query };
+    let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (method !== 'GET') {
-      // F-17: Enforce X-Studio-Actor fencing on legacy write relays whenever supplied.
+      // ADV-13: Strictly validate X-Studio-Actor whenever supplied (reject malformed/empty/mismatched)
+      // and never forward client-supplied actor headers downstream to the backend.
       if (request.headers.has('x-studio-actor')) {
-        const identity = await resolveIdentity(token);
+        const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+        if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
+        const identity = await resolveIdentity(token, forwardedFor);
         if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-        if (identity.actor.id !== request.headers.get('x-studio-actor')) return reply({ code: 'ACTOR_CHANGED' }, 403);
+        if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
       }
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request, booking === 'approve');
       if ('status' in payload) return reply({ code: payload.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT' }, payload.status);
-      options = { token, body: payload.body, idempotencyKey: key };
+      options = { token, body: payload.body, idempotencyKey: key, forwardedFor };
     }
     const result = await api(parts.join('/'), method, options);
     if (!result.ok) return reply(await catalogError(result), result.status);

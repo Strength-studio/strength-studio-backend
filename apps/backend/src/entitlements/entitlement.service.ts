@@ -43,7 +43,10 @@ export function serviceEligibility(
   s: { startsAt: Date; endsAt: Date; sessionTypeId: string },
   _now: Date,
 ) {
-  if (m.terminatedAt) return 'MEMBERSHIP_TERMINATED';
+  // ADV-03: Evaluate termination against the served session interval (matching lifecycleCovers),
+  // allowing delayed verification of sessions legitimately served on or before terminatedAt.
+  if (m.terminatedAt && s.endsAt > m.terminatedAt)
+    return 'MEMBERSHIP_TERMINATED';
   const through = effectiveThrough(m);
   if (m.status !== 'ACTIVE' || !m.validFrom || !through)
     return 'MEMBERSHIP_PENDING_ACTIVATION';

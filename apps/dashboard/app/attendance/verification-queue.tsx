@@ -19,6 +19,7 @@ type Row = {
   startsAt: string;
   scheduleRevision: number;
   revision: number;
+  outcome: 'ATTENDED' | 'NO_SHOW' | 'RETRACTED';
   submittedAt: string;
   reviewStatus: string;
   balance: number | null;
@@ -165,13 +166,15 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
               {r.clientDisplayName} · {r.sessionTypeName}
             </h3>
             <p>
-              {r.coachDisplayName} · {dateTime(r.startsAt)} · {r.reviewStatus}
+              {r.coachDisplayName} · {dateTime(r.startsAt)} · {r.outcome} · {r.reviewStatus}
             </p>
             <p>
               Membership {r.membershipId} ·{' '}
-              {r.balance === null
-                ? 'Time membership, no debit'
-                : `Balance ${r.balance}; verification consumes one session`}
+              {r.outcome !== 'ATTENDED'
+                ? `${r.outcome}, no session debit`
+                : r.balance === null
+                  ? 'Time membership, no debit'
+                  : `Balance ${r.balance}; verification consumes one session`}
             </p>
             <p>
               Coach revision {r.revision} · submitted {dateTime(r.submittedAt)}
@@ -204,7 +207,7 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Verify ATTENDED for ${r.clientDisplayName}? ${r.balance === null ? 'This time membership has no numerical debit.' : 'Exactly one unit will be consumed from membership ' + r.membershipId + '.'}`,
+                      `Verify ${r.outcome} for ${r.clientDisplayName}? ${r.outcome !== 'ATTENDED' ? 'This outcome records no numerical session debit.' : r.balance === null ? 'This time membership has no numerical debit.' : 'Exactly one unit will be consumed from membership ' + r.membershipId + '.'}`,
                     )
                   )
                     void verify(
@@ -223,7 +226,7 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
                     );
                 }}
               >
-                Verify attended
+                Verify {r.outcome.toLowerCase().replaceAll('_', ' ')}
               </button>
             )}
           </li>

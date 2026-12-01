@@ -31,12 +31,43 @@ class CoachHome extends StatefulWidget {
 
 class _CoachHomeState extends State<CoachHome> {
   int tab = 0, revision = 0;
+  late int _lastSessionVersion = widget.api.sessionVersion;
   DateTime start = _studioDayUtc(DateTime.now());
   String window = 'UPCOMING';
   Object? error;
   bool busy = false, readingPreferences = false, recorded = false;
   Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.addListener(_onApiChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant CoachHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api.removeListener(_onApiChanged);
+      _lastSessionVersion = widget.api.sessionVersion;
+      widget.api.addListener(_onApiChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_onApiChanged);
+    super.dispose();
+  }
+
+  void _onApiChanged() {
+    // ADV-10: Refresh visible Coach schedule/inbox whenever foreground resume revalidates the session.
+    if (widget.api.sessionVersion != _lastSessionVersion) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      if (mounted) setState(() => revision++);
+    }
+  }
   Future<void> command(String path, Json body) async {
     if (busy) return;
     setState(() {
@@ -520,6 +551,10 @@ class _CoachRosterState extends State<CoachRoster> {
       List<Json> revisions = items(initial);
       String? cursor = initial['nextCursor'];
       bool acknowledged = false, fetching = false;
+      String selectedOutcome =
+          const ['ATTENDED', 'NO_SHOW', 'RETRACTED'].contains(row['outcome'])
+              ? row['outcome'] as String
+              : 'ATTENDED';
       Object? historyFailure;
       final latest = revisions.isEmpty ? null : revisions.first;
       final returned = latest?['reviewDecision'];
@@ -576,17 +611,42 @@ class _CoachRosterState extends State<CoachRoster> {
                       tone: StudioTone.warning,
                     ),
                   ],
-                  if (canReaffirm)
+                  if (canReaffirm) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedOutcome,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: c.t('Reaffirmed outcome', 'النتيجة المعاد تأكيدها'),
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'ATTENDED',
+                          child: Text(c.status('ATTENDED')),
+                        ),
+                        DropdownMenuItem(
+                          value: 'NO_SHOW',
+                          child: Text(c.status('NO_SHOW')),
+                        ),
+                        DropdownMenuItem(
+                          value: 'RETRACTED',
+                          child: Text(c.status('RETRACTED')),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) update(() => selectedOutcome = v);
+                      },
+                    ),
                     CheckboxListTile(
                       value: acknowledged,
                       onChanged: (v) => update(() => acknowledged = v == true),
                       title: Text(
                         c.t(
-                          'I reviewed this exact return reason and reaffirm ATTENDED.',
-                          'راجعت سبب الإعادة المحدد وأؤكد الحضور.',
+                          'I reviewed this exact return reason and submit this updated outcome.',
+                          'راجعت سبب الإعادة المحدد وأرسل النتيجة المحدثة.',
                         ),
                       ),
                     ),
+                  ],
                   if (revisions.isEmpty)
                     StudioEmpty(
                       message: c.t(
@@ -647,10 +707,16 @@ class _CoachRosterState extends State<CoachRoster> {
                               data!['session']['revision'],
                           'expectedRevision': row['revision'],
                           'reviewedReturnId': returned['id'],
-                          'outcome': 'ATTENDED',
+                          'outcome': selectedOutcome,
                         })
                       : null,
-                  child: Text(c.t('Reaffirm ATTENDED', 'تأكيد الحضور مجدداً')),
+                  child: Text(
+                    selectedOutcome == 'ATTENDED'
+                        ? c.t('Reaffirm ATTENDED', 'تأكيد الحضور مجدداً')
+                        : selectedOutcome == 'NO_SHOW'
+                        ? c.t('Reaffirm NO_SHOW', 'تأكيد عدم الحضور')
+                        : c.t('Reaffirm RETRACTED', 'تأكيد التراجع'),
+                  ),
                 ),
             ],
           ),
@@ -806,28 +872,57 @@ class _CoachRosterState extends State<CoachRoster> {
                         if (canSubmit &&
                             r['reviewStatus'] == 'UNSUBMITTED' &&
                             r['bookingStatus'] == 'CONFIRMED')
-                          FilledButton(
-                            onPressed: writeBlocked
-                                ? null
-                                : () async {
-                                    if (await confirm(
-                                      c.t('Submit ATTENDED?', 'تسجيل الحضور؟'),
-                                      r['clientDisplayName'],
-                                    )) {
-                                      await send('$path/submit', {
-                                        'expectedScheduleRevision':
-                                            session['revision'],
-                                        'entries': [
-                                          {
-                                            'bookingId': r['bookingId'],
-                                            'expectedRevision': r['revision'],
-                                            'outcome': 'ATTENDED',
-                                          },
-                                        ],
-                                      });
-                                    }
-                                  },
-                            child: Text(c.t('Submit ATTENDED', 'تسجيل الحضور')),
+                          Wrap(
+                            spacing: StudioTokens.sm,
+                            runSpacing: StudioTokens.sm,
+                            children: [
+                              FilledButton(
+                                onPressed: writeBlocked
+                                    ? null
+                                    : () async {
+                                        if (await confirm(
+                                          c.t('Submit ATTENDED?', 'تسجيل الحضور؟'),
+                                          r['clientDisplayName'],
+                                        )) {
+                                          await send('$path/submit', {
+                                            'expectedScheduleRevision':
+                                                session['revision'],
+                                            'entries': [
+                                              {
+                                                'bookingId': r['bookingId'],
+                                                'expectedRevision': r['revision'],
+                                                'outcome': 'ATTENDED',
+                                              },
+                                            ],
+                                          });
+                                        }
+                                      },
+                                child: Text(c.t('Submit ATTENDED', 'تسجيل الحضور')),
+                              ),
+                              OutlinedButton(
+                                onPressed: writeBlocked
+                                    ? null
+                                    : () async {
+                                        if (await confirm(
+                                          c.t('Submit NO_SHOW?', 'تسجيل عدم الحضور؟'),
+                                          r['clientDisplayName'],
+                                        )) {
+                                          await send('$path/submit', {
+                                            'expectedScheduleRevision':
+                                                session['revision'],
+                                            'entries': [
+                                              {
+                                                'bookingId': r['bookingId'],
+                                                'expectedRevision': r['revision'],
+                                                'outcome': 'NO_SHOW',
+                                              },
+                                            ],
+                                          });
+                                        }
+                                      },
+                                child: Text(c.t('Submit NO_SHOW', 'تسجيل عدم الحضور')),
+                              ),
+                            ],
                           ),
                         if (r['revision'] > 0)
                           TextButton(

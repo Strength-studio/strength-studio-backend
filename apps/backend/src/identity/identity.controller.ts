@@ -8,7 +8,7 @@ import { Database, databaseTime } from '../platform/database';
 import { CurrentAccess, failure, Public, RequireAction, StudioRequest } from '../platform/http';
 import { AccessEvents } from './access-events';
 import { ExceptionDto, GrantDto, LoginDto, LogoutDto, RefreshDto, TokenPairDto } from './identity.dto';
-import { staffPermissions } from './permissions';
+import { allStaffPermissions, effectiveStaffPermissionSet, staffPermissions } from './permissions';
 import { AccessContext, Sessions } from './session.service';
 
 @ApiTags('Identity')
@@ -77,7 +77,13 @@ export class AccountsController {
       email: user.normalizedEmail,
       role: user.role,
       ...(user.role === Role.STAFF
-        ? { permissions: user.grants.map((g) => g.permission).sort() }
+        ? {
+            // ADV-12: Expose only effective active Staff permissions; dormant legacy rows are hidden and non-effective.
+            permissions: user.grants
+              .map((g) => g.permission)
+              .filter((p) => effectiveStaffPermissionSet.has(p))
+              .sort(),
+          }
         : {}),
     };
   }
@@ -125,7 +131,10 @@ export class AccountsController {
   async grant(@Param('id', ParseUUIDPipe) id: string, @Param('permission') action: string, @Body() dto: GrantDto,
     @Headers('idempotency-key') key: string | undefined, @CurrentAccess() access: AccessContext, @Req() req: StudioRequest) {
     const targetId = id.toLowerCase();
-    const permission = staffPermissions.get(action);
+    // ADV-12: Reject granting dormant permissions, while allowing Admins to revoke pre-existing legacy dormant grants.
+    const permission = dto.enabled
+      ? staffPermissions.get(action)
+      : allStaffPermissions.get(action);
     if (!permission) throw failure(400, 'INVALID_STAFF_PERMISSION');
     const outcome = await this.commands.run({
       access, action: 'staff.grant.manage', key, args: [targetId, action, dto.enabled], targetUser: targetId,

@@ -335,18 +335,27 @@ export class MembershipService {
               resumeOn: update.resumeOn as Date | null,
             },
           });
-        if (kind === 'resume') {
-          const hasScheduledSuspension =
-            !!row.suspendedFrom && dateOnly(row.suspendedFrom) > today;
-          if (hasScheduledSuspension && row.suspendedFrom) {
-            await tx.membershipSuspension.updateMany({
-              where: { membershipId: id, startsOn: row.suspendedFrom },
-              data: { resumeOn: row.suspendedFrom },
-            });
-          } else if (row.suspendedFrom) {
-            await tx.membershipSuspension.updateMany({
-              where: { membershipId: id, startsOn: row.suspendedFrom },
-              data: { resumeOn: update.resumeOn as Date },
+        if (kind === 'resume' && row.suspendedFrom) {
+          // ADV-02: Target only the exact active/scheduled suspension row so previously
+          // resumed/cancelled rows sharing startsOn are never mutated.
+          const hasScheduledSuspension = dateOnly(row.suspendedFrom) > today;
+          const activeSuspension = await tx.membershipSuspension.findFirst({
+            where: {
+              membershipId: id,
+              startsOn: row.suspendedFrom,
+              ...(row.resumeOn ? { resumeOn: row.resumeOn } : { resumeOn: null }),
+            },
+            orderBy: { id: 'desc' },
+            select: { id: true },
+          });
+          if (activeSuspension) {
+            await tx.membershipSuspension.update({
+              where: { id: activeSuspension.id },
+              data: {
+                resumeOn: hasScheduledSuspension
+                  ? row.suspendedFrom
+                  : (update.resumeOn as Date),
+              },
             });
           }
         }

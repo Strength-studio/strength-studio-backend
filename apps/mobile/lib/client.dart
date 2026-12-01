@@ -23,6 +23,7 @@ class ClientHome extends StatefulWidget {
 
 class _ClientHomeState extends State<ClientHome> {
   int tab = 0, revision = 0;
+  late int _lastSessionVersion = widget.api.sessionVersion;
   Object? error;
   bool busy = false;
   String finance = 'purchases';
@@ -36,6 +37,36 @@ class _ClientHomeState extends State<ClientHome> {
   bool get blocked => busy || opening || api.pending != null;
   Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.addListener(_onApiChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ClientHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api.removeListener(_onApiChanged);
+      _lastSessionVersion = widget.api.sessionVersion;
+      widget.api.addListener(_onApiChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_onApiChanged);
+    super.dispose();
+  }
+
+  void _onApiChanged() {
+    // ADV-10: Refresh visible Client views whenever foreground resume revalidates the session.
+    if (widget.api.sessionVersion != _lastSessionVersion) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      if (mounted) setState(() => revision++);
+    }
+  }
   Future<void> execute(String path, Json body) async {
     if (busy) return;
     setState(() {
@@ -687,7 +718,8 @@ class _ClientHomeState extends State<ClientHome> {
       children: [
         StudioDate(r['startsAt'], copy: c),
         Text(r['coachName'] ?? ''),
-        Text(c.status(r['attendanceStatus'])),
+        // ADV-05: Render distinct verified attendance outcome (ATTENDED/NO_SHOW/RETRACTED) when present.
+        Text(c.status(r['attendanceOutcome'] ?? r['attendanceStatus'])),
         if (r['sessionCancelled'] == true)
           StudioNotice(
             message: c.t(

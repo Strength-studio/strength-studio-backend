@@ -712,15 +712,20 @@ export class AttendanceService {
           rows.map(async (b) => {
             const r = b.attendanceParticipants[0].revisions[0],
               s = b.scheduledSession;
+            // ADV-04: Match verify() eligibility semantics — RETRACTED skips membership eligibility,
+            // and only ATTENDED consumes a session unit from SESSION memberships.
             const reason = s.cancelledAt
               ? 'SESSION_CANCELLED'
               : b.status !== 'CONFIRMED'
                 ? 'BOOKING_NOT_CONFIRMED'
-                : serviceEligibility(b.membership, s, now);
+                : r.outcome === 'RETRACTED'
+                  ? null
+                  : serviceEligibility(b.membership, s, now);
             const balance =
               b.membership.initialSessionAllowance === null
                 ? null
                 : await unitBalance(tx, b.membershipId);
+            const needsDebit = r.outcome === 'ATTENDED';
             return {
               bookingId: b.id,
               clientId: b.clientId,
@@ -733,6 +738,7 @@ export class AttendanceService {
               startsAt: s.startsAt,
               scheduleRevision: s.revision,
               revision: r.revision,
+              outcome: r.outcome,
               submittedAt: r.submittedAt,
               reviewStatus: r.verification
                 ? 'VERIFIED'
@@ -744,7 +750,7 @@ export class AttendanceService {
               balance,
               ineligibleReason:
                 reason ??
-                (balance !== null && balance < 1
+                (needsDebit && balance !== null && balance < 1
                   ? 'INSUFFICIENT_ENTITLEMENT'
                   : null),
             };

@@ -160,10 +160,16 @@ export class SchedulingService {
               { source: { scheduledSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } },
             ],
           },
-          select: { id: true },
+          select: { id: true, source: { select: { scheduledSessionId: true } } },
         });
         for (const change of openChanges) {
-          const closeReason = 'Superseded by scheduled session cancellation';
+          // ADV-06: Suppress BOOKING_CHANGE_DECIDED notification only when the client's source
+          // booking is on this cancelled session (already notified via SCHEDULED_SESSION_CANCELLED).
+          // When only the reschedule target session is cancelled, preserve BOOKING_CHANGE_DECIDED.
+          const sourceSessionCancelled = change.source.scheduledSessionId === sessionId;
+          const closeReason = sourceSessionCancelled
+            ? 'Superseded by scheduled session cancellation'
+            : 'Target session cancelled';
           const closeEvent = await audit(tx, {
             actorId: ctx.access.userId,
             requestId: ctx.requestId,
@@ -171,7 +177,9 @@ export class SchedulingService {
             targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
             targetId: change.id,
             reason: closeReason,
-            redactedDetails: { decision: 'REJECTED', scheduledSessionCancelled: true },
+            redactedDetails: sourceSessionCancelled
+              ? { decision: 'REJECTED', scheduledSessionCancelled: true }
+              : { decision: 'REJECTED', targetSessionCancelled: true },
           });
           await tx.bookingChangeDecision.create({
             data: {

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -80,10 +80,21 @@ try {
     stdio: 'inherit',
   });
 
-  // 2. Seed an active auth_session and PENDING notification_outbox row to prove post-restore sanitization
+  // 2. Seed an active auth_session, unconsumed PASSWORD_RESET auth_token (ADV-08),
+  // and PENDING notification_outbox row to prove post-restore sanitization
   srcDbClient = new PrismaClient({ datasourceUrl: srcMigUrl.href });
   const adminUser = await srcDbClient.user.findUniqueOrThrow({ where: { normalizedEmail: adminEmail } });
   const clientUser = await srcDbClient.user.findFirstOrThrow({ where: { role: 'CLIENT' } });
+  const preBackupResetToken = randomBytes(32).toString('base64url');
+  const preBackupResetDigest = createHash('sha256').update(preBackupResetToken).digest('hex');
+  await srcDbClient.authToken.create({
+    data: {
+      userId: clientUser.id,
+      purpose: 'PASSWORD_RESET',
+      digest: preBackupResetDigest,
+      expiresAt: new Date(Date.now() + 1800_000),
+    },
+  });
   await srcDbClient.authSession.create({
     data: {
       userId: adminUser.id,
@@ -181,16 +192,19 @@ try {
   assert.equal(restoreOut.retained, true);
   assert.equal(restoreOut.runtimeAppendOnlyVerified, true);
   assert.ok(restoreOut.sanitized.revokedSessions >= 1);
+  assert.ok(restoreOut.sanitized.consumedTokens >= 1, 'ADV-08: Restore sanitization must consume unconsumed auth_token rows');
   assert.ok(restoreOut.sanitized.pausedNotifications >= 1);
 
-  // Verify zero active sessions and zero pending/leased notifications remain in restored DB
+  // Verify zero active sessions, zero unconsumed auth_tokens, and zero pending/leased notifications remain in restored DB
   rstDbClient = new PrismaClient({ datasourceUrl: rstMigUrl.href });
-  const [{ activeSessions, pendingOutbox }] = await rstDbClient.$queryRaw`
+  const [{ activeSessions, unconsumedTokens, pendingOutbox }] = await rstDbClient.$queryRaw`
     SELECT
       (SELECT count(*)::int FROM public.auth_session WHERE revoked_at IS NULL) AS "activeSessions",
+      (SELECT count(*)::int FROM public.auth_token WHERE consumed_at IS NULL) AS "unconsumedTokens",
       (SELECT count(*)::int FROM public.notification_outbox WHERE state IN ('PENDING', 'LEASED')) AS "pendingOutbox"
   `;
   assert.equal(activeSessions, 0, 'Restored DB must have zero resurrected active auth_sessions');
+  assert.equal(unconsumedTokens, 0, 'ADV-08: Restored DB must have zero unconsumed auth_token rows');
   assert.equal(pendingOutbox, 0, 'Restored DB must have zero pending/leased notification_outbox rows');
 
   // 7. Boot LIVE NestJS application against the restored DB using least-privilege studio_api
@@ -235,6 +249,21 @@ try {
   assert.equal(pkgsRes.status, 200);
   const pkgsJson = await pkgsRes.json();
   assert.ok(pkgsJson.items.length >= 1, 'Restored synthetic catalog packages must be readable');
+
+  // ADV-08: Prove the pre-backup PASSWORD_RESET token cannot be replayed against the restored live app
+  const replayResetRes = await fetch(base + '/auth/reset-password', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.83' },
+    body: JSON.stringify({
+      token: preBackupResetToken,
+      password: 'Attempted-Replay-After-Restore-2026!',
+    }),
+  });
+  assert.equal(
+    replayResetRes.status,
+    400,
+    'ADV-08: Pre-backup PASSWORD_RESET token must be rejected after sanitized restore',
+  );
 
   console.log('[C4-BACKUP] PASS: Staging encrypted backup, tamper guard, sanitized restore & live app startup verified.');
 } finally {

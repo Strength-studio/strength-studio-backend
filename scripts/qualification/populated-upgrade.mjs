@@ -197,8 +197,8 @@ try {
   `;
   console.log('[C4-UPGRADE] Pre-upgrade snapshot:', JSON.stringify(preCounts));
 
-  // 3. Upgrade populated database across all candidate migrations (#17..#31)
-  console.log('[C4-UPGRADE] Upgrading populated database to full candidate schema (31 migrations)...');
+  // 3. Upgrade populated database across all candidate migrations (#17..#32)
+  console.log('[C4-UPGRADE] Upgrading populated database to full candidate schema (32 migrations)...');
   runMigrate(join(root, 'apps/backend/prisma/schema.prisma'));
 
   const [{ count: postMigCount, failed: failedMigs }] = await db.$queryRaw`
@@ -208,7 +208,7 @@ try {
     FROM _prisma_migrations
   `;
   assert.equal(failedMigs, 0, 'Zero failed migrations allowed');
-  assert.equal(postMigCount, 31, `Expected 31 total migrations after upgrade, found ${postMigCount}`);
+  assert.equal(postMigCount, 32, `Expected 32 total migrations after upgrade, found ${postMigCount}`);
 
   const [postCounts] = await db.$queryRaw`
     SELECT
@@ -286,7 +286,7 @@ try {
     'Legacy purchase must be readable through Finance API after upgrade',
   );
 
-  console.log('[C4-UPGRADE] PASS: Populated 16 -> 31 migration upgrade + live application startup verified.');
+  console.log('[C4-UPGRADE] PASS: Populated 16 -> 32 migration upgrade + live application startup verified.');
 } finally {
   await app?.close();
   await db?.$disconnect();

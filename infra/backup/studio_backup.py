@@ -174,14 +174,19 @@ def totals(env):
 
 
 def sanitize_restored_database(env):
+    # ADV-08: Revoke all active sessions, consume all unconsumed auth_tokens (including
+    # sessionless PASSWORD_RESET / recovery tokens), pause queued notifications, and
+    # wipe pending onboarding/recovery delivery ciphertexts.
     sql = (
         "WITH "
         "s AS (UPDATE public.auth_session SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL RETURNING 1), "
+        "t AS (UPDATE public.auth_token SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL RETURNING 1), "
         "n AS (UPDATE public.notification_outbox SET state = 'PAUSED', lease_id = NULL, lease_until = NULL WHERE state IN ('PENDING', 'LEASED') RETURNING 1), "
         "o AS (UPDATE public.onboarding_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1), "
         "r AS (UPDATE public.recovery_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1) "
         "SELECT jsonb_build_object("
         "'revokedSessions', (SELECT count(*) FROM s), "
+        "'consumedTokens', (SELECT count(*) FROM t), "
         "'pausedNotifications', (SELECT count(*) FROM n), "
         "'failedOnboardingDeliveries', (SELECT count(*) FROM o), "
         "'failedRecoveryDeliveries', (SELECT count(*) FROM r))"
@@ -223,18 +228,27 @@ def backup(directory):
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
+    # ADV-15: Stream SHA-256 while encrypting so backup never buffers the full archive in RAM.
+    sha = hashlib.sha256()
     with os.fdopen(os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
-        out.write(MAGIC + nonce)
+        header = MAGIC + nonce
+        out.write(header)
+        sha.update(header)
         while True:
             chunk = process.stdout.read(65536)
             if not chunk:
                 break
-            out.write(encrypt.update(chunk))
+            encrypted = encrypt.update(chunk)
+            out.write(encrypted)
+            sha.update(encrypted)
         process.stdout.close()
         if process.wait() != 0:
             raise RuntimeError('pg_dump failed; the incomplete encrypted artifact must be retained for review')
-        out.write(encrypt.finalize())
+        tail = encrypt.finalize()
+        out.write(tail)
+        sha.update(tail)
         out.write(encrypt.tag)
+        sha.update(encrypt.tag)
         out.flush()
         os.fsync(out.fileno())
 
@@ -243,7 +257,7 @@ def backup(directory):
         'createdAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'database': name,
         'archive': archive.name,
-        'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+        'sha256': sha.hexdigest(),
         'encryption': 'AES-256-GCM',
         'countsAfterDump': counts(env),
         'integrityTotalsAfterDump': totals(env),
@@ -299,6 +313,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
     plaintext = decrypt.update(raw[len(MAGIC) + 12 : -16]) + decrypt.finalize()
 
     created = False
+    verified_ok = False
     control = {**env, 'PGDATABASE': 'postgres'}
     with tempfile.TemporaryDirectory(prefix='studio-restore-') as temp:
         plain = Path(temp) / 'verified.dump'
@@ -359,9 +374,11 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
             }
             if sanitized is not None:
                 result['sanitized'] = sanitized
+            # ADV-07: Only mark verified_ok after restore, parity, ACL, and sanitization all succeed.
+            verified_ok = True
             return result
         finally:
-            if created and not keep_target:
+            if created and (not keep_target or not verified_ok):
                 run(
                     ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'DROP DATABASE "{target}" WITH (FORCE)'],
                     control,

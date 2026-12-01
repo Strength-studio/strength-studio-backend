@@ -232,6 +232,146 @@ class RehearsalPolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     restore(str(archive), target_db='strength_studio_staging', keep_target=True, post_restore_sanitize=True)
 
+    def _make_valid_staging_archive(self, d, counts_val=None, totals_val=None):
+        key_path = Path(d) / 'backup.key'
+        secret = secrets.token_bytes(32)
+        key_path.write_bytes(secret)
+        key_path.chmod(0o600)
+
+        nonce = secrets.token_bytes(12)
+        enc = Cipher(algorithms.AES(secret), modes.GCM(nonce)).encryptor()
+        enc.authenticate_additional_data(MAGIC)
+        raw = MAGIC + nonce + enc.update(b'synthetic-staging-dump') + enc.finalize() + enc.tag
+        archive = Path(d) / 'studio-20261201-stg.bak.gcm'
+        archive.write_bytes(raw)
+        manifest = {
+            'version': 1,
+            'createdAt': datetime.datetime(2026, 12, 1, 12, tzinfo=datetime.timezone.utc).isoformat(),
+            'database': 'strength_studio_staging',
+            'archive': archive.name,
+            'sha256': hashlib.sha256(raw).hexdigest(),
+            'encryption': 'AES-256-GCM',
+            'countsAfterDump': counts_val if counts_val is not None else {'users': 4},
+            'integrityTotalsAfterDump': totals_val if totals_val is not None else {'ledgerUnits': '0'},
+            'scope': SCOPE_STAGING,
+        }
+        manifest['manifestMac'] = manifest_mac(secret, manifest)
+        Path(str(archive) + '.json').write_text(json.dumps(manifest))
+        env = {
+            'STUDIO_BACKUP_SCOPE': 'staging',
+            'APP_ENV': 'staging',
+            'STUDIO_BACKUP_EXPECTED_DB': 'strength_studio_staging',
+            'STUDIO_BACKUP_DATABASE_URL': 'postgresql://u:p@127.0.0.1/strength_studio_staging',
+            'STUDIO_BACKUP_KEY_FILE': str(key_path),
+        }
+        return archive, env
+
+    def test_adv07_keep_target_drops_db_on_pg_restore_counts_acl_and_sanitize_failure(self):
+        from studio_backup import sanitize_restored_database
+        with tempfile.TemporaryDirectory() as d:
+            archive, env = self._make_valid_staging_archive(d)
+            target = 'strength_studio_restore_staging_fail'
+
+            for stage in ('pg_restore', 'counts', 'acl', 'sanitize'):
+                dropped = []
+
+                def fake_run(args, _env, **kwargs):
+                    cmd_str = ' '.join(args)
+                    if f'DROP DATABASE "{target}" WITH (FORCE)' in cmd_str:
+                        dropped.append(cmd_str)
+                        return type('R', (), {'stdout': b''})()
+                    if f'CREATE DATABASE "{target}"' in cmd_str:
+                        return type('R', (), {'stdout': b''})()
+                    if args[0] == 'pg_restore':
+                        if stage == 'pg_restore':
+                            raise RuntimeError('pg_restore failed')
+                        return type('R', (), {'stdout': b''})()
+                    if 'has_table_privilege' in cmd_str:
+                        return type('R', (), {'stdout': b'f\n' if stage == 'acl' else b't\n'})()
+                    if 'UPDATE public.auth_token' in cmd_str:
+                        if stage == 'sanitize':
+                            raise RuntimeError('sanitize failed')
+                        return type('R', (), {'stdout': b'{"revokedSessions":1,"consumedTokens":1,"pausedNotifications":0,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
+                    return type('R', (), {'stdout': b''})()
+
+                with patch.dict(os.environ, env, clear=False), \
+                     patch('studio_backup.run', side_effect=fake_run), \
+                     patch('studio_backup.counts', return_value={'users': 999} if stage == 'counts' else {'users': 4}), \
+                     patch('studio_backup.totals', return_value={'ledgerUnits': '0'}):
+                    with self.assertRaises((RuntimeError, ValueError), msg=f'stage={stage}'):
+                        restore(str(archive), target_db=target, keep_target=True, post_restore_sanitize=True)
+                    self.assertEqual(len(dropped), 1, f'ADV-07: target DB MUST be dropped when {stage} fails under --keep-target')
+
+    def test_adv07_keep_target_retains_db_when_all_stages_succeed(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive, env = self._make_valid_staging_archive(d)
+            target = 'strength_studio_restore_staging_ok'
+            dropped = []
+
+            def fake_run(args, _env, **kwargs):
+                cmd_str = ' '.join(args)
+                if 'DROP DATABASE' in cmd_str:
+                    dropped.append(cmd_str)
+                if 'has_table_privilege' in cmd_str:
+                    return type('R', (), {'stdout': b't\n'})()
+                if 'UPDATE public.auth_token' in cmd_str:
+                    return type('R', (), {'stdout': b'{"revokedSessions":2,"consumedTokens":3,"pausedNotifications":1,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
+                return type('R', (), {'stdout': b''})()
+
+            with patch.dict(os.environ, env, clear=False), \
+                 patch('studio_backup.run', side_effect=fake_run), \
+                 patch('studio_backup.counts', return_value={'users': 4}), \
+                 patch('studio_backup.totals', return_value={'ledgerUnits': '0'}):
+                res = restore(str(archive), target_db=target, keep_target=True, post_restore_sanitize=True)
+                self.assertEqual(res['status'], 'VERIFIED_STAGING_RESTORE')
+                self.assertTrue(res['retained'])
+                self.assertEqual(res['sanitized']['consumedTokens'], 3)
+                self.assertEqual(len(dropped), 0)
+
+    def test_adv08_sanitize_sql_consumes_unconsumed_auth_tokens(self):
+        from studio_backup import sanitize_restored_database
+        captured_sql = []
+
+        def fake_run(args, _env, **kwargs):
+            captured_sql.append(args[-1])
+            return type('R', (), {'stdout': b'{"revokedSessions":1,"consumedTokens":2,"pausedNotifications":0,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
+
+        with patch('studio_backup.run', side_effect=fake_run):
+            out = sanitize_restored_database({})
+            self.assertEqual(out['consumedTokens'], 2)
+            self.assertIn('UPDATE public.auth_token SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL', captured_sql[0])
+
+    def test_adv15_backup_streams_sha256_without_reading_archive_back(self):
+        import io
+        from studio_backup import backup
+        with tempfile.TemporaryDirectory() as d:
+            out_dir = Path(d) / 'archives'
+            out_dir.mkdir(mode=0o700)
+            key_path = Path(d) / 'backup.key'
+            key_path.write_bytes(secrets.token_bytes(32))
+            key_path.chmod(0o600)
+            env = {
+                'STUDIO_BACKUP_SCOPE': 'test',
+                'STUDIO_BACKUP_DATABASE_URL': 'postgresql://u:p@127.0.0.1/studio_stream_test_1',
+                'STUDIO_BACKUP_KEY_FILE': str(key_path),
+            }
+
+            class FakeProc:
+                def __init__(self):
+                    self.stdout = io.BytesIO(b'A' * 150000)
+                def wait(self):
+                    return 0
+
+            with patch.dict(os.environ, env, clear=False), \
+                 patch('studio_backup.verify_live_database_identity', return_value='studio_stream_test_1'), \
+                 patch('studio_backup.subprocess.Popen', return_value=FakeProc()), \
+                 patch('studio_backup.counts', return_value={'users': 1}), \
+                 patch('studio_backup.totals', return_value={'ledgerUnits': '0'}):
+                res = backup(str(out_dir))
+                manifest = json.loads(Path(res['manifest']).read_text())
+                actual_sha = hashlib.sha256(Path(res['archive']).read_bytes()).hexdigest()
+                self.assertEqual(manifest['sha256'], actual_sha)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -627,6 +627,20 @@ void main() {
     expect(en.status('RETRACTED'), 'Retracted');
     expect(ar.status('RETRACTED'), 'تم التراجع');
   });
+  test('ADV-10: revalidateSession increments sessionVersion on success so views refresh', () async {
+    final store = MemoryCredentials();
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) return jsonResponse(pair('1'));
+      if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+      return jsonResponse({});
+    });
+    await api.login('c@example.invalid', 'password');
+    expect(api.sessionVersion, 0);
+    await api.revalidateSession();
+    expect(api.sessionVersion, 1);
+    await api.revalidateSession();
+    expect(api.sessionVersion, 2);
+  });
 }
 
 class _SlowReadCredentials implements Credentials {

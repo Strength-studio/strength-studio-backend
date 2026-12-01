@@ -449,7 +449,8 @@ for (const state of [
       if (state === 'terminated')
         await db.membership.update({
           where: { id: f.membership.id },
-          data: { terminatedAt: new Date() },
+          // ADV-03: Terminate before the served session ended so post/mid-session termination rejects verification.
+          data: { terminatedAt: new Date(f.session.startsAt.valueOf() + 1000) },
         });
       if (state === 'wrong-type')
         await db.purchase.update({

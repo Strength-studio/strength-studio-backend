@@ -294,7 +294,7 @@ export class Notifications {
         });
         await audit(tx, {
           actorId: a.userId,
-          action: 'NOTIFICATION_REPLAYED',
+          action: 'NOTIFICATION_DISMISSED',
           targetType: 'NOTIFICATION',
           targetId: id,
           requestId,

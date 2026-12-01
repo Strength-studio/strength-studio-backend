@@ -8167,6 +8167,14 @@
           "revision": {
             "type": "number"
           },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ATTENDED",
+              "NO_SHOW",
+              "RETRACTED"
+            ]
+          },
           "submittedAt": {
             "format": "date-time",
             "type": "string"
@@ -8218,6 +8226,7 @@
           "startsAt",
           "scheduleRevision",
           "revision",
+          "outcome",
           "submittedAt",
           "reviewStatus",
           "reviewDecision",

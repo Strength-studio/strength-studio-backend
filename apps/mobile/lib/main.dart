@@ -46,7 +46,7 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   final messenger = GlobalKey<ScaffoldMessengerState>();
   bool languageFailureShown = false;
   bool get ar => language.code == 'ar';
-  bool restoring = true, obscured = false;
+  bool restoring = true, obscured = false, _restoreInFlight = false;
   Object? error;
   @override
   void initState() {
@@ -97,12 +97,27 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   }
 
   Future<void> restore() async {
+    if (widget.api == null || widget.api!.signedIn) {
+      if (mounted && restoring) {
+        setState(() => restoring = false);
+      } else {
+        restoring = false;
+      }
+      return;
+    }
+    // ADV-10: Guard against concurrent restore() calls from rapid app resume events.
+    if (_restoreInFlight) return;
+    _restoreInFlight = true;
+    if (mounted && !restoring) setState(() => restoring = true);
     try {
       await widget.api?.restore();
+      error = null;
     } catch (e) {
       error = e;
+    } finally {
+      _restoreInFlight = false;
+      if (mounted) setState(() => restoring = false);
     }
-    if (mounted) setState(() => restoring = false);
   }
 
   @override
@@ -111,7 +126,8 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && widget.api != null) {
       if (widget.api!.signedIn) {
         unawaited(widget.api!.revalidateSession());
-      } else if (!restoring &&
+      } else if (!_restoreInFlight &&
+          !restoring &&
           error is ApiFailure &&
           (error as ApiFailure).code == 'SERVER_UNAVAILABLE') {
         unawaited(restore());
@@ -225,6 +241,15 @@ class _LoginState extends State<Login> {
   void initState() {
     super.initState();
     error = widget.initialError;
+  }
+
+  @override
+  void didUpdateWidget(covariant Login oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // ADV-10: Reflect updated session/restore errors pushed down from StudioApp.
+    if (widget.initialError != oldWidget.initialError && !busy) {
+      error = widget.initialError;
+    }
   }
 
   @override
@@ -362,9 +387,24 @@ class _LoginState extends State<Login> {
                     onPressed: busy
                         ? null
                         : () async {
-                            setState(() => busy = true);
+                            // ADV-14: Validate email locally before submitting recovery request.
+                            final trimmedEmail = email.text.trim();
+                            if (trimmedEmail.isEmpty ||
+                                !trimmedEmail.contains('@') ||
+                                trimmedEmail.contains(' ')) {
+                              setState(() {
+                                error = const ApiFailure('INVALID_EMAIL');
+                                recoveryRecorded = false;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              busy = true;
+                              error = null;
+                              recoveryRecorded = false;
+                            });
                             try {
-                              await widget.api.requestRecovery(email.text);
+                              await widget.api.requestRecovery(trimmedEmail);
                               if (mounted) {
                                 setState(() => recoveryRecorded = true);
                               }

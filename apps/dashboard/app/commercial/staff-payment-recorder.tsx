@@ -14,6 +14,12 @@ export function StaffPaymentRecorder({ actorId }: { actorId: string }) {
   const [notice, setNotice] = useState('');
   const intent = useRef<ReturnType<typeof newWrite> | null>(null);
 
+  // ADV-09: Clear cached idempotent intent whenever form inputs change so corrected
+  // values are never masked by a prior invalid submission.
+  function clearIntent() {
+    intent.current = null;
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -44,6 +50,11 @@ export function StaffPaymentRecorder({ actorId }: { actorId: string }) {
       setReference('');
       setEvidence('');
     } catch (cause) {
+      // Preserve intent.current only for transient/retryable failures (network, 5xx, 429);
+      // clear it on deterministic 4xx rejections so the Staff user can correct and resubmit.
+      if (cause instanceof CatalogError && cause.status >= 400 && cause.status < 500 && cause.status !== 429) {
+        intent.current = null;
+      }
       setError(
         cause instanceof CatalogError
           ? `Payment could not be recorded (${cause.code}).`
@@ -61,18 +72,18 @@ export function StaffPaymentRecorder({ actorId }: { actorId: string }) {
       {error ? <p role="alert" className="notice error">{error}</p> : null}
       {notice ? <p role="status" className="notice success">{notice}</p> : null}
       <form onSubmit={onSubmit} className="stack">
-        <label>Client ID (UUID)<input name="clientId" value={clientId} onChange={(e) => setClientId(e.target.value)} required /></label>
-        <label>Amount (SAR)<input name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="100.00" required /></label>
+        <label>Client ID (UUID)<input name="clientId" value={clientId} onChange={(e) => { clearIntent(); setClientId(e.target.value); }} required /></label>
+        <label>Amount (SAR)<input name="amount" value={amount} onChange={(e) => { clearIntent(); setAmount(e.target.value); }} placeholder="100.00" required /></label>
         <label>Method
-          <select name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
+          <select name="method" value={method} onChange={(e) => { clearIntent(); setMethod(e.target.value); }}>
             <option value="CASH">CASH</option>
             <option value="BANK_TRANSFER">BANK_TRANSFER</option>
             <option value="MADA">MADA</option>
             <option value="STC_PAY">STC_PAY</option>
           </select>
         </label>
-        <label>Receipt Reference<input name="reference" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={200} /></label>
-        <label>Evidence Note<input name="evidence" value={evidence} onChange={(e) => setEvidence(e.target.value)} maxLength={2000} /></label>
+        <label>Receipt Reference<input name="reference" value={reference} onChange={(e) => { clearIntent(); setReference(e.target.value); }} maxLength={200} /></label>
+        <label>Evidence Note<input name="evidence" value={evidence} onChange={(e) => { clearIntent(); setEvidence(e.target.value); }} maxLength={2000} /></label>
         <button type="submit" className="button" disabled={busy}>{busy ? 'Recording…' : 'Record payment'}</button>
       </form>
     </section>

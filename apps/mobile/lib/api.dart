@@ -85,6 +85,8 @@ class StudioApi extends ChangeNotifier {
   Future<void>? _refreshFlight;
   int _refreshEpoch = 0;
   int _epoch = 0;
+  int _sessionVersion = 0;
+  int get sessionVersion => _sessionVersion;
   Map<String, dynamic>? actor;
   PendingCommand? pending;
   bool logoutUnconfirmed = false;
@@ -185,6 +187,7 @@ class StudioApi extends ChangeNotifier {
   Future<void> _clear({String? reason}) async {
     _sessionEndCode = reason;
     _epoch++;
+    _sessionVersion = 0;
     _refreshFlight = null;
     _refreshEpoch = _epoch;
     _access = null;
@@ -210,6 +213,7 @@ class StudioApi extends ChangeNotifier {
   Future<void> login(String email, String password) async {
     final previousRefresh = _refresh, previousAccess = _access;
     final epoch = ++_epoch;
+    _sessionVersion = 0;
     _refreshFlight = null;
     _refreshEpoch = epoch;
     _access = null;
@@ -298,6 +302,10 @@ class StudioApi extends ChangeNotifier {
     final epoch = _epoch;
     try {
       await _loadActor(epoch);
+      if (epoch == _epoch && signedIn) {
+        _sessionVersion++;
+        notifyListeners();
+      }
     } on ApiFailure catch (e) {
       if (epoch == _epoch &&
           const [
