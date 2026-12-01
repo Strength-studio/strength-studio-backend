@@ -392,6 +392,11 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
     }
     await browser.go('/commercial');
     await waitText('Record Client Payment (Unverified)');
+    // Wait until Next.js/React has hydrated the client component before dispatching input events
+    await browser.until(
+      `(() => { const el = document.querySelector('input[name="clientId"]'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactProps'))); })()`,
+      'StaffPaymentRecorder hydrated',
+    );
 
     // 1. Submit invalid amount ("not-a-number") -> deterministic 400 INVALID_INPUT
     await browser.evaluate(`(() => {
@@ -406,11 +411,16 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
       return true;
     })()`);
     await browser.until(
-      `document.querySelector('input[name="amount"]')?.value === 'not-a-number'`,
+      `document.querySelector('input[name="clientId"]')?.value === ${JSON.stringify(users.client.id)} && document.querySelector('input[name="amount"]')?.value === 'not-a-number'`,
       'invalid amount committed',
     );
     await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
     await waitText('Payment could not be recorded (INVALID_INPUT)');
+    assert.equal(
+      await browser.evaluate(`document.querySelector('input[name="clientId"]')?.value`),
+      users.client.id,
+      'clientId must remain preserved in React state after 400 rejection',
+    );
 
     // 2. Correct amount to "75.00" WITHOUT reloading page -> must succeed (previously froze stale payload!)
     await browser.evaluate(`(() => {
@@ -421,7 +431,7 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
       return true;
     })()`);
     await browser.until(
-      `document.querySelector('input[name="amount"]')?.value === '75.00'`,
+      `document.querySelector('input[name="amount"]')?.value === '75.00' && !document.querySelector('form button[type="submit"]')?.disabled`,
       'valid amount committed',
     );
     await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
