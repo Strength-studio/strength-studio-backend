@@ -87,11 +87,11 @@ export class Sessions {
     this.jwt = new JwtService({ secret: config.signingKey });
   }
 
-  parseAccess(header?: string): AccessContext {
+  parseAccess(header?: string, options?: { ignoreExpiration?: boolean }): AccessContext {
     if (!header?.startsWith('Bearer ')) throw unauthorized();
     try {
       const claims = this.jwt.verify<{ sub: string; sid: string; exp: number }>(header.slice(7), {
-        algorithms: ['HS256'], issuer, audience,
+        algorithms: ['HS256'], issuer, audience, ignoreExpiration: options?.ignoreExpiration === true,
       });
       if (!uuid.test(claims.sub) || !uuid.test(claims.sid) || !Number.isInteger(claims.exp)) throw unauthorized();
       return { userId: claims.sub, sessionId: claims.sid, expiresAt: claims.exp * 1000 };
@@ -169,8 +169,11 @@ export class Sessions {
     this.events.revoke(access.userId, access.sessionId);
   }
 
-  async logoutWithRefresh(value: string, requestId: string) {
+  async logoutWithRefresh(value: string, requestId: string, expected?: { userId: string; sessionId: string }) {
     const candidate = await this.tokenCandidate(value, TokenPurpose.REFRESH);
+    if (expected && (candidate.userId !== expected.userId || candidate.sessionId !== expected.sessionId)) {
+      throw unauthorized();
+    }
     await this.db.command(async tx => {
       await lockIdentity(tx, candidate.userId, candidate.sessionId, { exclusiveSession: true });
       const token = await tx.authToken.findUnique({ where: { id: candidate.id } });

@@ -97,25 +97,28 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is 
   let refreshMode = 'ok';
   let accessMode = 'ok';
   const sessionsStub = {
-    parseAccess: (header) => realParser.parseAccess(header),
+    parseAccess: (header, options) => realParser.parseAccess(header, options),
     logout: async (access, requestId) => {
       calls.push(['access', access.sessionId, requestId]);
       if (accessMode === '401') throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
       if (accessMode === '503') throw new HttpException({ code: 'DATABASE_UNAVAILABLE' }, 503);
     },
-    logoutWithRefresh: async (token, requestId) => {
-      calls.push(['refresh', token, requestId]);
+    logoutWithRefresh: async (token, requestId, expected) => {
+      calls.push(['refresh', token, requestId, expected ?? null]);
+      if (expected && (expected.userId !== userId || expected.sessionId !== sessionId)) {
+        throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
+      }
       if (refreshMode === '401') throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
     },
   };
   const controller = new AuthController(sessionsStub);
 
-  // 1. Expired access JWT + valid refreshToken -> falls back to logoutWithRefresh (204)
+  // 1. Expired access JWT + matching valid refreshToken -> falls back with cryptographic ownership binding
   await controller.logout(
     { refreshToken },
     { headers: { authorization: 'Bearer ' + expiredJwt }, requestId: 'req-1' },
   );
-  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-1']);
+  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-1', { userId, sessionId }]);
 
   // 2. Valid access JWT -> revokes via access without falling back
   await controller.logout(
@@ -124,7 +127,7 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is 
   );
   assert.deepEqual(calls.pop(), ['access', sessionId, 'req-2']);
 
-  // 3. Valid JWT that fails 401 at DB check (clock skew) + refreshToken -> falls back to refreshToken
+  // 3. Valid JWT that fails 401 at DB check (clock skew) + matching refreshToken -> falls back with ownership binding
   accessMode = '401';
   await controller.logout(
     { refreshToken },
@@ -132,7 +135,7 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is 
   );
   assert.deepEqual(calls.slice(-2), [
     ['access', sessionId, 'req-3'],
-    ['refresh', refreshToken, 'req-3'],
+    ['refresh', refreshToken, 'req-3', { userId, sessionId }],
   ]);
   accessMode = 'ok';
 
@@ -167,13 +170,40 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is 
   );
   refreshMode = 'ok';
 
-  // 7. No Authorization header + valid refreshToken -> logoutWithRefresh
+  // 7. No Authorization header + valid refreshToken -> logoutWithRefresh without expected binding
   await controller.logout({ refreshToken }, { headers: {}, requestId: 'req-7' });
-  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-7']);
+  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-7', null]);
 
   // 8. Neither credential -> 401
   await assert.rejects(
     controller.logout({}, { headers: {}, requestId: 'req-8' }),
+    (err) => err instanceof HttpException && err.getStatus() === 401,
+  );
+
+  // 9. Forged / wrong-signature Bearer + valid refreshToken -> rejected 401 immediately, NO fallback
+  const wrongKeyJwt = new JwtService({ secret: randomBytes(32) }).sign(
+    { sid: sessionId },
+    { subject: userId, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -10 },
+  );
+  const callsBeforeForged = calls.length;
+  for (const badAuth of ['Bearer ' + wrongKeyJwt, 'Bearer not-a-jwt', 'Basic dXNlcjpwYXNz']) {
+    await assert.rejects(
+      controller.logout({ refreshToken }, { headers: { authorization: badAuth }, requestId: 'req-9' }),
+      (err) => err instanceof HttpException && err.getStatus() === 401,
+    );
+  }
+  assert.equal(calls.length, callsBeforeForged);
+
+  // 10. Cross-session / cross-user expired Bearer + another session's refreshToken -> rejected 401
+  const otherSessionJwt = jwt.sign(
+    { sid: randomUUID() },
+    { subject: randomUUID(), issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -10 },
+  );
+  await assert.rejects(
+    controller.logout(
+      { refreshToken },
+      { headers: { authorization: 'Bearer ' + otherSessionJwt }, requestId: 'req-10' },
+    ),
     (err) => err instanceof HttpException && err.getStatus() === 401,
   );
 });

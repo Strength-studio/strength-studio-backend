@@ -469,4 +469,83 @@ void main() {
       throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
     );
   });
+  test('F-19: concurrent logout during login revokes the late minted token pair without leaking a server session', () async {
+    final store = MemoryCredentials();
+    final loginStarted = Completer<void>();
+    final loginResponse = Completer<http.Response>();
+    final revoked = <String>[];
+    final api = apiFor(store, (r) {
+      if (r.url.path.endsWith('auth/login')) {
+        loginStarted.complete();
+        return loginResponse.future;
+      }
+      if (r.url.path.endsWith('auth/logout')) {
+        revoked.add(r.body);
+        return http.Response('', 204);
+      }
+      return jsonResponse(actor);
+    });
+    final pendingLogin = api.login('e', 'p');
+    final assertion = expectLater(
+      pendingLogin,
+      throwsA(predicate((e) => e.toString() == 'SESSION_EXPIRED')),
+    );
+    await loginStarted.future;
+    await api.logout();
+    loginResponse.complete(jsonResponse(pair('late')));
+    await assertion;
+    expect(store.value, null);
+    expect(api.signedIn, false);
+    expect(revoked.any((b) => b.contains('refreshlate')), true);
+  });
+  test('F-19: slow restore read completing after explicit login does not overwrite newer account refresh token', () async {
+    final readStarted = Completer<void>();
+    final readCompleter = Completer<String?>();
+    final baseStore = MemoryCredentials();
+    final slowStore = _SlowReadCredentials(
+      baseStore,
+      readStarted: readStarted,
+      readCompleter: readCompleter,
+    );
+    final api = StudioApi(
+      base: Uri.parse('https://studio.example.invalid/api/v1/'),
+      credentials: slowStore,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('auth/login')) return jsonResponse(pair('B'));
+        if (r.url.path.endsWith('/me')) return jsonResponse({...actor, 'id': 'userB'});
+        if (r.url.path.endsWith('auth/logout')) return http.Response('', 204);
+        return jsonResponse({});
+      }),
+    );
+    final restoring = api.restore();
+    await readStarted.future;
+    await api.login('b', 'p');
+    readCompleter.complete('staleRefreshA');
+    await restoring;
+    expect(baseStore.value, 'refreshB');
+    expect(api.actor?['id'], 'userB');
+    expect(api.signedIn, true);
+  });
+}
+
+class _SlowReadCredentials implements Credentials {
+  _SlowReadCredentials(
+    this.inner, {
+    required this.readStarted,
+    required this.readCompleter,
+  });
+  final MemoryCredentials inner;
+  final Completer<void> readStarted;
+  final Completer<String?> readCompleter;
+  @override
+  Future<String?> read() {
+    if (!readStarted.isCompleted) readStarted.complete();
+    return readCompleter.future;
+  }
+
+  @override
+  Future<void> write(String value) => inner.write(value);
+
+  @override
+  Future<void> delete() => inner.delete();
 }

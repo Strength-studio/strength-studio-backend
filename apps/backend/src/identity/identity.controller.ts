@@ -35,11 +35,17 @@ export class AuthController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
     if (req.headers.authorization) {
+      // Cryptographically verify Bearer signature/claims even when expired; forged/malformed
+      // Authorization headers are rejected immediately and never fall back to refreshToken.
+      const verified = this.sessions.parseAccess(req.headers.authorization, { ignoreExpiration: true });
       try {
         return await this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
       } catch (error) {
         if (dto?.refreshToken && error instanceof HttpException && error.getStatus() === 401) {
-          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId);
+          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId, {
+            userId: verified.userId,
+            sessionId: verified.sessionId,
+          });
         }
         throw error;
       }

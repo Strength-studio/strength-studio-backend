@@ -1,8 +1,8 @@
 # Strength Studio — S17 Remediation Roadmap
 
-**Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af`  
-**Authoritative Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`  
-**Tracker:** `docs/remediation/S17-REMEDIATION-TRACKER.md`  
+- **Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af`
+- **Authoritative Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`
+- **Tracker:** `docs/remediation/S17-REMEDIATION-TRACKER.md`
 
 ---
 
@@ -10,10 +10,10 @@
 
 | Order | Slice | Priority | Findings Covered | Core Objective | Hard Dependencies | Gate Impact |
 |---|---|---|---|---|---|---|
-| 1 | **S17-C1** | **P0 (Staging Blocker)** | `F-01`, `F-05`, Auth `F-19` | Fix Mobile-Backend timestamp contract (`ScheduleWindowDto` + `formatApiInstant`), expired-JWT mobile logout revocation, `_refreshFlight` epoch cleanup, post-login `/me` rollback, and `followRedirects: false`. | None | Unblocks live Mobile <-> Backend contract & session security |
+| 1 | **S17-C1** | **P0 (Staging Blocker)** | `F-01`, `F-05`, Auth `F-19` | Fix Mobile-Backend timestamp contract (`ScheduleWindowDto` + `formatApiInstant`), expired-JWT mobile logout revocation with cryptographic session-ownership binding, `_refreshEpoch` cleanup, post-login `/me` rollback, async credential fencing, and `followRedirects: false`. | None | Unblocks live Mobile <-> Backend contract & session security |
 | 2 | **S17-C2** | **P0 (Staging Blocker)** | `F-02` | Explicit staging-safe runtime workflow toggles (keeping safe prod defaults), bounded notification/delivery worker loop with clean shutdown, and allowlisted sandbox SMTP adapter. | `S17-C1` | Unblocks staging onboarding, recovery, attendance & inbox E2E |
 | 3 | **S17-C3** | **P0 (Staging Blocker)** | `F-03`, Partial `F-15`, `F-20.5`, `F-20.9` | Non-prod idempotent staging bootstrap, Express `trust proxy` + BFF per-actor rate-limit isolation, startup fail-fast config validation, Dashboard `next.config` security headers, BFF method cleanup, Nginx/systemd/Docker templates, and staging-safe backup script. | `S17-C2` | Unblocks safe isolated staging deployment |
-| 4 | **S17-C4** | **P0 (Staging Gate)** | `F-04` | Integrated candidate qualification across stacked PRs #8–#11 + S17-A + S17-C1..C3 with zero-skip live PG17 migrations, 230+ backend, 76+ Dashboard Chrome, 68+ Flutter, OpenAPI, audit, and encrypted restore rehearsal. | `S17-C1`..`S17-C3`, PG17/Flutter/Chrome host, PR review | **M6 Isolated Staging Gate** |
+| 4 | **S17-C4** | **P0 (Staging Gate)** | `F-04` | Integrated candidate qualification across stacked PRs #8–#12 + S17-C1..C3 with zero-skip live PG17 migrations, 230+ backend, 76+ Dashboard Chrome, 68+ Flutter, OpenAPI, audit, and encrypted restore rehearsal. | `S17-C1`..`S17-C3`, PG17/Flutter/Chrome CI/host, PR review | **M6 Isolated Staging Gate** |
 | 5 | **S17-D1** | **P1 (Pre-Beta)** | `F-06`, `F-07`, `F-14`, `F-18` | Coherent Booking -> Attendance -> Entitlement -> Membership lifecycle integrity (block post-verify cancel, prevent stranded queues, historical verification eligibility, commitment-aware adjustments, `ACTIVE` client check, target session validation, orphaned change cleanup, `SCHEDULED` termination). | `S17-C4`, **O-09** owner approval for `F-07`/`F-14` | Pre-Beta Domain Integrity |
 | 6 | **S17-D2** | **P1 (Pre-Beta)** | `F-08`, `F-09`, `F-11`, `F-20.1` | Remove exclusive `FOR UPDATE` from read-only finance GETs, restore `RefundResolution.state` in BFF, reconcile `FinanceService.detail()` settlement lines, and implement approved package renewal cardinality. | `S17-C4`, **O-17/KH-07** owner approval for `F-11` | Pre-Beta Financial Integrity |
 | 7 | **S17-D3** | **P1 (Pre-Beta)** | `F-10`, `F-12`, `F-17`, `F-20.10` | Unblock delegated Staff `payment.record` & `payment.correction.request` navigation in Dashboard, reject 11 phantom Staff grants, enforce `X-Studio-Actor` on legacy BFF writes, revoke prior session on account switch, and add Staff/Coach password recovery. | `S17-C4`, **O-02** owner approval for `F-12` | Pre-Beta Access & RBAC Integrity |

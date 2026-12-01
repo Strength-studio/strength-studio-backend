@@ -171,7 +171,9 @@ class StudioApi extends ChangeNotifier {
     }
     if (epoch != _epoch) {
       try {
-        await credentials.delete();
+        if (await credentials.read() == refresh) {
+          await credentials.delete();
+        }
       } catch (_) {}
       await _revokePair(pair);
       throw const ApiFailure('SESSION_EXPIRED');
@@ -227,14 +229,15 @@ class StudioApi extends ChangeNotifier {
       method: 'POST',
       body: jsonEncode({'email': email.trim(), 'password': password}),
     );
-    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
     if (r.statusCode != 200) {
+      if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
       if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
       if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
         throw const ApiFailure('SERVER_UNAVAILABLE');
       }
       throw const ApiFailure('SIGN_IN_DENIED');
     }
+    // Always route 200 responses through _accept() so a stale login revokes its minted pair.
     await _accept(Map<String, dynamic>.from(decode(r)), epoch);
     try {
       await _loadActor(epoch);
@@ -264,8 +267,9 @@ class StudioApi extends ChangeNotifier {
     if (signedIn) return;
     final epoch = _epoch;
     try {
-      _refresh = await credentials.read();
-      if (epoch != _epoch || _refresh == null) return;
+      final stored = await credentials.read();
+      if (epoch != _epoch || stored == null) return;
+      _refresh = stored;
       await _rotate();
       await _loadActor(epoch);
     } catch (_) {
@@ -342,7 +346,9 @@ class StudioApi extends ChangeNotifier {
       await _clear(reason: 'SESSION_EXPIRED');
       throw const ApiFailure('SESSION_EXPIRED');
     }
-    if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
+    if (r.statusCode < 200 ||
+        r.statusCode >= 500 ||
+        (r.statusCode >= 300 && r.statusCode < 400)) {
       throw const ApiFailure('SERVER_UNAVAILABLE');
     }
     if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');

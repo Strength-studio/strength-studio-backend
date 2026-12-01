@@ -247,13 +247,34 @@ test('S17-C1 F-01: client-workflows/sessions accepts 6-digit microseconds, milli
   assert.equal((await req(`${own}/sessions?from=${encodeURIComponent(bad)}&until=${encodeURIComponent(endIso)}`,undefined,'CLIENT')).status,400);
  }
 });
-test('S17-C1 F-05: logout with expired access JWT and valid refreshToken revokes the server session and blocks reuse',async()=>{
+test('S17-C1 F-05: logout with expired access JWT enforces ownership binding and revokes matching server session',async()=>{
  const { JwtService }=require('@nestjs/jwt');
  const cfg=loadConfig({ ...process.env, DATABASE_URL: urls.api.href });
  const pair=await app.get(Sessions).login(users.CLIENT.normalizedEmail,password);
+ const otherPair=await app.get(Sessions).login(users.OTHER.normalizedEmail,password);
  const jwt=new JwtService({ secret: cfg.signingKey });
  const decoded=jwt.decode(pair.accessToken);
+ const otherDecoded=jwt.decode(otherPair.accessToken);
  const expiredAccess=jwt.sign({ sid: decoded.sid },{ subject: decoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
+ const otherExpiredAccess=jwt.sign({ sid: otherDecoded.sid },{ subject: otherDecoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
+ const forgedAccess=new JwtService({ secret: randomBytes(32) }).sign({ sid: decoded.sid },{ subject: decoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
+ // Forged Bearer + valid refreshToken must fail 401 without revoking session
+ const forgedRes=await fetch(base+'/auth/logout',{
+  method:'POST',
+  headers:{ Authorization: 'Bearer '+forgedAccess, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ refreshToken: pair.refreshToken }),
+ });
+ assert.equal(forgedRes.status,401);
+ assert.equal((await db.authSession.findUniqueOrThrow({ where: { id: decoded.sid } })).revokedAt,null);
+ // Cross-user expired Bearer + CLIENT refreshToken must fail 401 without revoking CLIENT session
+ const mismatchRes=await fetch(base+'/auth/logout',{
+  method:'POST',
+  headers:{ Authorization: 'Bearer '+otherExpiredAccess, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ refreshToken: pair.refreshToken }),
+ });
+ assert.equal(mismatchRes.status,401);
+ assert.equal((await db.authSession.findUniqueOrThrow({ where: { id: decoded.sid } })).revokedAt,null);
+ // Matching expired Bearer + same-session refreshToken revokes with 204
  const logoutRes=await fetch(base+'/auth/logout',{
   method:'POST',
   headers:{ Authorization: 'Bearer '+expiredAccess, 'Content-Type': 'application/json' },
