@@ -46,8 +46,9 @@ before(async () => {
   db = new PrismaClient({ datasourceUrl: migration.href });
   const passwordHash = await hashPassword(password);
   users = {};
-  for (const role of ['ADMIN', 'COACH', 'COACH2', 'CLIENT']) {
-    const actualRole = role === 'COACH2' ? 'COACH' : role;
+  for (const role of ['ADMIN', 'COACH', 'COACH2', 'CLIENT', 'CLIENT2']) {
+    const actualRole =
+      role === 'COACH2' ? 'COACH' : role === 'CLIENT2' ? 'CLIENT' : role;
     users[role] = await db.user.create({
       data: {
         role: actualRole,
@@ -56,7 +57,7 @@ before(async () => {
         passwordHash,
         normalizedEmail: `${role.toLowerCase()}-${randomUUID()}@staging.example`,
         ...(actualRole === 'CLIENT'
-          ? { client: { create: { displayName: 'Staging Client' } } }
+          ? { client: { create: { displayName: 'Staging ' + role } } }
           : {}),
         ...(actualRole === 'COACH'
           ? { coach: { create: { displayName: role } } }
@@ -155,7 +156,11 @@ async function waitFor(predicate, timeoutMs = 4000) {
   return null;
 }
 
-async function createAttendanceFixture(base, adminToken) {
+async function createAttendanceFixture(
+  base,
+  adminToken,
+  clientId = users.CLIENT.id,
+) {
   const type = await db.sessionType.create({
     data: {
       code: randomUUID().toUpperCase(),
@@ -187,7 +192,7 @@ async function createAttendanceFixture(base, adminToken) {
     await db.$queryRaw`SELECT purchase_terms_for_version(${version.id}::uuid) AS terms`;
   const purchase = await db.purchase.create({
     data: {
-      clientId: users.CLIENT.id,
+      clientId,
       packageVersionId: version.id,
       type: 'COMPLIMENTARY',
       acceptedById: users.ADMIN.id,
@@ -229,7 +234,7 @@ async function createAttendanceFixture(base, adminToken) {
     token: adminToken,
     key: randomUUID(),
     body: {
-      clientId: users.CLIENT.id,
+      clientId,
       membershipId: membership.id,
       scheduledSessionId: session.id,
     },
@@ -284,6 +289,7 @@ test('default startup keeps attendance and notification workflows safely closed'
   const { session, bookingId } = await createAttendanceFixture(
     base,
     tokens.ADMIN,
+    users.CLIENT2.id,
   );
   const submitAttempt = await req(
     base,
