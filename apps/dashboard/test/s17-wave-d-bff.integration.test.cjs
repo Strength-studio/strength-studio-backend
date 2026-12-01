@@ -250,7 +250,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
         body: { evidenceExceptionReason: 'Cash verified for F-09' },
       })
     ).status,
-    201,
+    200,
   );
 
   const refReq = await jar.req('/api/studio/v1/finance/refunds', {

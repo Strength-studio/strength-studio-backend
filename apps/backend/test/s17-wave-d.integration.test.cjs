@@ -440,7 +440,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
       db.$executeRawUnsafe(
         `UPDATE public.booking SET status = 'CANCELLED' WHERE id = '${bookings[0]}'::uuid`,
       ),
-    /Cannot cancel booking with verified attendance/i,
+    /Verified booking cannot be cancelled/i,
   );
 
   // F-06: Cancelling an UNVERIFIED booking after submission succeeds (204) AND disappears from verification queue
@@ -630,7 +630,7 @@ test('F-08, F-11, F-20.1, F-20.4 & F-21: FOR SHARE finance reads, repeat renewal
         body: { evidenceExceptionReason: 'Cash receipt checked' },
       })
     ).status,
-    201,
+    200,
   );
 
   // F-08: Concurrent finance reads alongside allocation write
@@ -788,7 +788,7 @@ test('F-13, F-18 & F-20.3: Lifecycle edge cases, session cancel cascades, single
         body: {
           expectedRevision: 0,
           startsOn: futureStart,
-          endsOn: futureEnd,
+          resumeOn: futureEnd,
           reason: 'Planned travel',
         },
       })
@@ -1010,7 +1010,7 @@ test('F-16: Database hardening enforces studio_api column UPDATE limits, staff_p
   await assert.rejects(
     () =>
       apiClient.$executeRawUnsafe(
-        `UPDATE public.idempotency_key SET request_hash = 'tampered' WHERE false`,
+        `UPDATE public.idempotency_key SET request_digest = 'tampered' WHERE false`,
       ),
     /permission denied/i,
   );
