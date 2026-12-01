@@ -278,7 +278,7 @@ test('ADV-04, ADV-05 & ADV-14: BFF relays preserve queue outcome, client attenda
   await db.membership.update({
     where: { id: membershipId },
     data: {
-      activatedAt: new Date(now - 4 * 3600_000),
+      activatedAt: new Date(now - 5 * 86400_000),
       validFrom: new Date(now - 3 * 86400_000),
     },
   });

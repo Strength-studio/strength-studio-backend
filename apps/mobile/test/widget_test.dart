@@ -86,12 +86,17 @@ void main() {
     );
     await tester.pumpWidget(StudioApp(api: api));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Request password recovery'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Request password recovery'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid email address.'), findsOneWidget);
     expect(requests, 0);
 
+    await tester.ensureVisible(find.byType(TextField).at(0));
     await tester.enterText(find.byType(TextField).at(0), 'valid@example.invalid');
+    await tester.ensureVisible(find.text('Request password recovery'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Request password recovery'));
     await tester.pumpAndSettle();
     expect(requests, 1);
@@ -205,6 +210,10 @@ void main() {
         home: ClientHome(api: api, copy: const Copy(false), onLanguage: () {}),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bookings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('My bookings'));
     await tester.pumpAndSettle();
     expect(find.text('No show'), findsOneWidget);
     final beforeRefresh = bookingsFetches;

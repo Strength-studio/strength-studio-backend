@@ -234,11 +234,15 @@ test('ADV-01: Extended membership blocks DB & API duplicates, concurrent renewal
 
   // Move original valid_through into the past while extending effective_valid_through into the future
   const today = riyadhDate(new Date());
+  const pastActivatedAt = new Date(addRiyadhDays(today, -12) + 'T06:00:00Z');
+  const pastValidFrom = new Date(addRiyadhDays(today, -10) + 'T00:00:00Z');
   const pastValidThrough = new Date(addRiyadhDays(today, -3) + 'T00:00:00Z');
   const futureEffectiveThrough = new Date(addRiyadhDays(today, 14) + 'T00:00:00Z');
   await db.membership.update({
     where: { id: membershipId },
     data: {
+      activatedAt: pastActivatedAt,
+      validFrom: pastValidFrom,
       validThrough: pastValidThrough,
       effectiveValidThrough: futureEffectiveThrough,
     },
@@ -415,8 +419,9 @@ test('ADV-03: Pre-termination and boundary-served attendance verify cleanly afte
   const { membershipId } = await createComplimentaryActiveMembership(users.client1.id, catalog);
 
   const now = Date.now();
-  const validFromPast = new Date(addRiyadhDays(riyadhDate(new Date()), -3) + 'T00:00:00Z');
-  const activatedAt = new Date(now - 14 * 3600_000);
+  const today = riyadhDate(new Date());
+  const activatedAt = new Date(addRiyadhDays(today, -4) + 'T06:00:00Z');
+  const validFromPast = new Date(addRiyadhDays(today, -3) + 'T00:00:00Z');
   await db.membership.update({ where: { id: membershipId }, data: { activatedAt, validFrom: validFromPast } });
 
   // Session 1: ended 11h ago (strictly before termination)
@@ -495,10 +500,11 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   const { membershipId } = await createComplimentaryActiveMembership(users.client2.id, catalog);
 
   const now = Date.now();
-  const validFromPast = new Date(addRiyadhDays(riyadhDate(new Date()), -3) + 'T00:00:00Z');
+  const today = riyadhDate(new Date());
+  const validFromPast = new Date(addRiyadhDays(today, -3) + 'T00:00:00Z');
   await db.membership.update({
     where: { id: membershipId },
-    data: { activatedAt: new Date(now - 7 * 3600_000), validFrom: validFromPast },
+    data: { activatedAt: new Date(addRiyadhDays(today, -4) + 'T06:00:00Z'), validFrom: validFromPast },
   });
 
   const sAttended = await seedPastConfirmedBooking(
