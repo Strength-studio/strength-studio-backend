@@ -93,4 +93,24 @@ export class NotificationController {
       r.requestId,
     );
   }
+  @Post(':id/dismiss')
+  @HttpCode(204)
+  @RequireAction('notification.manage')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  dismiss(
+    @Req() r: StudioRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() d: NotificationReplayDto,
+    @Headers('idempotency-key') k: string | undefined,
+    @Query() q: EmptyOnboardingQuery,
+  ) {
+    write(r);
+    return this.service.dismiss(
+      r.access!,
+      id.toLowerCase(),
+      d.reason,
+      k,
+      r.requestId,
+    );
+  }
 }

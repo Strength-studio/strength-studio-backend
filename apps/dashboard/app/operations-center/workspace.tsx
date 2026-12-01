@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { dateTime } from "../../lib/catalog";
 import { Actor, useOperations } from "../operations/workspace";
 type Row = Record<string, any>;
 const names: Record<string, string> = {
@@ -247,7 +248,7 @@ export function OperationsWorkspace({ actor }: { actor: Actor }) {
             <li key={r.id}>
               <h2>{title(r.action)}</h2>
               <p>
-                {r.createdAt} · Actor {r.actorId} · {r.targetType} {r.targetId}
+                {dateTime(r.createdAt)} · Actor {r.actorId} · {r.targetType} {r.targetId}
               </p>
               {r.reason && <p>{r.reason}</p>}
               <p>Request {r.requestId}</p>

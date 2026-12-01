@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -23,6 +24,7 @@ export class PreferenceDto {
 }
 export class NotificationReplayDto {
   @ApiProperty({ maxLength: 500 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @Matches(/\S/)
   @MaxLength(500)

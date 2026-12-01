@@ -667,18 +667,21 @@ export class AttendanceService {
       const select = Prisma.sql`FROM booking b JOIN scheduled_session s ON s.id=b.scheduled_session_id
        JOIN LATERAL(SELECT * FROM attendance_revision r0 WHERE r0.booking_id=b.id ORDER BY r0.revision DESC LIMIT 1) r ON true
        LEFT JOIN attendance_review_decision d ON d.revision_id=r.id LEFT JOIN attendance_verification v ON v.booking_id=b.id WHERE true ${condition}`;
+      let anchor: { id: string; submittedAt: Date } | undefined;
       if (q.after) {
-        const anchor = await tx.$queryRaw<
-          { id: string }[]
-        >`SELECT b.id ${select} AND b.id=${q.after.toLowerCase()}::uuid`;
-        if (!anchor.length) throw failure(400, 'INVALID_ATTENDANCE_CURSOR');
+        const rowsAnchor = await tx.$queryRaw<
+          { id: string; submittedAt: Date }[]
+        >`SELECT b.id, r.submitted_at AS "submittedAt" ${select} AND b.id=${q.after.toLowerCase()}::uuid`;
+        if (!rowsAnchor.length) throw failure(400, 'INVALID_ATTENDANCE_CURSOR');
+        anchor = rowsAnchor[0];
       }
+      // F-20.3: Chronological ordering (newest submission first) with deterministic tie-breaker on b.id.
       const ids = await tx.$queryRaw<
         { id: string }[]
-      >`SELECT b.id ${select} ${q.after ? Prisma.sql`AND b.id>${q.after.toLowerCase()}::uuid` : Prisma.empty} ORDER BY b.id LIMIT ${(q.limit ?? 50) + 1}`;
-      const rows = await tx.booking.findMany({
-        where: { id: { in: ids.slice(0, q.limit ?? 50).map((x) => x.id) } },
-        orderBy: { id: 'asc' },
+      >`SELECT b.id ${select} ${anchor ? Prisma.sql`AND (r.submitted_at < ${anchor.submittedAt} OR (r.submitted_at = ${anchor.submittedAt} AND b.id < ${anchor.id}::uuid))` : Prisma.empty} ORDER BY r.submitted_at DESC, b.id DESC LIMIT ${(q.limit ?? 50) + 1}`;
+      const pageIds = ids.slice(0, q.limit ?? 50).map((x) => x.id);
+      const rawRows = await tx.booking.findMany({
+        where: { id: { in: pageIds } },
         select: {
           id: true,
           clientId: true,
@@ -701,6 +704,8 @@ export class AttendanceService {
           attendanceParticipants: { select: { revisions: latestRevision } },
         },
       });
+      const byId = new Map(rawRows.map((row) => [row.id, row]));
+      const rows = pageIds.map((id) => byId.get(id)!).filter(Boolean);
       const now = await databaseTime(tx);
       return {
         items: await Promise.all(
