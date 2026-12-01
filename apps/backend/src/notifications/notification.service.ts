@@ -1,7 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { CONFIG, Config } from '../platform/config';
+import {
+  CONFIG,
+  Config,
+  isNotificationDispatchEnabled,
+  isSandboxEmailEnabled,
+} from '../platform/config';
+import { SandboxEmailTransport } from '../platform/sandbox-email';
 import { Database, databaseTime, Transaction } from '../platform/database';
 import {
   AccessContext,
@@ -38,6 +44,7 @@ export class Notifications {
     private readonly sessions: Sessions,
     private readonly commands: Commands,
     @Inject(CONFIG) private readonly config: Config,
+    @Optional() private readonly sandboxEmail?: SandboxEmailTransport,
   ) {}
   private async own(tx: Transaction, a: AccessContext) {
     await lockIdentity(tx, a.userId, a.sessionId);
@@ -99,7 +106,9 @@ export class Notifications {
       return {
         locale: p?.locale ?? 'en',
         emailEnabled: p?.emailEnabled ?? false,
-        emailDelivery: 'PAUSED',
+        emailDelivery: isSandboxEmailEnabled(this.config)
+          ? 'SANDBOX'
+          : 'PAUSED',
         policy: 'M23-D03',
         mandatoryCategoriesConfigured: false,
       };
@@ -191,8 +200,10 @@ export class Notifications {
         items: rows.slice(0, q.limit ?? 50),
         nextCursor:
           rows.length > (q.limit ?? 50) ? rows[(q.limit ?? 50) - 1].id : null,
-        dispatchEnabled: this.config.notificationsForTesting === true,
-        emailDelivery: 'PAUSED',
+        dispatchEnabled: isNotificationDispatchEnabled(this.config),
+        emailDelivery: isSandboxEmailEnabled(this.config)
+          ? 'SANDBOX'
+          : 'PAUSED',
       };
     });
   }
@@ -203,7 +214,7 @@ export class Notifications {
     key: string | undefined,
     requestId: string,
   ) {
-    if (!this.config.notificationsForTesting)
+    if (!isNotificationDispatchEnabled(this.config))
       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
     await this.commands.run({
       access: a,
@@ -216,7 +227,10 @@ export class Notifications {
           { state: string; channel: string }[]
         >`SELECT state,channel FROM notification_outbox WHERE id=${id}::uuid FOR NO KEY UPDATE`;
         if (!row) throw failure(404, 'NOTIFICATION_NOT_FOUND');
-        if (row.state !== 'FAILED' || row.channel !== 'IN_APP')
+        const replayableChannel =
+          row.channel === 'IN_APP' ||
+          (row.channel === 'EMAIL' && isSandboxEmailEnabled(this.config));
+        if (row.state !== 'FAILED' || !replayableChannel)
           throw failure(409, 'NOTIFICATION_NOT_REPLAYABLE');
         await tx.notificationOutbox.update({
           where: { id },
@@ -239,23 +253,31 @@ export class Notifications {
       },
     });
   }
-  // Internal test boundary. No production timer, SMTP adapter, or public dispatch endpoint.
+  // Bounded outbox claim boundary for isolated tests and explicitly opted-in staging workers.
   async claim(): Promise<Job | null> {
-    if (!this.config.notificationsForTesting)
+    if (!isNotificationDispatchEnabled(this.config))
       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
     const token = randomUUID();
+    const includePausedEmail = isSandboxEmailEnabled(this.config)
+      ? Prisma.sql`OR (channel='EMAIL' AND state='PAUSED' AND available_at<=clock_timestamp())`
+      : Prisma.empty;
     return this.db.command(async (tx) => {
       const [job] = await tx.$queryRaw<
         Job[]
-      >`WITH candidate AS(SELECT id FROM notification_outbox WHERE (state='PENDING' AND available_at<=clock_timestamp() OR state='LEASED' AND lease_until<=clock_timestamp()) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+      >`WITH candidate AS(SELECT id FROM notification_outbox WHERE (state='PENDING' AND available_at<=clock_timestamp() OR state='LEASED' AND lease_until<=clock_timestamp() ${includePausedEmail}) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
     UPDATE notification_outbox o SET state=CASE WHEN o.attempts>=8 THEN 'FAILED' ELSE 'LEASED' END,attempts=LEAST(8,o.attempts+1),lease_id=CASE WHEN o.attempts>=8 THEN NULL ELSE ${token}::uuid END,lease_until=CASE WHEN o.attempts>=8 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,failure_code=CASE WHEN o.attempts>=8 THEN 'RETRY_EXHAUSTED' ELSE NULL END FROM candidate c WHERE o.id=c.id RETURNING o.*`;
       return job ?? null;
     });
   }
   async complete(job: Job, transport?: TestNotificationTransport) {
-    if (!this.config.notificationsForTesting)
+    if (!isNotificationDispatchEnabled(this.config))
       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
     if (job.state !== 'LEASED') return;
+    const effectiveTransport =
+      transport ??
+      (isSandboxEmailEnabled(this.config) && this.sandboxEmail
+        ? this.sandboxEmail.notificationTransport()
+        : undefined);
     const user = await this.db.user.findUnique({
         where: { id: job.recipient_id },
         select: {
@@ -275,14 +297,14 @@ export class Notifications {
     let success = false,
       paused = false;
     if (!suppressed && job.channel === 'EMAIL') {
-      if (!transport) paused = true;
+      if (!effectiveTransport) paused = true;
       else {
         const t = notificationText(
           job.category,
           preference?.locale === 'ar' ? 'ar' : 'en',
         );
         try {
-          await transport.send({
+          await effectiveTransport.send({
             deduplicationKey: job.id,
             to: user.normalizedEmail,
             subject: t.title,
@@ -349,14 +371,28 @@ export class Notifications {
       });
     });
   }
-  async dispatch(limit = 25, transport?: TestNotificationTransport) {
+  async dispatch(
+    limit = 25,
+    transport?: TestNotificationTransport,
+    concurrency = 1,
+  ) {
+    if (!isNotificationDispatchEnabled(this.config))
+      throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
+    const maxJobs = Math.min(100, Math.max(0, Math.floor(limit)));
+    if (maxJobs === 0) return { processed: 0 };
+    const lanes = Math.min(maxJobs, Math.min(4, Math.max(1, Math.floor(concurrency))));
+    let remaining = maxJobs;
     let processed = 0;
-    for (let i = 0; i < Math.min(100, limit); i++) {
-      const job = await this.claim();
-      if (!job) break;
-      await this.complete(job, transport);
-      processed++;
-    }
+    const worker = async () => {
+      while (remaining > 0) {
+        remaining--;
+        const job = await this.claim();
+        if (!job) break;
+        await this.complete(job, transport);
+        processed++;
+      }
+    };
+    await Promise.all(Array.from({ length: lanes }, () => worker()));
     return { processed };
   }
 }

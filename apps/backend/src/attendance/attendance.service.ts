@@ -19,7 +19,7 @@ import {
 } from '../identity/session.service';
 import { audit } from '../platform/audit';
 import { Commands } from '../platform/commands';
-import { CONFIG, Config } from '../platform/config';
+import { CONFIG, Config, isAttendanceEnabled } from '../platform/config';
 import { Database, databaseTime, Transaction } from '../platform/database';
 import { failure } from '../platform/http';
 import {
@@ -173,14 +173,11 @@ export class AttendanceService {
         },
         serverTime: await databaseTime(tx),
         submissionEnabled:
-          user.role === Role.COACH &&
-          this.config.attendanceCaptureForTesting === true,
+          user.role === Role.COACH && isAttendanceEnabled(this.config),
         returnEnabled:
-          user.role === Role.ADMIN &&
-          this.config.attendanceCaptureForTesting === true,
+          user.role === Role.ADMIN && isAttendanceEnabled(this.config),
         verificationEnabled:
-          user.role === Role.ADMIN &&
-          this.config.attendanceCaptureForTesting === true,
+          user.role === Role.ADMIN && isAttendanceEnabled(this.config),
         items: rows.slice(0, limit).map((row) => {
           const revision = row.attendanceParticipants[0]?.revisions[0];
           return {
@@ -394,7 +391,7 @@ export class AttendanceService {
     dto: { expectedScheduleRevision: number; expectedRevision: number },
     coachId?: string,
   ) {
-    if (this.config.attendanceCaptureForTesting !== true)
+    if (!isAttendanceEnabled(this.config))
       throw failure(409, 'WORKFLOW_NOT_ENABLED');
     const session = await this.session(tx, sessionId, coachId);
     const booking = await tx.booking.findFirst({
@@ -443,7 +440,7 @@ export class AttendanceService {
         await this.session(tx, sessionId, ctx.access.userId);
       },
       write: async (tx) => {
-        if (this.config.attendanceCaptureForTesting !== true)
+        if (!isAttendanceEnabled(this.config))
           throw failure(409, 'WORKFLOW_NOT_ENABLED');
 
         const session = await this.session(tx, sessionId, ctx.access.userId);
@@ -735,7 +732,7 @@ export class AttendanceService {
         ),
         nextCursor:
           ids.length > (q.limit ?? 50) ? ids[(q.limit ?? 50) - 1].id : null,
-        verificationEnabled: this.config.attendanceCaptureForTesting === true,
+        verificationEnabled: isAttendanceEnabled(this.config),
         serverTime: now,
       };
     });
