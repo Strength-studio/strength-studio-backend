@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { catalogBody } from './catalog-relay';
 import { readClientRoute } from './client-relay';
-import { accessCookie, api, refreshCookie, reply, trustedOrigin, validCsrf } from './session';
+import { accessCookie, api, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from './session';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function clientWriteRoute(method: string, parts: string[]) {
@@ -42,9 +42,9 @@ export async function clientWriteRelay(request: NextRequest, parts: string[]) {
     if (route === 'profile' ? Object.keys(body).length !== 2 || typeof body.displayName !== 'string'
       || !/^[^\u0000-\u001f\u007f]{1,120}$/.test(body.displayName.trim()) || typeof body.expectedDisplayName !== 'string'
       : Object.keys(body).length !== 0) return reply({ code: 'INVALID_INPUT' }, 400);
-    const identity = await api('me', 'GET', { token });
+    const identity = await resolveIdentity(token);
     if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-    const account = await identity.json();
+    const account = identity.actor;
     if (account.role !== 'ADMIN' || account.id !== actor) return reply({ code: 'FORBIDDEN' }, 403);
     if (route === 'disable') {
       const target = await readClientRoute('detail', 'clients/' + parts[1], token, new URLSearchParams());

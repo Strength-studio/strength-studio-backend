@@ -21,6 +21,7 @@ export function requestContext(req: StudioRequest, res: Response, next: NextFunc
   const started = performance.now();
   res.setHeader('X-Request-Id', req.requestId);
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
   res.once('finish', () => {
     process.stdout.write(JSON.stringify({ event: 'http', requestId: req.requestId,
       method: req.method, status: res.statusCode, durationMs: Math.round(performance.now() - started) }) + '\n');

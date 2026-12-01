@@ -25,7 +25,7 @@ import { OperationsService } from "./accounts/operations.service";
 import { Module, ValidationPipe } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
-import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { json } from "express";
 import helmet from "helmet";
 import { AttendanceController } from "./attendance/attendance.controller";
@@ -60,7 +60,9 @@ import { Database } from "./platform/database";
 import { DeliveryWorkerService } from "./platform/delivery-worker.service";
 import { HealthController } from "./platform/health.controller";
 import { ErrorFilter, requestContext } from "./platform/http";
+import { isTrustedProxyIp } from "./platform/proxy";
 import { SandboxEmailTransport } from "./platform/sandbox-email";
+import { StudioThrottlerGuard } from "./platform/studio-throttler.guard";
 import { ComplimentaryController } from "./purchases/complimentary.controller";
 import { MembershipActivationService } from "./purchases/membership-activation.service";
 import { PositivePriceController } from "./purchases/positive-price.controller";
@@ -134,15 +136,36 @@ export async function createApp(config: Config) {
         SchedulingService,
         BookingService,
         AttendanceService,
-        { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: APP_GUARD, useClass: StudioThrottlerGuard },
         { provide: APP_GUARD, useClass: AccessGuard },
       ],
     },
     { logger: false, bodyParser: false, abortOnError: false },
   );
+  if (config.trustedProxies && config.trustedProxies.length > 0) {
+    const trusted = config.trustedProxies;
+    app.set("trust proxy", (ip: string) => isTrustedProxyIp(ip, trusted));
+  } else {
+    app.set("trust proxy", false);
+  }
   app.setGlobalPrefix("api/v1");
   app.use(requestContext);
-  app.use(helmet());
+  app.use(
+    helmet({
+      frameguard: { action: "deny" },
+      referrerPolicy: { policy: "no-referrer" },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      hsts:
+        config.appEnv === "staging" || config.appEnv === "production"
+          ? { maxAge: 31_536_000, includeSubDomains: true }
+          : false,
+    }),
+  );
   app.use(json({ limit: "16kb" }));
   app.useGlobalPipes(
     new ValidationPipe({

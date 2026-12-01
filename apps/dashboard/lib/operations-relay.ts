@@ -5,6 +5,7 @@ import {
   api,
   refreshCookie,
   reply,
+  resolveIdentity,
   trustedOrigin,
   validCsrf,
 } from './session';
@@ -99,33 +100,27 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
       )
     )
       return reply({ code: 'INVALID_INPUT' }, 400);
+    let body: object | undefined, key: string | undefined;
     if (write) {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh))
         return reply({ code: 'CSRF_DENIED' }, 403);
-    }
-    const identity = await api('me', 'GET', { token });
-    if (!identity.ok)
-      return reply(
-        {
-          code:
-            identity.status === 401
-              ? 'UNAUTHENTICATED'
-              : identity.status === 429
-                ? 'RATE_LIMITED'
-                : 'DASHBOARD_UNAVAILABLE',
-        },
-        identity.status === 401 ? 401 : identity.status === 429 ? 429 : 503,
-      );
-    const actor = await identity.json();
-    if (
-      actor.role !== 'ADMIN' &&
-      !(actor.role === 'COACH' && !write && p.join('/') === 'coach-assignments')
-    )
-      return reply({ code: 'FORBIDDEN' }, 403);
-    let body: object | undefined, key: string | undefined;
-    if (write) {
-      if (request.headers.get('x-studio-actor') !== actor.id)
+      const identity = await resolveIdentity(token);
+      if (!identity.ok)
+        return reply(
+          {
+            code:
+              identity.status === 401
+                ? 'UNAUTHENTICATED'
+                : identity.status === 429
+                  ? 'RATE_LIMITED'
+                  : 'DASHBOARD_UNAVAILABLE',
+          },
+          identity.status === 401 ? 401 : identity.status === 429 ? 429 : 503,
+        );
+      if (identity.actor.role !== 'ADMIN')
+        return reply({ code: 'FORBIDDEN' }, 403);
+      if (request.headers.get('x-studio-actor') !== identity.actor.id)
         return reply({ code: 'FORBIDDEN' }, 403);
       key = request.headers.get('idempotency-key') ?? '';
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(key))

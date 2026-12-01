@@ -14,7 +14,7 @@ import { purchaseRelay } from '../../../../../lib/purchase-funding-relay';
 import { commercialRelay } from '../../../../../lib/commercial-relay';
 import { clientWriteRelay, clientWriteRoute, rejectedClientWrite } from '../../../../../lib/client-write-relay';
 import { schedulingQuery, schedulingResponse, schedulingRoute } from '../../../../../lib/scheduling';
-import { accessCookie, api, refreshCookie, reply, trustedOrigin, validCsrf } from '../../../../../lib/session';
+import { accessCookie, api, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from '../../../../../lib/session';
 
 type Route = { params: Promise<{ path: string[] }> };
 
@@ -78,11 +78,15 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
     }
     if (legacy) {
+      if (legacy === 'me') {
+        const identity = await resolveIdentity(token);
+        if (!identity.ok) return reply({ code: 'API_REQUEST_FAILED' }, identity.status);
+        return reply(identity.actor);
+      }
       const result = await api(legacy, method, { token });
       if (!result.ok) return reply({ code: 'API_REQUEST_FAILED' }, result.status);
       const body = await result.json();
-      return reply(legacy === 'me' ? { id: body.id, email: body.email, role: body.role }
-        : { ticket: body.ticket, expiresAt: body.expiresAt });
+      return reply({ ticket: body.ticket, expiresAt: body.expiresAt });
     }
     if (client) {
       const query = clientQuery(client, request.nextUrl.searchParams);
@@ -124,11 +128,14 @@ export function HEAD(request: NextRequest, route: Route) {
 
 export async function OPTIONS(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'operations') return operationsCenterRelay(request, path);
+  if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
+  if (path[0] === 'notifications') return notificationRelay(request, path);
   if (financialPath(path)) return financialRelay(request,path);
   if (integrityPath(path)) return integrityRelay(request, path);
   if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
-  if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
+  if (path[0] === 'purchases' && ['positive-price', 'complimentary'].includes(path[1])) return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);
   if (path[0] === 'purchases') return purchaseRelay(request, path);
   if (attendanceOrOwnSchedulePath(path)) return rejectedAttendanceRequest(path);
@@ -147,11 +154,14 @@ export function PATCH(request: NextRequest, route: Route) {
 
 export async function PUT(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'operations') return operationsCenterRelay(request, path);
+  if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
+  if (path[0] === 'notifications') return notificationRelay(request, path);
   if (financialPath(path)) return financialRelay(request,path);
   if (integrityPath(path)) return integrityRelay(request, path);
   if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
-  if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
+  if (path[0] === 'purchases' && ['positive-price', 'complimentary'].includes(path[1])) return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);
   if (path[0] === 'purchases') return purchaseRelay(request, path);
   if (attendanceOrOwnSchedulePath(path)) return rejectedAttendanceRequest(path);

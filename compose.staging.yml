@@ -1,0 +1,132 @@
+name: strength-studio-staging
+
+# Isolated staging topology.
+# - PostgreSQL, Backend, and Dashboard are attached ONLY to `staging_internal` (internal: true).
+# - No database port or internal app port is published publicly.
+# - Only Nginx bridges `staging_edge` and `staging_internal`, terminating TLS and sanitizing proxy headers.
+# - Production capability flags remain disabled; email stays sandbox-only with zero outbound internet route.
+
+services:
+  postgres:
+    image: postgres:17.10-bookworm
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${STAGING_POSTGRES_DB:-strength_studio_staging}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in staging env}
+      STUDIO_API_PASSWORD: ${STUDIO_API_PASSWORD:?Set STUDIO_API_PASSWORD in staging env}
+    volumes:
+      - staging_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/01-local-roles.sh:/docker-entrypoint-initdb.d/01-local-roles.sh:ro
+    networks:
+      - staging_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${STAGING_POSTGRES_DB:-strength_studio_staging}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: infra/docker/backend.Dockerfile
+    image: strength-studio/backend:staging
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: staging
+      APP_ENV: staging
+      API_HOST: 0.0.0.0
+      API_PORT: 3000
+      DATABASE_URL: postgresql://studio_api:${STUDIO_API_PASSWORD:?Set STUDIO_API_PASSWORD}@postgres:5432/${STAGING_POSTGRES_DB:-strength_studio_staging}?schema=public&connection_limit=4
+      AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY}
+      ONBOARDING_DELIVERY_KEY: ${ONBOARDING_DELIVERY_KEY:?Set ONBOARDING_DELIVERY_KEY}
+      DASHBOARD_ORIGIN: ${DASHBOARD_ORIGIN:?Set DASHBOARD_ORIGIN}
+      # Trust ONLY the static /32 internal IPs of Nginx (172.28.0.10) and Dashboard BFF (172.28.0.20),
+      # never the full staging_internal /24 subnet (dynamic containers reside in 172.28.0.128/25).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.28.0.10/32,172.28.0.20/32}
+      EMAIL_TRANSPORT: sandbox
+      STAGING_ATTENDANCE_ENABLED: ${STAGING_ATTENDANCE_ENABLED:-true}
+      STAGING_NOTIFICATIONS_ENABLED: ${STAGING_NOTIFICATIONS_ENABLED:-true}
+      STAGING_EMAIL_SANDBOX_MODE: ${STAGING_EMAIL_SANDBOX_MODE:-file}
+      STAGING_EMAIL_SANDBOX_DIR: /var/lib/strength-studio/sandbox-mail
+      STAGING_EMAIL_SANDBOX_ALLOWLIST: ${STAGING_EMAIL_SANDBOX_ALLOWLIST:-.example,.invalid,.test,staging.local}
+      STAGING_EMAIL_SANDBOX_MAX_MESSAGES: ${STAGING_EMAIL_SANDBOX_MAX_MESSAGES:-500}
+      STAGING_EMAIL_SANDBOX_LOG_EVENTS: ${STAGING_EMAIL_SANDBOX_LOG_EVENTS:-true}
+      STAGING_WORKERS_ENABLED: ${STAGING_WORKERS_ENABLED:-true}
+      STAGING_WORKER_INTERVAL_MS: ${STAGING_WORKER_INTERVAL_MS:-5000}
+      STAGING_WORKER_BATCH_SIZE: ${STAGING_WORKER_BATCH_SIZE:-25}
+      STAGING_WORKER_CONCURRENCY: ${STAGING_WORKER_CONCURRENCY:-2}
+    volumes:
+      - staging_sandbox_mail:/var/lib/strength-studio/sandbox-mail
+    networks:
+      - staging_internal
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: infra/docker/dashboard.Dockerfile
+    image: strength-studio/dashboard:staging
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: staging
+      API_BASE_URL: http://backend:3000
+      API_INTERNAL_HTTP_ALLOWLIST: backend
+      DASHBOARD_ORIGIN: ${DASHBOARD_ORIGIN:?Set DASHBOARD_ORIGIN}
+      DASHBOARD_CSRF_KEY: ${DASHBOARD_CSRF_KEY:?Set DASHBOARD_CSRF_KEY}
+    networks:
+      staging_internal:
+        ipv4_address: ${STAGING_DASHBOARD_IP:-172.28.0.20}
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      backend:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+    ports:
+      - "${STAGING_BIND_IP:-127.0.0.1}:${STAGING_HTTP_PORT:-80}:80"
+      - "${STAGING_BIND_IP:-127.0.0.1}:${STAGING_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infra/nginx/staging.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${STAGING_TLS_CERT_DIR:-./infra/nginx/certs}:/etc/nginx/certs:ro
+    networks:
+      staging_internal:
+        ipv4_address: ${STAGING_NGINX_IP:-172.28.0.10}
+      staging_edge: {}
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  staging_internal:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          ip_range: 172.28.0.128/25
+  staging_edge:
+    driver: bridge
+
+volumes:
+  staging_postgres_data:
+  staging_sandbox_mail:

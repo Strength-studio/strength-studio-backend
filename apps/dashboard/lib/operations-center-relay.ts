@@ -5,6 +5,7 @@ import {
   api,
   refreshCookie,
   reply,
+  resolveIdentity,
   trustedOrigin,
   validCsrf,
 } from "./session";
@@ -220,20 +221,19 @@ export async function operationsCenterRelay(r: NextRequest, p: string[]) {
     query.set(k, v);
   }
   try {
-    const identity = await api("me", "GET", { token });
-    if (!identity.ok)
-      return reply(
-        { code: "UNAUTHENTICATED" },
-        identity.status === 401 ? 401 : 503,
-      );
-    const actor = await identity.json();
-    if (actor.role !== "ADMIN") return reply({ code: "FORBIDDEN" }, 403);
     let options: Parameters<typeof api>[2] = { token, query };
     if (r.method === "POST") {
       const refresh = r.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(r) || !refresh || !validCsrf(r, refresh))
         return reply({ code: "CSRF_DENIED" }, 403);
-      if (r.headers.get("x-studio-actor") !== actor.id)
+      const identity = await resolveIdentity(token);
+      if (!identity.ok)
+        return reply(
+          { code: "UNAUTHENTICATED" },
+          identity.status === 401 ? 401 : 503,
+        );
+      if (identity.actor.role !== "ADMIN") return reply({ code: "FORBIDDEN" }, 403);
+      if (r.headers.get("x-studio-actor") !== identity.actor.id)
         return reply({ code: "ACTOR_CHANGED" }, 403);
       const key = r.headers.get("idempotency-key") ?? "";
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key))

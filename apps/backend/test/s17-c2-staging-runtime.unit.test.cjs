@@ -49,7 +49,11 @@ test('default configuration keeps all staging workflows and workers closed', () 
 });
 
 test('staging environment still requires explicit per-workflow opt-in', () => {
-  const cfg = loadConfig({ ...baseEnv, APP_ENV: 'staging' });
+  const cfg = loadConfig({
+    ...baseEnv,
+    APP_ENV: 'staging',
+    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
+  });
   assert.equal(cfg.appEnv, 'staging');
   assert.equal(isAttendanceEnabled(cfg), false);
   assert.equal(isNotificationDispatchEnabled(cfg), false);
@@ -162,38 +166,41 @@ test('development and test environments reject staging flags and invalid config 
     );
   }
 
+  const stagingBase = {
+    ...baseEnv,
+    APP_ENV: 'staging',
+    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
+  };
   assert.throws(() => loadConfig({ ...baseEnv, APP_ENV: 'canary' }), /APP_ENV/);
   assert.throws(
-    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_ATTENDANCE_ENABLED: 'yes' }),
+    () => loadConfig({ ...stagingBase, STAGING_ATTENDANCE_ENABLED: 'yes' }),
     /true or false/,
   );
   assert.throws(
-    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', EMAIL_TRANSPORT: 'smtp' }),
+    () => loadConfig({ ...stagingBase, EMAIL_TRANSPORT: 'smtp' }),
     /EMAIL_TRANSPORT/,
   );
   assert.throws(
-    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', EMAIL_TRANSPORT: 'sandbox' }),
+    () => loadConfig({ ...stagingBase, EMAIL_TRANSPORT: 'sandbox' }),
     /STAGING_EMAIL_SANDBOX_MODE/,
   );
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         EMAIL_TRANSPORT: 'disabled',
         STAGING_EMAIL_SANDBOX_MODE: 'memory',
       }),
     /conflicts/,
   );
   assert.throws(
-    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_EMAIL_SANDBOX_MODE: 'file' }),
+    () => loadConfig({ ...stagingBase, STAGING_EMAIL_SANDBOX_MODE: 'file' }),
     /STAGING_EMAIL_SANDBOX_DIR/,
   );
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_EMAIL_SANDBOX_MODE: 'file',
         STAGING_EMAIL_SANDBOX_DIR: 'relative/path',
       }),
@@ -202,8 +209,7 @@ test('development and test environments reject staging flags and invalid config 
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_EMAIL_SANDBOX_MODE: 'file',
         STAGING_EMAIL_SANDBOX_DIR: '/',
       }),
@@ -212,8 +218,7 @@ test('development and test environments reject staging flags and invalid config 
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_EMAIL_SANDBOX_MODE: 'memory',
         STAGING_EMAIL_SANDBOX_DIR: '/tmp/unused',
       }),
@@ -222,21 +227,19 @@ test('development and test environments reject staging flags and invalid config 
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_EMAIL_SANDBOX_ALLOWLIST: '*.example',
       }),
     /invalid domain entry/,
   );
   assert.throws(
-    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_WORKERS_ENABLED: 'true' }),
+    () => loadConfig({ ...stagingBase, STAGING_WORKERS_ENABLED: 'true' }),
     /STAGING_WORKERS_ENABLED requires/,
   );
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_NOTIFICATIONS_ENABLED: 'true',
         STAGING_WORKERS_ENABLED: 'true',
         STAGING_WORKER_INTERVAL_MS: '50',
@@ -246,8 +249,7 @@ test('development and test environments reject staging flags and invalid config 
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_NOTIFICATIONS_ENABLED: 'true',
         STAGING_WORKERS_ENABLED: 'true',
         STAGING_WORKER_BATCH_SIZE: '51',
@@ -257,8 +259,7 @@ test('development and test environments reject staging flags and invalid config 
   assert.throws(
     () =>
       loadConfig({
-        ...baseEnv,
-        APP_ENV: 'staging',
+        ...stagingBase,
         STAGING_NOTIFICATIONS_ENABLED: 'true',
         STAGING_WORKERS_ENABLED: 'true',
         STAGING_WORKER_CONCURRENCY: '5',
@@ -273,6 +274,7 @@ test('sandbox email transport captures safely in memory and file modes without l
     const cfg = loadConfig({
       ...baseEnv,
       APP_ENV: 'staging',
+      ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
       STAGING_EMAIL_SANDBOX_MODE: 'file',
       STAGING_EMAIL_SANDBOX_DIR: dir,
       STAGING_EMAIL_SANDBOX_MAX_MESSAGES: '2',
