@@ -266,7 +266,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
     },
   });
   assert.equal(refReq.status, 201, JSON.stringify(refReq.body));
-  const refundId = refReq.body.id;
+  const refundId = refReq.body.refundId;
 
   assert.equal(
     (
@@ -287,7 +287,7 @@ test('F-09: financial relay preserves RefundResolution state field through BFF',
         origin: dashboardOrigin,
         csrf,
         headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
-        body: { method: 'CASH' },
+        body: { method: 'CASH', reason: 'Claimed for cash payout' },
       })
     ).status,
     201,
@@ -351,9 +351,9 @@ test('F-10 & F-20.10: Granted Staff can record payments via BFF & see /commercia
 
   const commercialHtml = await staffJar.req('/commercial');
   assert.equal(commercialHtml.status, 200);
-  assert.ok(commercialHtml.text.includes('Record payment receipt'));
+  assert.ok(commercialHtml.text.includes('Record Client Payment (Unverified)'));
 
-  // Ungranted Staff gets 403 on POST /api/studio/v1/payments and Access Denied on /commercial
+  // Ungranted Staff gets 403 on POST /api/studio/v1/payments and denial message on /commercial
   const plainJar = new CookieJar();
   const plainCsrf = await plainJar.login(users.staffPlain.normalizedEmail, '198.51.100.33');
   const plainPay = await plainJar.req('/api/studio/v1/payments', {
@@ -373,7 +373,9 @@ test('F-10 & F-20.10: Granted Staff can record payments via BFF & see /commercia
   assert.equal(plainPay.status, 403);
   const plainCommercial = await plainJar.req('/commercial');
   assert.equal(plainCommercial.status, 200);
-  assert.ok(plainCommercial.text.includes('Access Denied'));
+  assert.ok(
+    plainCommercial.text.includes('Your account does not have access to Purchase operations.'),
+  );
 
   // F-20.10: Admin dashboard sidebar exposes /attendance and /bookings links
   const adminJar = new CookieJar();
