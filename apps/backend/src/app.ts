@@ -51,10 +51,16 @@ import { Sessions } from "./identity/session.service";
 import { PaymentController } from "./payments/payment.controller";
 import { PaymentService } from "./payments/payment.service";
 import { Commands } from "./platform/commands";
-import { CONFIG, Config } from "./platform/config";
+import {
+  assertConfigSafeForRuntime,
+  CONFIG,
+  Config,
+} from "./platform/config";
 import { Database } from "./platform/database";
+import { DeliveryWorkerService } from "./platform/delivery-worker.service";
 import { HealthController } from "./platform/health.controller";
 import { ErrorFilter, requestContext } from "./platform/http";
+import { SandboxEmailTransport } from "./platform/sandbox-email";
 import { ComplimentaryController } from "./purchases/complimentary.controller";
 import { MembershipActivationService } from "./purchases/membership-activation.service";
 import { PositivePriceController } from "./purchases/positive-price.controller";
@@ -69,6 +75,7 @@ import { StudioController } from "./studio/studio.controller";
 class AppModule {}
 
 export async function createApp(config: Config) {
+  assertConfigSafeForRuntime(config);
   const app = await NestFactory.create<NestExpressApplication>(
     {
       module: AppModule,
@@ -98,6 +105,8 @@ export async function createApp(config: Config) {
       ],
       providers: [OperationsCenter,ClientWorkflows,Notifications,
         { provide: CONFIG, useValue: config },
+        SandboxEmailTransport,
+        DeliveryWorkerService,
         FinanceService,
         IntegrityReadService,
         CreditService,
@@ -154,5 +163,6 @@ export async function startApp(config: Config) {
   app.get(Realtime).attach(server);
   app.enableShutdownHooks();
   await app.listen(config.port, config.host);
+  app.get(DeliveryWorkerService).start();
   return app;
 }

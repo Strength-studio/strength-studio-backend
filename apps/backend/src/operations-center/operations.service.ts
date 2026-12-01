@@ -10,7 +10,11 @@ import { Database, Transaction, databaseTime } from "../platform/database";
 import { Commands } from "../platform/commands";
 import { audit } from "../platform/audit";
 import { failure } from "../platform/http";
-import { CONFIG, Config } from "../platform/config";
+import {
+  CONFIG,
+  Config,
+  isSandboxEmailEnabled,
+} from "../platform/config";
 import { riyadhDate } from "../platform/riyadh-calendar";
 import { OperationsQuery, ExportDto, queueKinds } from "./operations.dto";
 import { memberStates, queueCte, operationalAuditActions } from "./queries";
@@ -160,11 +164,19 @@ export class OperationsCenter {
         migration: row.migration,
         notificationDispatch: this.config.notificationsForTesting
           ? "INTERNAL_TEST_ONLY"
+          : this.config.appEnv === "staging" &&
+              this.config.staging?.notificationsEnabled
+            ? "STAGING_ENABLED"
+            : "PAUSED",
+        externalEmail: isSandboxEmailEnabled(this.config)
+          ? "SANDBOX_ONLY"
           : "PAUSED",
-        externalEmail: "PAUSED",
         attendanceCapture: this.config.attendanceCaptureForTesting
           ? "INTERNAL_TEST_ONLY"
-          : "CLOSED",
+          : this.config.appEnv === "staging" &&
+              this.config.staging?.attendanceEnabled
+            ? "STAGING_ENABLED"
+            : "CLOSED",
         backup: { status: "UNATTESTED", lastVerifiedProductionRestore: null },
         deployment: "NOT_AUTHORIZED",
         asOf: row.asOf.toISOString(),
