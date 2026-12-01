@@ -39,7 +39,8 @@ Edit `/etc/strength-studio-staging/staging.env` and set:
 - Distinct 32-byte hex values (`openssl rand -hex 32`) for `AUTH_SIGNING_KEY`, `ONBOARDING_DELIVERY_KEY`, and `DASHBOARD_CSRF_KEY`.
 - Strong unique `POSTGRES_PASSWORD` and `STUDIO_API_PASSWORD`.
 - Exact HTTPS `DASHBOARD_ORIGIN` (e.g. `https://staging.example.invalid`).
-- `TRUSTED_PROXIES=172.28.0.0/24` (matching `compose.staging.yml`'s `staging_internal` subnet).
+- `STAGING_NGINX_IP=172.28.0.10`, `STAGING_DASHBOARD_IP=172.28.0.20`, and `TRUSTED_PROXIES=172.28.0.10/32,172.28.0.20/32` (explicit static `/32` proxy trust boundary; dynamic containers reside in `172.28.0.128/25` and are strictly untrusted).
+- `STAGING_BOOTSTRAP_EXPECTED_DB=strength_studio_staging` (mandatory positive target database verification; must match `MIGRATION_DATABASE_URL` and PostgreSQL `current_database()` exactly).
 - `EMAIL_TRANSPORT=sandbox`, `STAGING_EMAIL_SANDBOX_MODE=file`, and non-production `STAGING_EMAIL_SANDBOX_ALLOWLIST`.
 - Keep `STAGING_BOOTSTRAP_ENABLED=false` in the standing file (pass it only during Step 6 one-shot bootstrap).
 
@@ -81,6 +82,7 @@ docker compose -f compose.staging.yml --env-file /etc/strength-studio-staging/st
   run --rm --no-deps \
   -e APP_ENV=staging \
   -e STAGING_BOOTSTRAP_ENABLED=true \
+  -e STAGING_BOOTSTRAP_EXPECTED_DB=strength_studio_staging \
   -e MIGRATION_DATABASE_URL \
   -e STAGING_BOOTSTRAP_ADMIN_EMAIL \
   -e STAGING_BOOTSTRAP_ADMIN_PASSWORD \

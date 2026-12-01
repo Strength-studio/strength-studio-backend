@@ -17,6 +17,7 @@ import {
 
 export interface StagingBootstrapOptions {
   migrationDatabaseUrl: string;
+  expectedDatabaseName: string;
   adminEmail: string;
   adminPassword: string;
   syntheticDomain: string;
@@ -34,7 +35,10 @@ export interface StagingBootstrapSummary {
 }
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const PROD_DB_PATTERN = /(?:^|[_-])prod(?:uction)?(?:$|[_-])/i;
+const DB_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/i;
+const STAGING_DB_PATTERN = /(?:^|[_-])staging(?:$|[_-])/i;
+const PROD_DB_PATTERN = /(?:prod(?:uction)?|(?:^|[_-])live(?:$|[_-]))/i;
+const CONNECTION_URI_PATTERN = /postgres(?:ql)?:\/\/\S+/gi;
 const WEAK_PASSWORD_FRAGMENTS = [
   'password',
   'admin123',
@@ -44,6 +48,63 @@ const WEAK_PASSWORD_FRAGMENTS = [
   '12345678',
   'strengthstudio',
 ];
+
+function assertAuthorizedStagingDatabaseName(name: string, label: string): void {
+  if (!DB_NAME_PATTERN.test(name)) {
+    throw new Error(`${label} must be a valid PostgreSQL database name`);
+  }
+  if (PROD_DB_PATTERN.test(name)) {
+    throw new Error(
+      `Staging bootstrap refuses production-like database names in ${label}`,
+    );
+  }
+  if (!STAGING_DB_PATTERN.test(name)) {
+    throw new Error(
+      `${label} must explicitly identify a staging database (containing a "staging" segment)`,
+    );
+  }
+}
+
+function resolveDatabaseNameFromUrl(rawUrl: string | undefined): {
+  href: string;
+  dbName: string;
+} {
+  if (!rawUrl || !rawUrl.trim()) {
+    throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL');
+  }
+  let dbUrl: URL;
+  try {
+    dbUrl = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL');
+  }
+  if (!['postgres:', 'postgresql:'].includes(dbUrl.protocol) || !dbUrl.hostname) {
+    throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL');
+  }
+  const rawPath = dbUrl.pathname.replace(/^\//, '');
+  if (!rawPath || rawPath.includes('/')) {
+    throw new Error('MIGRATION_DATABASE_URL must specify a single target database name');
+  }
+  let dbName: string;
+  try {
+    dbName = decodeURIComponent(rawPath);
+  } catch {
+    throw new Error('MIGRATION_DATABASE_URL contains an invalid database name');
+  }
+  if (!DB_NAME_PATTERN.test(dbName)) {
+    throw new Error('MIGRATION_DATABASE_URL contains an invalid database name');
+  }
+  return { href: dbUrl.href, dbName };
+}
+
+export function sanitizeBootstrapErrorMessage(error: unknown): string {
+  const fallback =
+    'Staging bootstrap failed. Check APP_ENV=staging, STAGING_BOOTSTRAP_ENABLED=true, STAGING_BOOTSTRAP_EXPECTED_DB, and synthetic inputs.';
+  if (!(error instanceof Error) || !error.message) {
+    return fallback;
+  }
+  return error.message.replace(CONNECTION_URI_PATTERN, '[REDACTED_DATABASE_URL]');
+}
 
 function validatePasswordStrength(name: string, value: string | undefined): string {
   if (!value || value.length < 16 || value.length > 256) {
@@ -78,25 +139,36 @@ export function parseStagingBootstrapConfig(
   if (env.APP_ENV !== 'staging') {
     throw new Error('Staging bootstrap requires APP_ENV=staging');
   }
+  if (env.NODE_ENV && env.NODE_ENV !== 'staging') {
+    throw new Error(
+      'Staging bootstrap is forbidden when NODE_ENV is not staging',
+    );
+  }
   if (env.STAGING_BOOTSTRAP_ENABLED !== 'true') {
     throw new Error(
       'Staging bootstrap requires explicit authorization (STAGING_BOOTSTRAP_ENABLED=true)',
     );
   }
 
-  let dbUrl: URL;
-  try {
-    dbUrl = new URL(env.MIGRATION_DATABASE_URL ?? '');
-  } catch {
-    throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL');
-  }
-  if (!['postgres:', 'postgresql:'].includes(dbUrl.protocol)) {
-    throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL');
-  }
-  const dbName = dbUrl.pathname.replace(/^\//, '');
-  if (!dbName || PROD_DB_PATTERN.test(dbName)) {
+  const expectedDatabaseName = env.STAGING_BOOTSTRAP_EXPECTED_DB?.trim() ?? '';
+  if (!expectedDatabaseName) {
     throw new Error(
-      'Staging bootstrap refuses databases with empty or production-like names',
+      'STAGING_BOOTSTRAP_EXPECTED_DB must explicitly name the authorized staging database',
+    );
+  }
+  assertAuthorizedStagingDatabaseName(
+    expectedDatabaseName,
+    'STAGING_BOOTSTRAP_EXPECTED_DB',
+  );
+
+  const resolvedDb = resolveDatabaseNameFromUrl(env.MIGRATION_DATABASE_URL);
+  assertAuthorizedStagingDatabaseName(
+    resolvedDb.dbName,
+    'MIGRATION_DATABASE_URL',
+  );
+  if (resolvedDb.dbName !== expectedDatabaseName) {
+    throw new Error(
+      'Staging bootstrap refused: target database does not match STAGING_BOOTSTRAP_EXPECTED_DB',
     );
   }
 
@@ -137,7 +209,8 @@ export function parseStagingBootstrapConfig(
       : undefined;
 
   return {
-    migrationDatabaseUrl: dbUrl.href,
+    migrationDatabaseUrl: resolvedDb.href,
+    expectedDatabaseName,
     adminEmail,
     adminPassword,
     syntheticDomain,
@@ -148,7 +221,22 @@ export function parseStagingBootstrapConfig(
 export async function runStagingBootstrap(
   options: StagingBootstrapOptions,
 ): Promise<StagingBootstrapSummary> {
-  const db = new PrismaClient({ datasourceUrl: options.migrationDatabaseUrl });
+  assertAuthorizedStagingDatabaseName(
+    options.expectedDatabaseName,
+    'STAGING_BOOTSTRAP_EXPECTED_DB',
+  );
+  const resolvedDb = resolveDatabaseNameFromUrl(options.migrationDatabaseUrl);
+  assertAuthorizedStagingDatabaseName(
+    resolvedDb.dbName,
+    'MIGRATION_DATABASE_URL',
+  );
+  if (resolvedDb.dbName !== options.expectedDatabaseName) {
+    throw new Error(
+      'Staging bootstrap refused: target database does not match STAGING_BOOTSTRAP_EXPECTED_DB',
+    );
+  }
+
+  const db = new PrismaClient({ datasourceUrl: resolvedDb.href });
   const now = new Date();
   let adminCreated = false;
   let syntheticAccountsCreated = 0;
@@ -157,6 +245,18 @@ export async function runStagingBootstrap(
   let assignmentCreated = false;
 
   try {
+    // 0. Server-side positive identity proof before any write occurs
+    const identityRows = await db.$queryRaw<Array<{ db_name: string }>>`
+      SELECT current_database() AS db_name
+    `;
+    const actualDatabase = identityRows[0]?.db_name ?? '';
+    assertAuthorizedStagingDatabaseName(actualDatabase, 'current_database()');
+    if (actualDatabase !== options.expectedDatabaseName) {
+      throw new Error(
+        'Staging bootstrap refused: connected PostgreSQL database does not match STAGING_BOOTSTRAP_EXPECTED_DB',
+      );
+    }
+
     // 1. Idempotent Staging Admin
     let admin = await db.user.findUnique({
       where: { normalizedEmail: options.adminEmail },
@@ -406,10 +506,7 @@ async function main() {
 
 if (require.main === module) {
   void main().catch((error: unknown) => {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Staging bootstrap failed. Check APP_ENV=staging, STAGING_BOOTSTRAP_ENABLED=true, and synthetic inputs.';
+    const message = sanitizeBootstrapErrorMessage(error);
     process.stderr.write(
       JSON.stringify({ event: 'staging_bootstrap_failed', message }) + '\n',
     );

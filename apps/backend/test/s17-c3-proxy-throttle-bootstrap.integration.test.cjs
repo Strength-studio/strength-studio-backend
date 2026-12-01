@@ -11,7 +11,7 @@ const {
   runStagingBootstrap,
 } = require('../dist/staging-bootstrap.js');
 
-const dbName = 'studio_s17_c3_test_' + randomBytes(6).toString('hex');
+const dbName = 'studio_s17_c3_staging_test_' + randomBytes(6).toString('hex');
 const password = 'c3 synthetic staging passphrase!';
 const deliveryKeyHex = randomBytes(32).toString('hex');
 
@@ -226,13 +226,32 @@ test('Slice B: untrusted backend ignores spoofed X-Forwarded-For so login thrott
   );
 });
 
-test('Slice E: staging bootstrap creates synthetic staging state idempotently without duplicating records or leaking credentials', async () => {
+test('Slice E: staging bootstrap positively verifies live target DB, rejects mismatch before writes, and creates synthetic state idempotently without leaking credentials', async () => {
   const adminEmail = `bootstrap-admin-${randomUUID()}@staging.local`;
   const adminPassword = 'V7!kP9#qM2@tR5$xN8&wB4';
+
+  // Mismatched expectedDatabaseName fails closed before performing any DB writes
+  await assert.rejects(
+    () =>
+      runStagingBootstrap({
+        migrationDatabaseUrl: urls.migration.href,
+        expectedDatabaseName: 'different_staging_db',
+        adminEmail,
+        adminPassword,
+        syntheticDomain: 'staging.local',
+      }),
+    /does not match STAGING_BOOTSTRAP_EXPECTED_DB/,
+  );
+  assert.equal(
+    await db.user.count({ where: { normalizedEmail: adminEmail } }),
+    0,
+  );
+
   const options = parseStagingBootstrapConfig({
     NODE_ENV: 'staging',
     APP_ENV: 'staging',
     STAGING_BOOTSTRAP_ENABLED: 'true',
+    STAGING_BOOTSTRAP_EXPECTED_DB: dbName,
     MIGRATION_DATABASE_URL: urls.migration.href,
     STAGING_BOOTSTRAP_ADMIN_EMAIL: adminEmail,
     STAGING_BOOTSTRAP_ADMIN_PASSWORD: adminPassword,
