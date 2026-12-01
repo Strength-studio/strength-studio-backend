@@ -5,6 +5,7 @@ import {
   api,
   refreshCookie,
   reply,
+  resolveIdentity,
   trustedOrigin,
   validCsrf,
 } from './session';
@@ -122,14 +123,13 @@ export async function clientWorkflowRelay(r: NextRequest, p: string[]) {
       const refresh = r.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(r) || !refresh || !validCsrf(r, refresh))
         return reply({ code: 'CSRF_DENIED' }, 403);
-      const identity = await api('me', 'GET', { token });
+      const identity = await resolveIdentity(token);
       if (!identity.ok)
         return reply(
           { code: 'UNAUTHENTICATED' },
           identity.status === 401 ? 401 : 503,
         );
-      const actor = await identity.json();
-      if (r.headers.get('x-studio-actor') !== actor.id)
+      if (r.headers.get('x-studio-actor') !== identity.actor.id)
         return reply({ code: 'ACTOR_CHANGED' }, 403);
       const key = r.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key))

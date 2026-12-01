@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { catalogBody } from './catalog-relay';
-import { accessCookie, api, refreshCookie, reply, trustedOrigin, validCsrf } from './session';
+import { accessCookie, api, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from './session';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function onboardingRoute(method: string, p: string[]) {
@@ -17,17 +17,14 @@ export async function onboardingRelay(request: NextRequest, parts: string[]) {
   if (!token) return reply({ code: 'UNAUTHENTICATED' }, 401);
   try {
     if (request.nextUrl.search) return reply({ code: 'INVALID_INPUT' }, 400);
+    let body: object | undefined, key: string | undefined;
     if (route !== 'status') {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
-    }
-    const identity = await api('me', 'GET', { token });
-    if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-    const actor = await identity.json();
-    if (actor.role !== 'ADMIN') return reply({ code: 'FORBIDDEN' }, 403);
-    let body: object | undefined, key: string | undefined;
-    if (route !== 'status') {
-      if (request.headers.get('x-studio-actor') !== actor.id) return reply({ code: 'FORBIDDEN' }, 403);
+      const identity = await resolveIdentity(token);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.role !== 'ADMIN') return reply({ code: 'FORBIDDEN' }, 403);
+      if (request.headers.get('x-studio-actor') !== identity.actor.id) return reply({ code: 'FORBIDDEN' }, 403);
       key = request.headers.get('idempotency-key') ?? '';
       if (!/^[A-Za-z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const input = await catalogBody(request);

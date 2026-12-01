@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { api, clearSession, csrfToken, keepSession, refreshCookie, reply, trustedOrigin, validCsrf } from '../../../../lib/session';
+import { api, clearSession, csrfToken, forwardedClientIp, keepSession, refreshCookie, reply, trustedOrigin, validCsrf } from '../../../../lib/session';
 
 type Route = { params: Promise<{ action: string }> };
 
@@ -43,17 +43,18 @@ export async function POST(request: NextRequest, { params }: Route) {
   if (!['login', 'refresh', 'logout'].includes(action)) return reply({ code: 'NOT_FOUND' }, 404);
   if (!trustedOrigin(request)) return reply({ code: 'ORIGIN_DENIED' }, 403);
   try {
+    const forwardedFor = forwardedClientIp(request);
     if (action === 'login') {
       const body = await loginInput(request);
       if (!body) return reply({ code: 'INVALID_INPUT' }, 400);
-      const result = await api('auth/login', 'POST', { body });
+      const result = await api('auth/login', 'POST', { body, forwardedFor });
       if (!result.ok) return reply({ code: 'SIGN_IN_FAILED' }, result.status);
       return keepSession(await result.json());
     }
     const refreshToken = request.cookies.get(refreshCookie)?.value;
     if (!refreshToken) return action === 'logout' ? clearSession() : clearSession(401);
     if (!validCsrf(request, refreshToken)) return reply({ code: 'CSRF_DENIED' }, 403);
-    const result = await api(`auth/${action}`, 'POST', { body: { refreshToken } });
+    const result = await api(`auth/${action}`, 'POST', { body: { refreshToken }, forwardedFor });
     if (result.status === 401) return clearSession(action === 'logout' ? 200 : 401);
     if (!result.ok) return reply({ code: 'SESSION_REQUEST_FAILED' }, result.status);
     return action === 'logout' ? clearSession() : keepSession(await result.json());

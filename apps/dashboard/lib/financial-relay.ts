@@ -5,6 +5,7 @@ import {
   api,
   refreshCookie,
   reply,
+  resolveIdentity,
   trustedOrigin,
   validCsrf,
 } from "./session";
@@ -207,13 +208,13 @@ export async function financialRelay(r: NextRequest, p: string[]) {
     query.set(k, v);
   }
   try {
-    const identity = await api("me", "GET", { token });
+    const identity = await resolveIdentity(token);
     if (!identity.ok)
       return reply(
         { code: "UNAUTHENTICATED" },
         identity.status === 401 ? 401 : 503,
       );
-    const actor = await identity.json();
+    const actor = identity.actor;
     let options: Parameters<typeof api>[2] = { token, query };
     if (r.method === "POST") {
       const refresh = r.cookies.get(refreshCookie)?.value;

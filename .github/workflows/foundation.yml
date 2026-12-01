@@ -52,6 +52,40 @@ jobs:
         if: always()
         run: docker compose -f compose.dev.yml down -v
 
+  staging-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate staging Compose configuration
+        run: |
+          docker compose -f compose.staging.yml --env-file .env.staging.example config --quiet
+          # Confirm PostgreSQL publishes no host ports in staging Compose
+          ! docker compose -f compose.staging.yml --env-file .env.staging.example config | awk '/^  postgres:/,/^  [a-z]/' | grep -q 'published:'
+      - name: Validate Nginx staging reverse proxy syntax
+        run: |
+          CERT_DIR="$(mktemp -d)"
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -subj "/CN=staging.strength-studio.invalid" \
+            -keyout "$CERT_DIR/staging.key" \
+            -out "$CERT_DIR/staging.crt" 2>/dev/null
+          chmod 0644 "$CERT_DIR/staging.crt" "$CERT_DIR/staging.key"
+          docker run --rm \
+            --add-host=backend:127.0.0.1 \
+            --add-host=dashboard:127.0.0.1 \
+            -v "$PWD/infra/nginx/staging.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$CERT_DIR:/etc/nginx/certs:ro" \
+            nginx:1.27-alpine nginx -t
+          rm -rf "$CERT_DIR"
+      - name: Build and security-check staging Backend and Dashboard images
+        run: |
+          docker build -f infra/docker/backend.Dockerfile -t strength-studio/backend:ci-check .
+          docker build -f infra/docker/dashboard.Dockerfile -t strength-studio/dashboard:ci-check .
+          test "$(docker run --rm --entrypoint id strength-studio/backend:ci-check -u)" -ne 0
+          test "$(docker run --rm --entrypoint id strength-studio/dashboard:ci-check -u)" -ne 0
+          ! docker run --rm --entrypoint sh strength-studio/backend:ci-check -c 'test -f /app/.env'
+          ! docker run --rm --entrypoint sh strength-studio/dashboard:ci-check -c 'test -f /app/.env'
+
   mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -11,6 +11,7 @@
     "db:migrate": "node --env-file=.env apps/backend/node_modules/prisma/build/index.js migrate deploy --schema apps/backend/prisma/schema.prisma",
     "dev:api": "node --env-file=.env apps/backend/dist/main.js",
     "seed:local": "node --env-file=.env apps/backend/dist/local-seed.js",
+    "bootstrap:staging": "node --env-file=.env apps/backend/dist/staging-bootstrap.js",
     "openapi": "pnpm --filter @strength-studio/backend openapi",
     "test:unit": "pnpm --filter @strength-studio/backend test:unit",
     "test:integration": "node --env-file=.env --test --test-concurrency=1 apps/backend/test/*.integration.test.cjs",

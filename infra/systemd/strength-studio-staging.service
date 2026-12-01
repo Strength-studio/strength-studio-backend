@@ -1,0 +1,18 @@
+[Unit]
+Description=Strength Studio Isolated Staging Stack (Docker Compose)
+Documentation=file:///opt/strength-studio-staging/docs/deployment/staging/DEPLOYMENT-RUNBOOK.md
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/strength-studio-staging
+ExecStart=/usr/bin/docker compose -f compose.staging.yml --env-file /etc/strength-studio-staging/staging.env up -d --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.staging.yml --env-file /etc/strength-studio-staging/staging.env down
+ExecReload=/usr/bin/docker compose -f compose.staging.yml --env-file /etc/strength-studio-staging/staging.env up -d --remove-orphans
+TimeoutStartSec=180
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

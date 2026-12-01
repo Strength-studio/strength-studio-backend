@@ -5,6 +5,7 @@ import {
   api,
   refreshCookie,
   reply,
+  resolveIdentity,
   trustedOrigin,
   validCsrf,
 } from './session';
@@ -156,13 +157,13 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         return reply({ code: 'INVALID_INPUT' }, body.status);
       if (!uuid.test(r.headers.get('x-studio-actor') ?? ''))
         return reply({ code: 'ACTOR_CHANGED' }, 403);
-      const identity = await api('me', 'GET', { token });
+      const identity = await resolveIdentity(token);
       if (!identity.ok)
         return reply(
           { code: 'UNAUTHENTICATED' },
           identity.status === 401 ? 401 : 503,
         );
-      if ((await identity.json()).id !== r.headers.get('x-studio-actor'))
+      if (identity.actor.id !== r.headers.get('x-studio-actor'))
         return reply({ code: 'ACTOR_CHANGED' }, 403);
       options = { token, body: body.body, idempotencyKey: key };
     }

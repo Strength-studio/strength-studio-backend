@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const accessCookie = '__Host-ss_access';
@@ -12,6 +13,19 @@ type TokenPair = {
   expiresIn: number;
   refreshExpiresAt: string;
 };
+
+export type IdentityActor = {
+  id: string;
+  email: string;
+  role: string;
+};
+
+export type IdentityResult =
+  | { ok: true; actor: IdentityActor }
+  | { ok: false; status: number };
+
+const INTERNAL_HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const inFlightIdentities = new Map<string, Promise<IdentityResult>>();
 
 export function reply(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: noStore });
@@ -53,14 +67,36 @@ export function clearSession(status = 200) {
   return response;
 }
 
+export function forwardedClientIp(request: NextRequest): string | undefined {
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((entry) => entry.trim()).filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost && isIP(rightmost) !== 0) return rightmost;
+  }
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp && isIP(realIp) !== 0) return realIp;
+  return undefined;
+}
+
+function allowedInternalHttpHost(hostname: string): boolean {
+  if (process.env.APP_ENV !== 'staging') return false;
+  const allowlist = (process.env.API_INTERNAL_HTTP_ALLOWLIST ?? '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0 && INTERNAL_HOST_LABEL.test(entry));
+  return allowlist.includes(hostname.toLowerCase());
+}
+
 export async function api(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', options: {
   token?: string;
   body?: object;
   query?: URLSearchParams;
   idempotencyKey?: string;
+  forwardedFor?: string;
 } = {}) {
   const base = new URL(process.env.API_BASE_URL ?? '');
-  const local = ['localhost', '127.0.0.1'].includes(base.hostname);
+  const local = ['localhost', '127.0.0.1'].includes(base.hostname) || allowedInternalHttpHost(base.hostname);
   if (base.origin !== base.href.slice(0, -1) || base.username || base.password
     || (base.protocol !== 'https:' && !(base.protocol === 'http:' && local))) {
     throw new Error('API_BASE_URL must be an HTTPS origin or loopback HTTP origin');
@@ -73,7 +109,39 @@ export async function api(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT'
       ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+      ...(options.forwardedFor ? { 'X-Forwarded-For': options.forwardedFor } : {}),
     },
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
   });
+}
+
+/**
+ * Resolves the authoritative identity for an access token via GET /me using
+ * strictly in-flight single-flight coalescing keyed by SHA-256(token).
+ * Never caches results after settlement so logout, revocation, and account
+ * switching always revalidate against the backend with zero stale-state risk.
+ */
+export function resolveIdentity(token: string, forwardedFor?: string): Promise<IdentityResult> {
+  const digest = createHash('sha256').update(token).digest('hex');
+  const existing = inFlightIdentities.get(digest);
+  if (existing) return existing;
+
+  const flight: Promise<IdentityResult> = (async (): Promise<IdentityResult> => {
+    const response = await api('me', 'GET', { token, forwardedFor });
+    if (!response.ok) {
+      return { ok: false, status: response.status };
+    }
+    const body = await response.json();
+    return {
+      ok: true,
+      actor: { id: body.id, email: body.email, role: body.role },
+    };
+  })().finally(() => {
+    if (inFlightIdentities.get(digest) === flight) {
+      inFlightIdentities.delete(digest);
+    }
+  });
+
+  inFlightIdentities.set(digest, flight);
+  return flight;
 }

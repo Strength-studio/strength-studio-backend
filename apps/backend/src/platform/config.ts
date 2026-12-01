@@ -1,4 +1,5 @@
 import { isAbsolute, normalize } from 'node:path';
+import { parseTrustedProxies, TrustedProxyRule } from './proxy';
 
 export const CONFIG = Symbol('config');
 
@@ -40,6 +41,7 @@ export interface Config {
   socketRecheckMs: number;
   // Disposable integration instances can exercise capture before the production deadline is approved.
   attendanceCaptureForTesting?: true;
+  trustedProxies?: TrustedProxyRule[];
   staging?: StagingConfig;
 }
 
@@ -215,7 +217,7 @@ export function loadConfig(env = process.env): Config {
     throw new Error('AUTH_SIGNING_KEY must be 32 random bytes encoded as hex');
   }
 
-  const dashboardOrigin = env.DASHBOARD_ORIGIN;
+  const dashboardOrigin = env.DASHBOARD_ORIGIN?.trim() || undefined;
   if (dashboardOrigin) {
     const url = new URL(dashboardOrigin);
     if (
@@ -228,19 +230,40 @@ export function loadConfig(env = process.env): Config {
         'DASHBOARD_ORIGIN must be an exact HTTPS origin or a local development origin',
       );
     }
+  } else if (appEnv === 'staging' || appEnv === 'production') {
+    throw new Error(
+      'DASHBOARD_ORIGIN is required when APP_ENV is staging or production',
+    );
   }
 
-  const onboardingKey = env.ONBOARDING_DELIVERY_KEY;
+  const onboardingKey = env.ONBOARDING_DELIVERY_KEY?.trim() || undefined;
   if (onboardingKey && !/^[\da-f]{64}$/i.test(onboardingKey)) {
     throw new Error(
       'ONBOARDING_DELIVERY_KEY must be 32 random bytes in hex',
     );
+  }
+  if (!onboardingKey && (appEnv === 'staging' || appEnv === 'production')) {
+    throw new Error(
+      'ONBOARDING_DELIVERY_KEY is required when APP_ENV is staging or production',
+    );
+  }
+  if (onboardingKey && onboardingKey.toLowerCase() === key.toLowerCase()) {
+    throw new Error(
+      'ONBOARDING_DELIVERY_KEY must be distinct from AUTH_SIGNING_KEY',
+    );
+  }
+
+  const host = (env.API_HOST ?? '127.0.0.1').trim();
+  if (!host || /[\s/\\]/.test(host) || host.length > 255) {
+    throw new Error('Invalid API_HOST');
   }
 
   const port = Number(env.API_PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Invalid API_PORT');
   }
+
+  const trustedProxies = parseTrustedProxies(env.TRUSTED_PROXIES);
 
   const emailTransport = env.EMAIL_TRANSPORT?.trim();
   if (emailTransport && !['disabled', 'sandbox'].includes(emailTransport)) {
@@ -385,9 +408,10 @@ export function loadConfig(env = process.env): Config {
     databaseUrl: database.href,
     signingKey: Buffer.from(key, 'hex'),
     dashboardOrigin,
-    host: env.API_HOST ?? '127.0.0.1',
+    host,
     port,
     socketRecheckMs: 15_000,
+    trustedProxies,
     staging: {
       attendanceEnabled,
       notificationsEnabled,
