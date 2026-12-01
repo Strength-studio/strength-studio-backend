@@ -62,8 +62,8 @@ class SubmissionEntryDto {
   @Max(maxInt)
   expectedRevision!: number;
 
-  @ApiProperty({ enum: AttendanceOutcome })
-  @IsIn([AttendanceOutcome.ATTENDED])
+  @ApiProperty({ enum: [AttendanceOutcome.ATTENDED, AttendanceOutcome.NO_SHOW] })
+  @IsIn([AttendanceOutcome.ATTENDED, AttendanceOutcome.NO_SHOW])
   outcome!: AttendanceOutcome;
 }
 
@@ -121,7 +121,11 @@ export class ReaffirmAttendanceDto extends AttendanceRevisionCommandDto {
   reviewedReturnId!: string;
 
   @ApiProperty({ enum: AttendanceOutcome })
-  @IsIn([AttendanceOutcome.ATTENDED])
+  @IsIn([
+    AttendanceOutcome.ATTENDED,
+    AttendanceOutcome.NO_SHOW,
+    AttendanceOutcome.RETRACTED,
+  ])
   outcome!: AttendanceOutcome;
 }
 

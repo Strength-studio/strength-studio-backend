@@ -247,6 +247,14 @@ export class AttendanceService {
         bookingId,
         items: rows.slice(0, limit).map((row) => ({
           ...row,
+          verification:
+            row.verification && user.role === Role.COACH
+              ? {
+                  ...row.verification,
+                  adminId: null as unknown as string,
+                  membershipId: null as unknown as string,
+                }
+              : row.verification,
           submissionKind: row.revision === 1 ? 'ORIGINAL' : 'REAFFIRMATION',
         })),
         nextCursor: rows.length > limit ? rows[limit - 1].id : null,
@@ -580,9 +588,14 @@ export class AttendanceService {
           where: { id: sessionId },
           select: { startsAt: true, endsAt: true, sessionTypeId: true },
         });
-        const ineligible = serviceEligibility(membership, fullSession, now);
-        if (ineligible) throw failure(409, ineligible);
-        if (membership.initialSessionAllowance !== null) {
+        const debitsUnit =
+          revision.outcome === 'ATTENDED' &&
+          membership.initialSessionAllowance !== null;
+        if (revision.outcome !== 'RETRACTED') {
+          const ineligible = serviceEligibility(membership, fullSession, now);
+          if (ineligible) throw failure(409, ineligible);
+        }
+        if (debitsUnit) {
           if (
             !(await tx.entitlementEntry.findFirst({
               where: { membershipId, kind: 'INITIAL_GRANT' },
@@ -615,11 +628,12 @@ export class AttendanceService {
             membershipId,
             revisionId: revision.id,
             revision: revision.revision,
+            outcome: revision.outcome,
             policyRef: entitlementPolicy,
-            units: membership.initialSessionAllowance === null ? 0 : -1,
+            units: debitsUnit ? -1 : 0,
           },
         });
-        if (membership.initialSessionAllowance !== null)
+        if (debitsUnit)
           await tx.entitlementEntry.create({
             data: {
               membershipId,
@@ -648,7 +662,8 @@ export class AttendanceService {
        ${q.coachId ? Prisma.sql`AND s.coach_id=${q.coachId.toLowerCase()}::uuid` : Prisma.empty}
        ${q.from ? Prisma.sql`AND s.starts_at>=${new Date(q.from)}` : Prisma.empty}
        ${q.until ? Prisma.sql`AND s.starts_at<${new Date(q.until)}` : Prisma.empty}
-       AND (${q.status ?? 'PENDING_REVIEW'}=CASE WHEN v.id IS NOT NULL THEN 'VERIFIED' WHEN d.id IS NOT NULL THEN 'RETURNED' ELSE 'PENDING_REVIEW' END)`;
+       AND (${q.status ?? 'PENDING_REVIEW'}=CASE WHEN v.id IS NOT NULL THEN 'VERIFIED' WHEN d.id IS NOT NULL THEN 'RETURNED' ELSE 'PENDING_REVIEW' END)
+       AND (v.id IS NOT NULL OR b.status::text='CONFIRMED')`;
       const select = Prisma.sql`FROM booking b JOIN scheduled_session s ON s.id=b.scheduled_session_id
        JOIN LATERAL(SELECT * FROM attendance_revision r0 WHERE r0.booking_id=b.id ORDER BY r0.revision DESC LIMIT 1) r ON true
        LEFT JOIN attendance_review_decision d ON d.revision_id=r.id LEFT JOIN attendance_verification v ON v.booking_id=b.id WHERE true ${condition}`;

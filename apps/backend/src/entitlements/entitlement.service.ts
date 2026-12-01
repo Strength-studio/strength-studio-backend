@@ -41,10 +41,12 @@ export async function unitBalance(tx: Transaction, id: string) {
 export function serviceEligibility(
   m: EntitlementMembership,
   s: { startsAt: Date; endsAt: Date; sessionTypeId: string },
-  now: Date,
+  _now: Date,
 ) {
-  if (effectiveStatus(m, now) !== 'ACTIVE')
-    return 'MEMBERSHIP_' + effectiveStatus(m, now);
+  if (m.terminatedAt) return 'MEMBERSHIP_TERMINATED';
+  const through = effectiveThrough(m);
+  if (m.status !== 'ACTIVE' || !m.validFrom || !through)
+    return 'MEMBERSHIP_PENDING_ACTIVATION';
   const terms = m.purchase.terms as {
     kind?: string;
     sessionAllowance?: number | null;
@@ -63,17 +65,15 @@ export function serviceEligibility(
       (m.initialSessionAllowance !== null || terms.sessionAllowance !== null))
   )
     return 'MEMBERSHIP_NOT_ELIGIBLE';
-  if (
-    !m.activatedAt ||
-    s.startsAt < m.activatedAt ||
-    !m.validFrom ||
-    !effectiveThrough(m) ||
-    riyadhDate(s.startsAt) < dateOnly(m.validFrom) ||
-    riyadhDate(new Date(s.endsAt.valueOf() - 1)) >
-      dateOnly(effectiveThrough(m)!) ||
-    !lifecycleCovers(m, s.startsAt, s.endsAt)
-  )
+  if (!m.activatedAt || s.startsAt < m.activatedAt)
     return 'MEMBERSHIP_NOT_ELIGIBLE';
+  // F-07: Evaluate validity window & suspension overlap against the served session interval,
+  // allowing delayed Admin verification (e.g. Day N+1) of legitimately served sessions.
+  const sessionStartDay = riyadhDate(s.startsAt);
+  const sessionLastDay = riyadhDate(new Date(s.endsAt.valueOf() - 1));
+  if (sessionStartDay < dateOnly(m.validFrom)) return 'MEMBERSHIP_SCHEDULED';
+  if (sessionLastDay > dateOnly(through)) return 'MEMBERSHIP_EXPIRED';
+  if (!lifecycleCovers(m, s.startsAt, s.endsAt)) return 'MEMBERSHIP_SUSPENDED';
   return null;
 }
 @Injectable()
@@ -109,7 +109,7 @@ export class EntitlementService {
     const now = await databaseTime(tx),
       status = effectiveStatus(m, now),
       numeric = terms.kind === 'SESSION' && m.status === 'ACTIVE';
-    const [balance, consumed, grant] = numeric
+    const [balance, consumed, grant, commitments] = numeric
       ? await Promise.all([
           unitBalance(tx, m.id),
           tx.entitlementEntry.aggregate({
@@ -125,8 +125,16 @@ export class EntitlementService {
           tx.entitlementEntry.count({
             where: { membershipId: m.id, kind: 'INITIAL_GRANT' },
           }),
+          tx.booking.count({
+            where: {
+              membershipId: m.id,
+              status: 'CONFIRMED',
+              scheduledSession: { cancelledAt: null },
+              verification: null,
+            },
+          }),
         ])
-      : [null, null, 1];
+      : [null, null, 1, null];
     return {
       id: m.id,
       purchaseId: m.purchaseId,
@@ -138,6 +146,12 @@ export class EntitlementService {
       allowance: numeric ? m.initialSessionAllowance : null,
       balance,
       usedSessions: numeric ? -(consumed?._sum.units ?? 0) : null,
+      confirmedCommitments: commitments,
+      availableCommitments: numeric
+        ? status === 'ACTIVE' && grant === 1
+          ? Math.max(0, (balance ?? 0) - (commitments ?? 0))
+          : 0
+        : null,
       usableSessions: numeric
         ? status === 'ACTIVE' && grant === 1
           ? balance
@@ -262,8 +276,21 @@ export class EntitlementService {
         const balance = await unitBalance(tx, id);
         if (balance !== dto.expectedBalance)
           throw failure(409, 'ENTITLEMENT_BALANCE_CHANGED');
-        if (balance + dto.units < 0 || balance + dto.units > 2147483647)
+        const nextBalance = balance + dto.units;
+        if (nextBalance < 0 || nextBalance > 2147483647)
           throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        if (dto.units < 0) {
+          const commitments = await tx.booking.count({
+            where: {
+              membershipId: id,
+              status: 'CONFIRMED',
+              scheduledSession: { cancelledAt: null },
+              verification: null,
+            },
+          });
+          if (nextBalance < commitments)
+            throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        }
         if (
           !(await tx.entitlementEntry.findFirst({
             where: { membershipId: id, kind: 'INITIAL_GRANT' },
@@ -330,8 +357,20 @@ export class EntitlementService {
         if (!original) throw failure(404, 'ENTITLEMENT_ENTRY_NOT_FOUND');
         if (original.kind === 'REVERSAL' || original.reversal)
           throw failure(409, 'ENTITLEMENT_ALREADY_REVERSED');
-        if ((await unitBalance(tx, id)) - original.units < 0)
-          throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        const nextBalance = (await unitBalance(tx, id)) - original.units;
+        if (nextBalance < 0) throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        if (original.units > 0) {
+          const commitments = await tx.booking.count({
+            where: {
+              membershipId: id,
+              status: 'CONFIRMED',
+              scheduledSession: { cancelledAt: null },
+              verification: null,
+            },
+          });
+          if (nextBalance < commitments)
+            throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        }
         const reversalId = randomUUID();
         const event = await audit(tx, {
           actorId: access.userId,

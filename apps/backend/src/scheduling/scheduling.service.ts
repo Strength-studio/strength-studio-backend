@@ -149,6 +149,60 @@ export class SchedulingService {
         await tx.scheduledSession.update({ where: { id: sessionId }, data: {
           cancelledAt: now, cancellationReason: dto.reason, updatedAt: now, revision: { increment: 1 },
         } });
+        // F-18: Cancel active unverified bookings on the cancelled session & close pending change requests so clients are notified.
+        const affectedBookings = await tx.booking.findMany({
+          where: {
+            scheduledSessionId: sessionId,
+            status: { in: ['PENDING', 'CONFIRMED'] },
+            verification: null,
+          },
+          select: { id: true, status: true },
+        });
+        for (const booking of affectedBookings) {
+          await tx.booking.update({
+            where: { id: booking.id },
+            data: { status: 'CANCELLED', updatedAt: now },
+          });
+          const openChanges = await tx.bookingChangeRequest.findMany({
+            where: { bookingId: booking.id, decision: null },
+            select: { id: true },
+          });
+          for (const change of openChanges) {
+            const closeReason = 'Superseded by scheduled session cancellation';
+            const closeEvent = await audit(tx, {
+              actorId: ctx.access.userId,
+              requestId: ctx.requestId,
+              action: AuditAction.BOOKING_CHANGE_DECIDED,
+              targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
+              targetId: change.id,
+              reason: closeReason,
+              redactedDetails: { decision: 'REJECTED', scheduledSessionCancelled: true },
+            });
+            await tx.bookingChangeDecision.create({
+              data: {
+                requestId: change.id,
+                decision: 'REJECTED',
+                actorId: ctx.access.userId,
+                reason: closeReason,
+                auditId: closeEvent.id,
+              },
+            });
+          }
+          await audit(tx, {
+            actorId: ctx.access.userId,
+            requestId: ctx.requestId,
+            action: AuditAction.BOOKING_CANCELLED,
+            targetType: AuditTarget.BOOKING,
+            targetId: booking.id,
+            reason: dto.reason,
+            redactedDetails: {
+              previousStatus: booking.status,
+              status: 'CANCELLED',
+              scheduledSessionId: sessionId,
+              scheduledSessionCancelled: true,
+            },
+          });
+        }
         await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId }, dto.reason);
         return { status: 204 };
       },

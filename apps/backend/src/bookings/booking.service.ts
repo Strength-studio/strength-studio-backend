@@ -1,7 +1,7 @@
 import { unitBalance } from '../entitlements/entitlement.service';
 import { effectiveThrough,lifecycleCovers,projectionFields } from '../memberships/state';
 import { Injectable } from '@nestjs/common';
-import { AuditAction, AuditTarget, BookingStatus, MembershipStatus, PackageKind, Prisma, Role } from '@prisma/client';
+import { AccountState, AuditAction, AuditTarget, BookingStatus, MembershipStatus, PackageKind, Prisma, Role } from '@prisma/client';
 import { AccessContext, Sessions } from '../identity/session.service';
 import { audit } from '../platform/audit';
 import { Commands } from '../platform/commands';
@@ -144,7 +144,7 @@ export class BookingService {
       write: async tx => {
         await this.lock(tx, membershipId, scheduledSessionId);
         await this.sessions.authorize(tx, ctx.access, [action]);
-        await this.requireClient(tx, clientId);
+        await this.requireClient(tx, clientId, true);
         const session = await this.session(tx, scheduledSessionId);
         if (session.cancelledAt) throw failure(409, 'SESSION_CANCELLED');
         const duplicate = await tx.booking.findFirst({
@@ -185,17 +185,51 @@ export class BookingService {
         const { membershipId, scheduledSessionId, clientId } = references;
         await this.lock(tx, membershipId, scheduledSessionId);
         await this.sessions.authorize(tx, ctx.access, [action]);
-        const { status: previousStatus } = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { status: true } });
+        const booking = await tx.booking.findUniqueOrThrow({
+          where: { id: bookingId },
+          select: { status: true, verification: { select: { id: true } } },
+        });
+        const previousStatus = booking.status;
         if (previousStatus !== BookingStatus.PENDING && !(decision === 'cancel' && previousStatus === BookingStatus.CONFIRMED)) {
           throw failure(409, 'BOOKING_STATE_CONFLICT');
         }
+        if (decision === 'cancel' && booking.verification) {
+          throw failure(409, 'BOOKING_ATTENDANCE_VERIFIED');
+        }
         const now = await databaseTime(tx);
         if (decision === 'approve') {
-          await this.requireClient(tx, clientId);
+          await this.requireClient(tx, clientId, true);
           const session = await this.session(tx, scheduledSessionId);
           await this.requireAvailability(tx, session, clientId, membershipId, now);
         }
         await tx.booking.update({ where: { id: bookingId }, data: { status, updatedAt: now }, select: { id: true } });
+        if (decision === 'reject' || decision === 'cancel') {
+          const openChanges = await tx.bookingChangeRequest.findMany({
+            where: { bookingId, decision: null },
+            select: { id: true },
+          });
+          for (const change of openChanges) {
+            const closeReason = `Superseded by direct admin booking ${decision}`;
+            const closeEvent = await audit(tx, {
+              actorId: ctx.access.userId,
+              requestId: ctx.requestId,
+              action: AuditAction.BOOKING_CHANGE_DECIDED,
+              targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
+              targetId: change.id,
+              reason: closeReason,
+              redactedDetails: { decision: 'REJECTED', supersededByDirectDecision: true },
+            });
+            await tx.bookingChangeDecision.create({
+              data: {
+                requestId: change.id,
+                decision: 'REJECTED',
+                actorId: ctx.access.userId,
+                reason: closeReason,
+                auditId: closeEvent.id,
+              },
+            });
+          }
+        }
         await audit(tx, {
           actorId: ctx.access.userId, requestId: ctx.requestId, action: event,
           targetType: AuditTarget.BOOKING, targetId: bookingId, reason, redactedDetails: { previousStatus, status },
@@ -211,9 +245,16 @@ export class BookingService {
     await tx.$queryRaw`SELECT id FROM scheduled_session WHERE id = ${scheduledSessionId}::uuid FOR NO KEY UPDATE`;
   }
 
-  private async requireClient(tx: Transaction, userId: string) {
-    if (!await tx.clientProfile.findFirst({ where: { userId, user: { role: Role.CLIENT } }, select: { userId: true } })) {
+  private async requireClient(tx: Transaction, userId: string, requireActive = false) {
+    const profile = await tx.clientProfile.findFirst({
+      where: { userId, user: { role: Role.CLIENT } },
+      select: { userId: true, user: { select: { accountState: true } } },
+    });
+    if (!profile) {
       throw failure(404, 'CLIENT_NOT_FOUND');
+    }
+    if (requireActive && profile.user.accountState !== AccountState.ACTIVE) {
+      throw failure(409, 'CLIENT_NOT_ACTIVE');
     }
   }
 

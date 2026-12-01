@@ -2899,7 +2899,7 @@ test('attendance rejects an invalid roster atomically and records only explicitl
   }
   for (const entries of [
     [], [[attended(f.confirmed)]], [attended(f.confirmed), attended({ id: f.confirmed.id.toUpperCase() })],
-    [{ ...attended(f.confirmed), expectedRevision: '0' }], [{ ...attended(f.confirmed), outcome: 'NO_SHOW' }],
+    [{ ...attended(f.confirmed), expectedRevision: '0' }], [{ ...attended(f.confirmed), outcome: 'UNKNOWN_OUTCOME' }],
     [{ ...attended(f.confirmed), membershipId: f.membership.id }],
   ]) await expectStatus(400, f.path, f.submit(entries));
 
@@ -3125,7 +3125,7 @@ test('reaffirmation requires the latest returned revision and acknowledgment of 
   const f = await returnedAttendance();
   const path = participantPath(f) + '/reaffirm';
   assert.equal((await expectStatus(409, participantPath(f) + '/return', returnRequest(f))).code, 'ATTENDANCE_STATE_CONFLICT');
-  for (const fields of [{ outcome: 'NO_SHOW' }, { outcome: 'LATE_CANCELLED' }, { reviewedReturnId: undefined }, { note: 'no fields' }]) {
+  for (const fields of [{ outcome: 'UNKNOWN_OUTCOME' }, { outcome: 'LATE_CANCELLED' }, { reviewedReturnId: undefined }, { note: 'no fields' }]) {
     await expectStatus(400, path, f.reaffirmRequest(fields));
   }
   assert.equal((await expectStatus(409, path, f.reaffirmRequest({ reviewedReturnId: randomUUID() }))).code, 'ATTENDANCE_RETURN_STALE');

@@ -226,14 +226,21 @@ export class ClientWorkflows {
       write: async (tx) => {
         const row = await this.locked(tx, id, target);
         await this.sessions.authorize(tx, ctx.access, ['booking.request']);
-        this.assertChangeable(row, await databaseTime(tx));
+        const now = await databaseTime(tx);
+        this.assertChangeable(row, now);
         if (target === row.scheduledSessionId)
           throw failure(400, 'INVALID_BOOKING_CHANGE');
         const [pending] = await tx.$queryRaw<
           unknown[]
         >`SELECT r.id FROM booking_change_request r WHERE r.booking_id=${id}::uuid AND NOT EXISTS(SELECT 1 FROM booking_change_decision d WHERE d.request_id=r.id)`;
         if (pending) throw failure(409, 'BOOKING_CHANGE_PENDING');
-        if (target) await this.bookings.session(tx, target);
+        if (target) {
+          const targetSession = await this.bookings.session(tx, target);
+          if (targetSession.cancelledAt)
+            throw failure(409, 'SESSION_CANCELLED');
+          if (targetSession.startsAt <= now)
+            throw failure(409, 'SCHEDULE_START_IN_PAST');
+        }
         const changeId = randomUUID(),
           event = await audit(tx, {
             actorId: ctx.access.userId,

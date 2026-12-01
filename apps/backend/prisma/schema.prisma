@@ -627,6 +627,8 @@ model Booking {
 
 enum AttendanceOutcome {
   ATTENDED
+  NO_SHOW
+  RETRACTED
 
   @@map("attendance_outcome")
 }
