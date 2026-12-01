@@ -136,7 +136,7 @@ class StudioApi extends ChangeNotifier {
         'auth/logout',
         method: 'POST',
         token: refresh == null ? access : null,
-        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
+        body: jsonEncode({'refreshToken': ?refresh}),
       );
       if (r.statusCode == 401 && refresh != null && access != null) {
         await _send('auth/logout', method: 'POST', token: access, body: '{}');
@@ -439,7 +439,7 @@ class StudioApi extends ChangeNotifier {
         'auth/logout',
         method: 'POST',
         token: refresh == null ? access : null,
-        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
+        body: jsonEncode({'refreshToken': ?refresh}),
       );
       if (r.statusCode == 204) {
         logoutUnconfirmed = false;
