@@ -49,17 +49,20 @@ export type Action = "operations.read" | "operations.export" | "booking.request"
   | "attendance.return"
   | "attendance.reaffirm";
 
-export const staffPermissions = new Map(
+const staffActions = new Set<Action>([
+  "payment.correction.request",
+  "client.manage",
+  "catalog.read",
+  "catalog.manage",
+  "audit.read",
+  "payment.record",
+]);
+
+// F-17: Reject all dormant/unimplemented Staff grants; only effective staffActions are assignable.
+export const staffPermissions = new Map<string, StaffPermission>(
   Object.values(StaffPermission)
-    .filter(
-      (value) =>
-        value !== StaffPermission.MEMBERSHIP_ACTIVATE &&
-        value !== StaffPermission.PAYMENT_VERIFY &&
-        value !== StaffPermission.PAYMENT_ALLOCATE &&
-        value !== StaffPermission.ATTENDANCE_READ &&
-        !value.startsWith("BOOKING_"),
-    )
-    .map((value) => [value.toLowerCase().replaceAll("_", "."), value]),
+    .map((value) => [value.toLowerCase().replaceAll("_", "."), value] as const)
+    .filter(([action]) => staffActions.has(action as Action)),
 );
 
 const adminActions = new Set<Action>([
@@ -108,15 +111,6 @@ const adminActions = new Set<Action>([
   "booking.cancel.decide",
   "attendance.read",
   "attendance.return",
-]);
-
-const staffActions = new Set<Action>([
-  "payment.correction.request",
-  "client.manage",
-  "catalog.read",
-  "catalog.manage",
-  "audit.read",
-  "payment.record",
 ]);
 
 export function hasAction(

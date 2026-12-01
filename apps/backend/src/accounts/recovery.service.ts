@@ -18,7 +18,7 @@ const eligible = (
   } | null,
 ) =>
   !!u &&
-  ['CLIENT', 'ADMIN'].includes(u.role) &&
+  ['CLIENT', 'ADMIN', 'STAFF', 'COACH'].includes(u.role) &&
   u.accountState === 'ACTIVE' &&
   !!u.emailVerifiedAt &&
   !!u.passwordHash;

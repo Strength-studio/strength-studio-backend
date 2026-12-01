@@ -111,9 +111,10 @@ export class Sessions {
   }
 
   async login(email: string, password: string) {
-    if (this.passwordChecks >= 2) throw failure(429, 'AUTH_BUSY');
+    // F-17: Bounded Argon2id concurrency cap (4 x 19 MiB = ~76 MiB peak) avoids spurious 429 AUTH_BUSY during concurrent logins.
+    if (this.passwordChecks >= 4) throw failure(429, 'AUTH_BUSY');
     const user = await this.db.user.findUnique({ where: { normalizedEmail: email.trim().toLowerCase() } });
-    if (this.passwordChecks >= 2) throw failure(429, 'AUTH_BUSY');
+    if (this.passwordChecks >= 4) throw failure(429, 'AUTH_BUSY');
     this.passwordChecks++;
     let correct: boolean;
     try {
@@ -179,7 +180,7 @@ export class Sessions {
       const token = await tx.authToken.findUnique({ where: { id: candidate.id } });
       const session = await tx.authSession.findUnique({ where: { id: candidate.sessionId }, select: sessionView });
       const now = await databaseTime(tx);
-      if (!token || !isCurrent(session, now) || token.expiresAt <= now) throw unauthorized();
+      if (!token || token.consumedAt || !isCurrent(session, now) || token.expiresAt <= now) throw unauthorized();
       await tx.authSession.update({ where: { id: session.id }, data: { revokedAt: now } });
       await audit(tx, { actorId: session.userId, action: AuditAction.SESSION_REVOKED, targetType: AuditTarget.AUTH_SESSION,
         targetId: session.id, requestId });
