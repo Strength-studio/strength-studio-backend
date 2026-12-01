@@ -3,6 +3,7 @@ FROM node:22-bookworm-slim AS base
 ENV CI=true
 ENV PNPM_HOME=/pnpm
 ENV PATH="$PNPM_HOME:$PATH"
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
 
@@ -20,14 +21,14 @@ RUN DATABASE_URL=postgresql://localhost/unused \
     pnpm --filter @strength-studio/backend db:generate && \
     pnpm --filter @strength-studio/backend build && \
     mkdir -p /tmp/generated-prisma && \
-    cp -a "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../../.prisma')")" /tmp/generated-prisma/.prisma
+    cp -a "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../../../.prisma')")" /tmp/generated-prisma/.prisma
 
 FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json ./apps/backend/package.json
 RUN pnpm install --frozen-lockfile --prod --filter @strength-studio/backend...
 COPY --from=builder /tmp/generated-prisma/.prisma /tmp/generated-prisma/.prisma
-RUN cp -a /tmp/generated-prisma/.prisma "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../..')")" && \
+RUN cp -a /tmp/generated-prisma/.prisma "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../../..')")" && \
     rm -rf /tmp/generated-prisma
 
 FROM node:22-bookworm-slim AS runtime
@@ -36,7 +37,8 @@ ENV NODE_ENV=staging
 ENV API_HOST=0.0.0.0
 ENV API_PORT=3000
 
-RUN mkdir -p /var/lib/strength-studio/sandbox-mail && \
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /var/lib/strength-studio/sandbox-mail && \
     chown -R node:node /var/lib/strength-studio && \
     chmod 0700 /var/lib/strength-studio/sandbox-mail
 
