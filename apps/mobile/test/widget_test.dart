@@ -624,7 +624,9 @@ void main() {
           return http.Response(jsonEncode({'items': [], 'nextCursor': null}), 200);
         }),
       );
-      await tester.pumpWidget(StudioApp(api: api2));
+      await tester.pumpWidget(
+        StudioApp(key: const ValueKey('offline-cold-start'), api: api2),
+      );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(0), 'c2@example.invalid');
       await tester.enterText(find.byType(TextField).at(1), 'secretpass');
@@ -645,8 +647,18 @@ void main() {
       // Typed email must still be present (Login was not unmounted by restore!)
       expect(find.text('c2@example.invalid'), findsOneWidget);
 
-      // Start login, fire resumed mid-flight -> login completes cleanly
+      // Start login, fire full pause->resume mid-flight -> login completes cleanly
       await tester.tap(find.text('Sign in'));
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();

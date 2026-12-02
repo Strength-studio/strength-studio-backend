@@ -815,7 +815,7 @@ test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollba
   assert.ok(revokedRow.revokedAt !== null, 'Legacy dormant grant must be revocable via enabled: false');
 });
 
-test('RE-E-L09: Post-renewal extend/adjust/reverse cannot re-animate superseded or terminal memberships while preserving legitimate transitions', async () => {
+test('RE-E-L02: Post-renewal extend/adjust/reverse cannot re-animate superseded or terminal memberships while preserving legitimate transitions', async () => {
   const today = riyadhDate(new Date());
   const pastActivated = new Date(addRiyadhDays(today, -12) + 'T06:00:00Z');
   const pastValidFrom = new Date(addRiyadhDays(today, -10) + 'T00:00:00Z');
