@@ -96,7 +96,7 @@ try {
       expiresAt: new Date(Date.now() + 1800_000),
     },
   });
-  // RE-E-02: Seed synthetic invited user with SETUP, EMAIL, PASSWORD (valid), expired SETUP, and already-consumed EMAIL challenges
+  // RE-E-02: Seed synthetic invited users with SETUP, EMAIL, PASSWORD (valid), expired SETUP, and already-consumed EMAIL challenges
   const onboardingUser = await srcDbClient.user.create({
     data: {
       normalizedEmail: 'onboarding.restore@staging.local',
@@ -109,6 +109,19 @@ try {
   });
   await srcDbClient.clientOnboarding.create({
     data: { userId: onboardingUser.id, createdBy: adminUser.id, origin: 'ADMIN_CLIENT', revision: 1 },
+  });
+  const expiredOnboardingUser = await srcDbClient.user.create({
+    data: {
+      normalizedEmail: 'onboarding.expired@staging.local',
+      role: 'CLIENT',
+      accountState: 'INVITED',
+    },
+  });
+  await srcDbClient.clientProfile.create({
+    data: { userId: expiredOnboardingUser.id, displayName: 'Onboarding Expired Subject' },
+  });
+  await srcDbClient.clientOnboarding.create({
+    data: { userId: expiredOnboardingUser.id, createdBy: adminUser.id, origin: 'ADMIN_CLIENT', revision: 1 },
   });
   const preBackupSetupToken = randomBytes(32).toString('base64url');
   const preBackupEmailToken = randomBytes(32).toString('base64url');
@@ -140,7 +153,7 @@ try {
         expiresAt: new Date(Date.now() + 15 * 60_000),
       },
       {
-        userId: onboardingUser.id,
+        userId: expiredOnboardingUser.id,
         purpose: 'SETUP',
         revision: 1,
         digest: hashTok(preBackupExpiredSetupToken),
