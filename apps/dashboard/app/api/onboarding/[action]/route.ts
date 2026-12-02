@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { catalogBody } from '../../../../lib/catalog-relay';
-import { api, reply, trustedOrigin } from '../../../../lib/session';
+import { api, forwardedClientIp, reply, trustedOrigin } from '../../../../lib/session';
 
 const nonceCookie = '__Host-ss_onboarding_nonce', passwordCookie = '__Host-ss_password_setup';
 const options = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' } as const;
@@ -18,7 +18,7 @@ function valid(value: string) {
 }
 export async function GET(request: NextRequest, { params }: Route) {
   if ((await params).action === 'policy' && !request.nextUrl.search) {
-    try { const response=await api('auth/registration-policy','GET'); if(!response.ok) throw new Error(); return reply({registrationEnabled:(await response.json()).registrationEnabled===true}); }
+    try { const response=await api('auth/registration-policy','GET',{ forwardedFor: forwardedClientIp(request) }); if(!response.ok) throw new Error(); return reply({registrationEnabled:(await response.json()).registrationEnabled===true}); }
     catch { return reply({code:'DASHBOARD_UNAVAILABLE'},503); }
   }
   if ((await params).action !== 'csrf' || request.nextUrl.search) return reply({ code: 'NOT_FOUND' }, 404);
@@ -57,7 +57,10 @@ export async function POST(request: NextRequest, { params }: Route) {
     if (action === 'password' && (!/^[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/.test(authorization) || flowId !== data.flowId)) {
       return reply({ code: 'CHALLENGE_INVALID_OR_EXPIRED' }, 400);
     }
-    const result = await api('auth/' + path, 'POST', { body: action === 'password' ? { token: passwordToken, password: data.password } : data });
+    const result = await api('auth/' + path, 'POST', {
+      body: action === 'password' ? { token: passwordToken, password: data.password } : data,
+      forwardedFor: forwardedClientIp(request),
+    });
     const body = result.status === 204 ? null : await result.json();
     if (!result.ok) {
       const code = ['INVALID_INPUT', 'CHALLENGE_INVALID_OR_EXPIRED', 'RATE_LIMITED', 'AUTH_BUSY', 'ONBOARDING_UNAVAILABLE', 'RETRY_TRANSACTION'].includes(body?.code)

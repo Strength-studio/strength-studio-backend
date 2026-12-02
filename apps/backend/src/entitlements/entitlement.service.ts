@@ -17,6 +17,10 @@ import {
   lifecycleCovers,
   projectionFields,
 } from '../memberships/state';
+import {
+  hasCompetingRenewal,
+  lockClientForMembership,
+} from '../memberships/renewal-guard';
 import { AdjustmentDto, EntitlementQuery } from './entitlement.dto';
 export const entitlementPolicy = 'M23-S5-ATTENDED-v1';
 export const entitlementMembershipFields = {
@@ -25,7 +29,14 @@ export const entitlementMembershipFields = {
   initialSessionAllowance: true,
   activatedAt: true,
   ...projectionFields,
-  purchase: { select: { clientId: true, terms: true } },
+  purchase: {
+    select: {
+      clientId: true,
+      packageVersionId: true,
+      type: true,
+      terms: true,
+    },
+  },
   suspensions: { select: { startsOn: true, resumeOn: true } },
 } satisfies Prisma.MembershipSelect;
 export type EntitlementMembership = Prisma.MembershipGetPayload<{
@@ -268,6 +279,9 @@ export class EntitlementService {
       key,
       args: [id, dto],
       write: async (tx) => {
+        if (dto.units > 0) {
+          await lockClientForMembership(tx, id);
+        }
         await tx.$queryRaw`SELECT id FROM membership WHERE id=${id}::uuid FOR NO KEY UPDATE`;
         await this.sessions.authorize(tx, access, ['entitlement.adjust']);
         const m = await tx.membership.findUnique({
@@ -282,6 +296,26 @@ export class EntitlementService {
         const nextBalance = balance + dto.units;
         if (nextBalance < 0 || nextBalance > 2147483647)
           throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        if (dto.units > 0) {
+          const now = await databaseTime(tx);
+          const status = effectiveStatus(m, now);
+          // RE-E-L09: Reject positive adjustments on terminal/expired memberships or when re-animating
+          // an exhausted SESSION membership alongside an active/pending renewal.
+          if (status === 'TERMINATED' || status === 'EXPIRED') {
+            throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
+          }
+          if (
+            balance === 0 &&
+            (await hasCompetingRenewal(tx, {
+              purchaseId: m.purchaseId,
+              clientId: m.purchase.clientId,
+              packageVersionId: m.purchase.packageVersionId,
+              type: m.purchase.type,
+            }))
+          ) {
+            throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
+          }
+        }
         if (dto.units < 0) {
           const commitments = await tx.booking.count({
             where: {
@@ -351,8 +385,13 @@ export class EntitlementService {
       key,
       args: [id, entryId, reason],
       write: async (tx) => {
+        await lockClientForMembership(tx, id);
         await tx.$queryRaw`SELECT id FROM membership WHERE id=${id}::uuid FOR NO KEY UPDATE`;
         await this.sessions.authorize(tx, access, ['entitlement.adjust']);
+        const m = await tx.membership.findUnique({
+          where: { id },
+          select: entitlementMembershipFields,
+        });
         const original = await tx.entitlementEntry.findFirst({
           where: { id: entryId, membershipId: id },
           include: { reversal: true },
@@ -360,8 +399,29 @@ export class EntitlementService {
         if (!original) throw failure(404, 'ENTITLEMENT_ENTRY_NOT_FOUND');
         if (original.kind === 'REVERSAL' || original.reversal)
           throw failure(409, 'ENTITLEMENT_ALREADY_REVERSED');
-        const nextBalance = (await unitBalance(tx, id)) - original.units;
+        const currentBalance = await unitBalance(tx, id);
+        const nextBalance = currentBalance - original.units;
         if (nextBalance < 0) throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        if (original.units < 0 && m) {
+          const now = await databaseTime(tx);
+          const status = effectiveStatus(m, now);
+          // RE-E-L09: Prevent positive reversals from re-animating a terminated/expired membership
+          // or an exhausted membership that already has a competing renewal.
+          if (status === 'TERMINATED' || status === 'EXPIRED') {
+            throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
+          }
+          if (
+            currentBalance === 0 &&
+            (await hasCompetingRenewal(tx, {
+              purchaseId: m.purchaseId,
+              clientId: m.purchase.clientId,
+              packageVersionId: m.purchase.packageVersionId,
+              type: m.purchase.type,
+            }))
+          ) {
+            throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
+          }
+        }
         if (original.units > 0) {
           const commitments = await tx.booking.count({
             where: {

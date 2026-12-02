@@ -62,7 +62,12 @@ class _CoachHomeState extends State<CoachHome> {
   }
 
   void _onApiChanged() {
-    // ADV-10: Refresh visible Coach schedule/inbox whenever foreground resume revalidates the session.
+    // ADV-10 / RE-E-L08: Refresh visible Coach schedule/assignments/inbox on foreground resume;
+    // ignore logout/expiry reset (signedIn == false) so no dead setState runs.
+    if (!widget.api.signedIn) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      return;
+    }
     if (widget.api.sessionVersion != _lastSessionVersion) {
       _lastSessionVersion = widget.api.sessionVersion;
       if (mounted) setState(() => revision++);
@@ -295,6 +300,7 @@ class _CoachHomeState extends State<CoachHome> {
               ),
             ),
             Records(
+              key: ValueKey('assignments-$revision'),
               api: api,
               path: 'coach-assignments?limit=25',
               copy: c,
@@ -432,13 +438,44 @@ class _CoachRosterState extends State<CoachRoster> {
       retryMore = false,
       recorded = false;
   int generation = 0;
+  late int _lastSessionVersion = widget.api.sessionVersion;
   Copy get c => Copy.of(context);
   StudioApi get api => widget.api;
   String get path => 'attendance/sessions/${widget.sessionId}';
   @override
   void initState() {
     super.initState();
+    widget.api.addListener(_onApiChanged);
     load();
+  }
+
+  @override
+  void didUpdateWidget(covariant CoachRoster oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api.removeListener(_onApiChanged);
+      _lastSessionVersion = widget.api.sessionVersion;
+      widget.api.addListener(_onApiChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_onApiChanged);
+    super.dispose();
+  }
+
+  void _onApiChanged() {
+    if (!widget.api.signedIn) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      return;
+    }
+    if (widget.api.sessionVersion != _lastSessionVersion) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      if (mounted && !saving && !historyLoading) {
+        load();
+      }
+    }
   }
 
   bool get captureOpen {
@@ -722,16 +759,22 @@ class _CoachRosterState extends State<CoachRoster> {
           ),
         ),
       );
-      if (body != null &&
-          mounted &&
-          await confirm(
-            c.t('Confirm reaffirmation?', 'تأكيد الحضور مجدداً؟'),
-            c.t(
-              'This appends your reviewed attendance revision for Admin review.',
-              'يضيف هذا الإجراء مراجعة حضور جديدة لمراجعة الإدارة.',
-            ),
-          )) {
-        await send('$path/participants/${row['bookingId']}/reaffirm', body);
+      if (body != null && mounted) {
+        final chosenOutcome = body['outcome']?.toString();
+        final confirmTitle = chosenOutcome == 'NO_SHOW'
+            ? c.t('Confirm NO_SHOW reaffirmation?', 'تأكيد عدم الحضور؟')
+            : chosenOutcome == 'RETRACTED'
+            ? c.t('Confirm RETRACTED reaffirmation?', 'تأكيد التراجع؟')
+            : c.t('Confirm ATTENDED reaffirmation?', 'تأكيد الحضور مجدداً؟');
+        if (await confirm(
+          confirmTitle,
+          c.t(
+            'This appends your reviewed attendance revision for Admin review.',
+            'يضيف هذا الإجراء مراجعة حضور جديدة لمراجعة الإدارة.',
+          ),
+        )) {
+          await send('$path/participants/${row['bookingId']}/reaffirm', body);
+        }
       }
     } catch (e) {
       if (mounted) setState(() => error = e);

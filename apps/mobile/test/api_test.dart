@@ -641,6 +641,135 @@ void main() {
     await api.revalidateSession();
     expect(api.sessionVersion, 2);
   });
+  test('RE-E-05: ApiFailure implements value equality and hashCode', () {
+    expect(
+      const ApiFailure('SESSION_EXPIRED'),
+      equals(ApiFailure('SESSION_EXPIRED')),
+    );
+    expect(
+      const ApiFailure('SESSION_EXPIRED').hashCode,
+      equals(ApiFailure('SESSION_EXPIRED').hashCode),
+    );
+    expect(
+      const ApiFailure('SESSION_EXPIRED'),
+      isNot(equals(const ApiFailure('INVALID_EMAIL'))),
+    );
+  });
+  test('RE-E-05: concurrent restore() never aborts in-flight login() and direct restore() calls coalesce', () async {
+    final store = MemoryCredentials()..value = 'stale-refresh';
+    int healthCalls = 0, refreshCalls = 0, logoutCalls = 0;
+    final loginGate = Completer<void>();
+    final api = StudioApi(
+      base: Uri.parse('https://studio.example.invalid/api/v1/'),
+      credentials: store,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/health')) {
+          healthCalls++;
+          return http.Response('{"status":"ok"}', 200);
+        }
+        if (r.url.path.endsWith('auth/refresh')) {
+          refreshCalls++;
+          return http.Response('{"code":"UNAUTHENTICATED"}', 401);
+        }
+        if (r.url.path.endsWith('auth/logout')) {
+          logoutCalls++;
+          return http.Response('', 204);
+        }
+        if (r.url.path.endsWith('auth/login')) {
+          await loginGate.future;
+          return jsonResponse(pair('fresh'));
+        }
+        if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+        return jsonResponse({});
+      }),
+    );
+
+    final loginFuture = api.login('c@example.invalid', 'password');
+    // Fire restore() while login() is in-flight -> must be a clean no-op
+    await api.restore();
+    expect(healthCalls, 0);
+    expect(refreshCalls, 0);
+    loginGate.complete();
+    await loginFuture;
+    expect(api.signedIn, true);
+    expect(store.value, 'refreshfresh');
+    expect(logoutCalls, 0);
+
+    // Direct concurrent restore() calls while signed out coalesce into a single flight
+    final store2 = MemoryCredentials()..value = 'r-init';
+    int health2 = 0, refresh2 = 0;
+    final hGate = Completer<void>();
+    final api2 = StudioApi(
+      base: Uri.parse('https://studio.example.invalid/api/v1/'),
+      credentials: store2,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('/health')) {
+          health2++;
+          await hGate.future;
+          return http.Response('{"status":"ok"}', 200);
+        }
+        if (r.url.path.endsWith('auth/refresh')) {
+          refresh2++;
+          return jsonResponse(pair('2'));
+        }
+        if (r.url.path.endsWith('/me')) return jsonResponse(actor);
+        return jsonResponse({});
+      }),
+    );
+    final f1 = api2.restore();
+    final f2 = api2.restore();
+    hGate.complete();
+    await Future.wait([f1, f2]);
+    expect(health2, 1);
+    expect(refresh2, 1);
+    expect(api2.signedIn, true);
+    expect(store2.value, 'refresh2');
+  });
+  test('RE-E-L07: requestRecovery maps HTTP 400/401/403/404/429/5xx and network failures accurately', () async {
+    Future<String?> runCase(Future<http.Response> Function() responder) async {
+      final api = StudioApi(
+        base: Uri.parse('https://studio.example.invalid/api/v1/'),
+        credentials: MemoryCredentials(),
+        client: MockClient((_) => responder()),
+      );
+      try {
+        await api.requestRecovery('user@example.invalid');
+        return null;
+      } on ApiFailure catch (e) {
+        return e.code;
+      }
+    }
+
+    expect(await runCase(() async => http.Response('{}', 202)), isNull);
+    expect(
+      await runCase(() async => http.Response('{"code":"INVALID_INPUT"}', 400)),
+      'INVALID_EMAIL',
+    );
+    expect(
+      await runCase(() async => http.Response('{"code":"UNAUTHENTICATED"}', 401)),
+      'SESSION_EXPIRED',
+    );
+    expect(
+      await runCase(() async => http.Response('{"code":"FORBIDDEN"}', 403)),
+      'FORBIDDEN',
+    );
+    expect(
+      await runCase(() async => http.Response('{"code":"NOT_FOUND"}', 404)),
+      'SERVER_UNAVAILABLE',
+    );
+    expect(
+      await runCase(() async => http.Response('{"code":"RATE_LIMITED"}', 429)),
+      'RATE_LIMITED',
+    );
+    expect(
+      await runCase(() async => http.Response('{"code":"INTERNAL"}', 503)),
+      'SERVER_UNAVAILABLE',
+    );
+    expect(
+      await runCase(() async => throw http.ClientException('network timeout')),
+      'SERVER_UNAVAILABLE',
+    );
+  });
 }
 
 class _SlowReadCredentials implements Credentials {

@@ -61,7 +61,12 @@ class _ClientHomeState extends State<ClientHome> {
   }
 
   void _onApiChanged() {
-    // ADV-10: Refresh visible Client views whenever foreground resume revalidates the session.
+    // ADV-10 / RE-E-L08: Refresh visible Client views on foreground session revalidation;
+    // ignore logout/expiry reset (signedIn == false) so no dead setState runs.
+    if (!widget.api.signedIn) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      return;
+    }
     if (widget.api.sessionVersion != _lastSessionVersion) {
       _lastSessionVersion = widget.api.sessionVersion;
       if (mounted) setState(() => revision++);

@@ -315,7 +315,7 @@ class RehearsalPolicyTests(unittest.TestCase):
                 if 'has_table_privilege' in cmd_str:
                     return type('R', (), {'stdout': b't\n'})()
                 if 'UPDATE public.auth_token' in cmd_str:
-                    return type('R', (), {'stdout': b'{"revokedSessions":2,"consumedTokens":3,"pausedNotifications":1,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
+                    return type('R', (), {'stdout': b'{"revokedSessions":2,"consumedTokens":3,"revokedOnboardingChallenges":4,"pausedNotifications":1,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
                 return type('R', (), {'stdout': b''})()
 
             with patch.dict(os.environ, env, clear=False), \
@@ -326,20 +326,90 @@ class RehearsalPolicyTests(unittest.TestCase):
                 self.assertEqual(res['status'], 'VERIFIED_STAGING_RESTORE')
                 self.assertTrue(res['retained'])
                 self.assertEqual(res['sanitized']['consumedTokens'], 3)
+                self.assertEqual(res['sanitized']['revokedOnboardingChallenges'], 4)
                 self.assertEqual(len(dropped), 0)
 
-    def test_adv08_sanitize_sql_consumes_unconsumed_auth_tokens(self):
+    def test_adv08_and_ree02_sanitize_sql_consumes_tokens_and_revokes_onboarding_challenges(self):
         from studio_backup import sanitize_restored_database
         captured_sql = []
 
         def fake_run(args, _env, **kwargs):
             captured_sql.append(args[-1])
-            return type('R', (), {'stdout': b'{"revokedSessions":1,"consumedTokens":2,"pausedNotifications":0,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
+            return type('R', (), {'stdout': b'{"revokedSessions":1,"consumedTokens":2,"revokedOnboardingChallenges":3,"pausedNotifications":0,"failedOnboardingDeliveries":0,"failedRecoveryDeliveries":0}'})()
 
         with patch('studio_backup.run', side_effect=fake_run):
             out = sanitize_restored_database({})
             self.assertEqual(out['consumedTokens'], 2)
+            self.assertEqual(out['revokedOnboardingChallenges'], 3)
             self.assertIn('UPDATE public.auth_token SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL', captured_sql[0])
+            self.assertIn(
+                'UPDATE public.onboarding_challenge SET revoked_at = clock_timestamp() WHERE consumed_at IS NULL AND revoked_at IS NULL',
+                captured_sql[0],
+            )
+
+    def test_ree_l04_restore_uses_streaming_update_into_with_bounded_peak_memory(self):
+        import tracemalloc
+        from studio_backup import MAGIC, manifest_mac, restore
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        with tempfile.TemporaryDirectory() as d:
+            key_bytes = secrets.token_bytes(32)
+            key_path = Path(d) / 'backup.key'
+            key_path.write_bytes(key_bytes)
+            key_path.chmod(0o600)
+
+            payload_size = 4 * 1024 * 1024  # 4 MiB synthetic dump
+            plain_src = os.urandom(payload_size)
+            nonce = secrets.token_bytes(12)
+            enc = Cipher(algorithms.AES(key_bytes), modes.GCM(nonce)).encryptor()
+            enc.authenticate_additional_data(MAGIC)
+            ct = enc.update(plain_src) + enc.finalize()
+            archive_bytes = MAGIC + nonce + ct + enc.tag
+            archive = Path(d) / 'studio-mem.bak.gcm'
+            archive.write_bytes(archive_bytes)
+            archive.chmod(0o600)
+            manifest = {
+                'version': 1,
+                'scope': 'DISPOSABLE_TEST_ONLY',
+                'sha256': hashlib.sha256(archive_bytes).hexdigest(),
+                'countsAfterDump': {'users': 1},
+                'integrityTotalsAfterDump': {'ledgerUnits': '0'},
+            }
+            manifest['manifestMac'] = manifest_mac(key_bytes, manifest)
+            Path(str(archive) + '.json').write_text(json.dumps(manifest))
+            del plain_src, ct, archive_bytes
+
+            env = {
+                'STUDIO_BACKUP_SCOPE': 'test',
+                'STUDIO_BACKUP_DATABASE_URL': 'postgresql://u:p@127.0.0.1/studio_mem_test_1',
+                'STUDIO_BACKUP_KEY_FILE': str(key_path),
+            }
+            seen_pg_restore_len = []
+
+            def fake_run(args, _env, **kwargs):
+                cmd_str = ' '.join(args)
+                if args and args[0] == 'pg_restore':
+                    seen_pg_restore_len.append(Path(args[-1]).stat().st_size)
+                if 'has_table_privilege' in cmd_str:
+                    return type('R', (), {'stdout': b't\n'})()
+                return type('R', (), {'stdout': b''})()
+
+            tracemalloc.start()
+            try:
+                with patch.dict(os.environ, env, clear=False), \
+                     patch('studio_backup.run', side_effect=fake_run), \
+                     patch('studio_backup.counts', return_value={'users': 1}), \
+                     patch('studio_backup.totals', return_value={'ledgerUnits': '0'}):
+                    res = restore(str(archive))
+                cur_mem, peak_mem = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+
+            self.assertEqual(res['status'], 'VERIFIED_TEST_RESTORE')
+            self.assertEqual(seen_pg_restore_len, [payload_size])
+            # Previously ~5.0x (~20 MiB); streaming update_into() keeps peak strictly < 1.5x and releases buffer before pg_restore
+            self.assertLess(peak_mem, int(payload_size * 1.5), f'Peak restore memory {peak_mem} exceeded 1.5x of {payload_size}')
+            self.assertLess(cur_mem, 512 * 1024, f'Retained memory {cur_mem} was not freed after restore')
 
     def test_adv15_backup_streams_sha256_without_reading_archive_back(self):
         import io
