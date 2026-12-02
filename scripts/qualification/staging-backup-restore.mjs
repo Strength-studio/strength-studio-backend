@@ -99,15 +99,13 @@ try {
   // RE-E-02: Seed synthetic invited user with SETUP, EMAIL, PASSWORD (valid), expired SETUP, and already-consumed EMAIL challenges
   const onboardingUser = await srcDbClient.user.create({
     data: {
-      email: 'onboarding.restore@staging.local',
       normalizedEmail: 'onboarding.restore@staging.local',
-      displayName: 'Onboarding Restore Subject',
       role: 'CLIENT',
       accountState: 'INVITED',
     },
   });
   await srcDbClient.clientProfile.create({
-    data: { userId: onboardingUser.id, status: 'INVITED' },
+    data: { userId: onboardingUser.id, displayName: 'Onboarding Restore Subject' },
   });
   await srcDbClient.clientOnboarding.create({
     data: { userId: onboardingUser.id, createdBy: adminUser.id, origin: 'ADMIN_CLIENT', revision: 1 },
