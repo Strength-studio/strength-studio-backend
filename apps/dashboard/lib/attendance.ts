@@ -2,12 +2,14 @@ import { bookingId } from './bookings';
 import type { Page } from './catalog';
 import type { Coach } from './scheduling';
 
+export type AttendanceOutcome = 'ATTENDED' | 'NO_SHOW' | 'RETRACTED';
+
 export type AttendanceItem = {
   bookingId: string;
   clientDisplayName: string;
   bookingStatus: 'CONFIRMED' | 'CANCELLED';
   revision: number;
-  outcome: 'ATTENDED' | null;
+  outcome: AttendanceOutcome | null;
   reviewStatus: 'UNSUBMITTED' | 'PENDING_REVIEW' | 'RETURNED' | 'VERIFIED';
   submittedAt: string | null;
 };
@@ -33,7 +35,7 @@ export type AttendanceDetail = Page<AttendanceItem> & {
 export type AttendanceHistory = Page<{
   id: string;
   revision: number;
-  outcome: 'ATTENDED';
+  outcome: AttendanceOutcome;
   submissionKind: 'ORIGINAL' | 'REAFFIRMATION';
   submittedById: string;
   submittedAt: string;

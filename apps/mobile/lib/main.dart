@@ -46,7 +46,10 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   final messenger = GlobalKey<ScaffoldMessengerState>();
   bool languageFailureShown = false;
   bool get ar => language.code == 'ar';
-  bool restoring = true, obscured = false, _restoreInFlight = false;
+  bool restoring = false,
+      obscured = false,
+      _restoreInFlight = false,
+      _loginInteracted = false;
   Object? error;
   @override
   void initState() {
@@ -63,7 +66,21 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
     if (widget.initialLocale == null) language.restore();
     WidgetsBinding.instance.addObserver(this);
     widget.api?.addListener(changed);
-    restore();
+    restoring = widget.api != null && !widget.api!.signedIn;
+    if (restoring) unawaited(restore());
+  }
+
+  @override
+  void didUpdateWidget(covariant StudioApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api?.removeListener(changed);
+      widget.api?.addListener(changed);
+      _loginInteracted = false;
+      error = null;
+      restoring = widget.api != null && !widget.api!.signedIn;
+      if (restoring) unawaited(restore());
+    }
   }
 
   void languageChanged() {
@@ -91,13 +108,18 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
   void changed() {
     if (mounted) {
       setState(() {
-        if (widget.api?.signedIn == true) error = null;
+        if (widget.api?.signedIn == true) {
+          error = null;
+          _loginInteracted = false;
+        }
       });
     }
   }
 
   Future<void> restore() async {
-    if (widget.api == null || widget.api!.signedIn) {
+    if (widget.api == null ||
+        widget.api!.signedIn ||
+        widget.api!.loginInFlight) {
       if (mounted && restoring) {
         setState(() => restoring = false);
       } else {
@@ -105,15 +127,18 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
       }
       return;
     }
-    // ADV-10: Guard against concurrent restore() calls from rapid app resume events.
+    // ADV-10 / RE-E-05: Guard against concurrent restore() calls from rapid app resume events
+    // and never overwrite an active login attempt.
     if (_restoreInFlight) return;
     _restoreInFlight = true;
     if (mounted && !restoring) setState(() => restoring = true);
     try {
       await widget.api?.restore();
-      error = null;
+      if (widget.api?.loginInFlight != true) error = null;
     } catch (e) {
-      error = e;
+      if (widget.api?.signedIn != true && widget.api?.loginInFlight != true) {
+        error = e;
+      }
     } finally {
       _restoreInFlight = false;
       if (mounted) setState(() => restoring = false);
@@ -122,14 +147,16 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
     setState(() => obscured = state != AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed && widget.api != null) {
       if (widget.api!.signedIn) {
         unawaited(widget.api!.revalidateSession());
       } else if (!_restoreInFlight &&
           !restoring &&
-          error is ApiFailure &&
-          (error as ApiFailure).code == 'SERVER_UNAVAILABLE') {
+          !_loginInteracted &&
+          !widget.api!.loginInFlight &&
+          error == const ApiFailure('SERVER_UNAVAILABLE')) {
         unawaited(restore());
       }
     }
@@ -206,6 +233,7 @@ class _StudioAppState extends State<StudioApp> with WidgetsBindingObserver {
               api: widget.api!,
               copy: copy,
               onLanguage: language.toggle,
+              onInteraction: () => _loginInteracted = true,
               initialError:
                   error ??
                   (widget.api!.sessionEndCode == null
@@ -222,11 +250,13 @@ class Login extends StatefulWidget {
     required this.api,
     required this.copy,
     required this.onLanguage,
+    this.onInteraction,
     this.initialError,
   });
   final StudioApi api;
   final Copy copy;
   final VoidCallback onLanguage;
+  final VoidCallback? onInteraction;
   final Object? initialError;
   @override
   State<Login> createState() => _LoginState();
@@ -241,19 +271,32 @@ class _LoginState extends State<Login> {
   void initState() {
     super.initState();
     error = widget.initialError;
+    email.addListener(_markInteracted);
+    password.addListener(_markInteracted);
+  }
+
+  void _markInteracted() {
+    if (email.text.isNotEmpty || password.text.isNotEmpty) {
+      widget.onInteraction?.call();
+    }
   }
 
   @override
   void didUpdateWidget(covariant Login oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // ADV-10: Reflect updated session/restore errors pushed down from StudioApp.
-    if (widget.initialError != oldWidget.initialError && !busy) {
+    // ADV-10 / RE-E-05: Only push updated session/restore errors when semantically changed
+    // (ApiFailure now implements value equality, so rebuilds never clobber active login/recovery state).
+    if (widget.initialError != oldWidget.initialError &&
+        widget.initialError != null &&
+        !busy) {
       error = widget.initialError;
     }
   }
 
   @override
   void dispose() {
+    email.removeListener(_markInteracted);
+    password.removeListener(_markInteracted);
     email.dispose();
     password.dispose();
     super.dispose();

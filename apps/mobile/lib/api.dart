@@ -29,6 +29,10 @@ class ApiFailure implements Exception {
   const ApiFailure(this.code);
   final String code;
   @override
+  bool operator ==(Object other) => other is ApiFailure && other.code == code;
+  @override
+  int get hashCode => code.hashCode;
+  @override
   String toString() => code;
 }
 
@@ -83,6 +87,9 @@ class StudioApi extends ChangeNotifier {
   String? _sessionEndCode;
   String? get sessionEndCode => _sessionEndCode;
   Future<void>? _refreshFlight;
+  Future<void>? _restoreFlight;
+  bool _loginInFlight = false;
+  bool get loginInFlight => _loginInFlight;
   int _refreshEpoch = 0;
   int _epoch = 0;
   int _sessionVersion = 0;
@@ -213,6 +220,7 @@ class StudioApi extends ChangeNotifier {
   Future<void> login(String email, String password) async {
     final previousRefresh = _refresh, previousAccess = _access;
     final epoch = ++_epoch;
+    _loginInFlight = true;
     _sessionVersion = 0;
     _refreshFlight = null;
     _refreshEpoch = epoch;
@@ -222,37 +230,44 @@ class StudioApi extends ChangeNotifier {
     pending = null;
     logoutUnconfirmed = false;
     _sessionEndCode = null;
-    if (previousRefresh != null || previousAccess != null) {
+    try {
+      // RE-E-05: Always clear any leftover stored refresh token (e.g., from an
+      // offline cold start) so a subsequent restore() can never race with login().
       try {
         await credentials.delete();
       } catch (_) {}
-      unawaited(_revokeCredentials(previousRefresh, previousAccess));
-    }
-    final r = await _send(
-      'auth/login',
-      method: 'POST',
-      body: jsonEncode({'email': email.trim(), 'password': password}),
-    );
-    if (r.statusCode != 200) {
-      if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
-      if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
-      if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
-        throw const ApiFailure('SERVER_UNAVAILABLE');
+      if (previousRefresh != null || previousAccess != null) {
+        unawaited(_revokeCredentials(previousRefresh, previousAccess));
       }
-      throw const ApiFailure('SIGN_IN_DENIED');
-    }
-    // Always route 200 responses through _accept() so a stale login revokes its minted pair.
-    await _accept(Map<String, dynamic>.from(decode(r)), epoch);
-    try {
-      await _loadActor(epoch);
-    } on ApiFailure catch (e) {
-      if (e.code != 'MOBILE_ROLE_UNSUPPORTED') {
+      final r = await _send(
+        'auth/login',
+        method: 'POST',
+        body: jsonEncode({'email': email.trim(), 'password': password}),
+      );
+      if (r.statusCode != 200) {
+        if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
+        if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+        if (r.statusCode >= 500 ||
+            (r.statusCode >= 300 && r.statusCode < 400)) {
+          throw const ApiFailure('SERVER_UNAVAILABLE');
+        }
+        throw const ApiFailure('SIGN_IN_DENIED');
+      }
+      // Always route 200 responses through _accept() so a stale login revokes its minted pair.
+      await _accept(Map<String, dynamic>.from(decode(r)), epoch);
+      try {
+        await _loadActor(epoch);
+      } on ApiFailure catch (e) {
+        if (e.code != 'MOBILE_ROLE_UNSUPPORTED') {
+          await _rollbackSession(epoch);
+        }
+        rethrow;
+      } catch (_) {
         await _rollbackSession(epoch);
+        rethrow;
       }
-      rethrow;
-    } catch (_) {
-      await _rollbackSession(epoch);
-      rethrow;
+    } finally {
+      if (epoch == _epoch) _loginInFlight = false;
     }
   }
 
@@ -268,15 +283,28 @@ class StudioApi extends ChangeNotifier {
   }
 
   Future<void> restore() async {
-    if (signedIn) return;
-    final epoch = _epoch;
+    if (signedIn || _loginInFlight) return;
+    final existing = _restoreFlight;
+    if (existing != null) return existing;
+    final flight = _performRestore();
+    _restoreFlight = flight;
+    try {
+      await flight;
+    } finally {
+      if (identical(_restoreFlight, flight)) _restoreFlight = null;
+    }
+  }
+
+  Future<void> _performRestore() async {
+    if (signedIn || _loginInFlight) return;
+    final epoch = ++_epoch;
     final stored = await credentials.read();
-    if (epoch != _epoch || stored == null) return;
+    if (epoch != _epoch || _loginInFlight || stored == null) return;
     // Probe server reachability before consuming single-use refresh authority so
     // an offline cold start preserves the stored refresh token (F-19).
     try {
       final probe = await _send('health');
-      if (epoch != _epoch) return;
+      if (epoch != _epoch || _loginInFlight) return;
       if (probe.statusCode < 200 ||
           probe.statusCode >= 500 ||
           (probe.statusCode >= 300 && probe.statusCode < 400)) {
@@ -288,11 +316,15 @@ class StudioApi extends ChangeNotifier {
       throw const ApiFailure('SERVER_UNAVAILABLE');
     }
     try {
+      if (epoch != _epoch || _loginInFlight) return;
       _refresh = stored;
       await _rotate();
+      if (epoch != _epoch || _loginInFlight) return;
       await _loadActor(epoch);
     } catch (_) {
-      if (epoch == _epoch) await _clear(reason: 'SESSION_EXPIRED');
+      if (epoch == _epoch && !_loginInFlight) {
+        await _clear(reason: 'SESSION_EXPIRED');
+      }
       rethrow;
     }
   }
@@ -448,16 +480,24 @@ class StudioApi extends ChangeNotifier {
   }
 
   Future<void> requestRecovery(String email) async {
-    final r = await _send(
-      'auth/request-password-reset',
-      method: 'POST',
-      body: jsonEncode({'email': email.trim()}),
-    );
-    if (r.statusCode != 202) {
-      throw ApiFailure(
-        r.statusCode == 429 ? 'RATE_LIMITED' : 'SERVER_UNAVAILABLE',
+    final http.Response r;
+    try {
+      r = await _send(
+        'auth/request-password-reset',
+        method: 'POST',
+        body: jsonEncode({'email': email.trim()}),
       );
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
     }
+    if (r.statusCode == 202) return;
+    if (r.statusCode == 400) throw const ApiFailure('INVALID_EMAIL');
+    if (r.statusCode == 401) throw const ApiFailure('SESSION_EXPIRED');
+    if (r.statusCode == 403) throw const ApiFailure('FORBIDDEN');
+    if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+    throw const ApiFailure('SERVER_UNAVAILABLE');
   }
 
   Future<void> logout() async {

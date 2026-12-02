@@ -325,6 +325,12 @@ test('ADV-01: Extended membership blocks DB & API duplicates, concurrent renewal
   const rejected = sqlRace.filter((r) => r.status === 'rejected');
   assert.equal(fulfilled.length, 1, 'Exactly one concurrent direct-SQL purchase insert must succeed');
   assert.equal(rejected.length, 2, 'Two concurrent direct-SQL purchase inserts must fail with 23505');
+  for (const r of rejected) {
+    assert.ok(
+      r.reason?.meta?.code === '23505' || /23505|Duplicate active or pending purchase/.test(String(r.reason)),
+      `Expected SQLSTATE 23505 duplicate rejection, got: ${String(r.reason)}`,
+    );
+  }
 });
 
 test('ADV-02: Repeated suspension/resumption cycles on identical startsOn dates succeed without HTTP 500', async () => {
@@ -657,6 +663,39 @@ test('ADV-06 & ADV-14: Cancelling reschedule target session emits exactly 1 clie
     where: { targetId: row.id, action: 'NOTIFICATION_DISMISSED' },
   });
   assert.ok(auditDismiss, 'Dismiss must write AuditAction.NOTIFICATION_DISMISSED');
+
+  // RE-E-01: NOTIFICATION_DISMISSED must appear in Operations Center audit API & compliance exports with no duplicates
+  const opsAudit = await req('/operations/audit?limit=100', {
+    access: tokens.admin.accessToken,
+  });
+  assert.equal(opsAudit.status, 200, JSON.stringify(opsAudit.body));
+  const dismissedMatches = opsAudit.body.items.filter(
+    (item) => item.action === 'NOTIFICATION_DISMISSED' && item.targetId === row.id,
+  );
+  assert.equal(
+    dismissedMatches.length,
+    1,
+    `RE-E-01: Operations Center audit feed must include exact NOTIFICATION_DISMISSED event once: ${JSON.stringify(opsAudit.body.items.slice(0, 5))}`,
+  );
+
+  const exportReq = await req('/operations/exports', {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { type: 'AUDIT', reason: 'RE-E-01 compliance export verification' },
+  });
+  assert.equal(exportReq.status, 201, JSON.stringify(exportReq.body));
+  const exportId = exportReq.body.id ?? exportReq.body.exportId;
+  assert.ok(exportId, JSON.stringify(exportReq.body));
+  const downloadRes = await fetch(base + `/operations/exports/${exportId}`, {
+    headers: { authorization: 'Bearer ' + tokens.admin.accessToken, 'x-forwarded-for': nextIp() },
+  });
+  assert.equal(downloadRes.status, 200);
+  const exportedText = await downloadRes.text();
+  assert.ok(
+    exportedText.includes('NOTIFICATION_DISMISSED') && exportedText.includes(row.id),
+    `RE-E-01: Compliance AUDIT export must contain NOTIFICATION_DISMISSED for ${row.id}`,
+  );
 });
 
 test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollback; legacy dormant grants hidden in /me and revocable via API', async () => {
@@ -668,42 +707,79 @@ test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollba
   });
   assert.equal(logoutRes.status, 204);
 
-  const revokedSession = await db.authSession.findFirstOrThrow({
+  const revokedSessionBefore = await db.authSession.findFirstOrThrow({
     where: { userId: users.client1.id, revokedAt: { not: null } },
     orderBy: { createdAt: 'desc' },
   });
   await assert.rejects(
-    apiClient.$executeRaw`UPDATE public.auth_session SET revoked_at = NULL WHERE id = ${revokedSession.id}::uuid`,
-    (err) => err?.meta?.code === '23514' || /23514|Revoked auth_session cannot be reactivated/.test(String(err)),
+    apiClient.$executeRaw`UPDATE public.auth_session SET revoked_at = NULL WHERE id = ${revokedSessionBefore.id}::uuid`,
+    (err) => /Revoked auth_session cannot be reactivated/.test(String(err)),
     'studio_api must not un-revoke a revoked auth_session',
   );
+  await assert.rejects(
+    apiClient.$executeRaw`UPDATE public.auth_session SET revoked_at = ${new Date(revokedSessionBefore.revokedAt.getTime() + 60_000)} WHERE id = ${revokedSessionBefore.id}::uuid`,
+    (err) => /Revoked auth_session cannot be reactivated/.test(String(err)),
+    'studio_api must not alter revoked_at to a different non-null timestamp',
+  );
+  const revokedSessionAfter = await db.authSession.findUniqueOrThrow({ where: { id: revokedSessionBefore.id } });
+  assert.equal(revokedSessionAfter.revokedAt.getTime(), revokedSessionBefore.revokedAt.getTime());
 
-  // Consume a token via refresh rotation, then prove studio_api cannot reset consumed_at = NULL
+  // Consume a token via refresh rotation, then prove studio_api cannot reset or mutate consumed_at
   const rotLogin = await login(users.client1.normalizedEmail);
   const rotRes = await req('/auth/refresh', {
     method: 'POST',
     body: { refreshToken: rotLogin.refreshToken },
   });
   assert.equal(rotRes.status, 200);
-  const consumedToken = await db.authToken.findFirstOrThrow({
+  const consumedTokenBefore = await db.authToken.findFirstOrThrow({
     where: { userId: users.client1.id, consumedAt: { not: null } },
     orderBy: { createdAt: 'desc' },
   });
   await assert.rejects(
-    apiClient.$executeRaw`UPDATE public.auth_token SET consumed_at = NULL WHERE id = ${consumedToken.id}::uuid`,
-    (err) => err?.meta?.code === '23514' || /23514|Consumed auth_token cannot be reset/.test(String(err)),
+    apiClient.$executeRaw`UPDATE public.auth_token SET consumed_at = NULL WHERE id = ${consumedTokenBefore.id}::uuid`,
+    (err) => /Consumed auth_token cannot be reset/.test(String(err)),
     'studio_api must not reset consumed_at on a consumed auth_token',
   );
+  await assert.rejects(
+    apiClient.$executeRaw`UPDATE public.auth_token SET consumed_at = ${new Date(consumedTokenBefore.consumedAt.getTime() + 60_000)} WHERE id = ${consumedTokenBefore.id}::uuid`,
+    (err) => /Consumed auth_token cannot be reset/.test(String(err)),
+    'studio_api must not alter consumed_at to a different non-null timestamp',
+  );
+  const consumedTokenAfter = await db.authToken.findUniqueOrThrow({ where: { id: consumedTokenBefore.id } });
+  assert.equal(consumedTokenAfter.consumedAt.getTime(), consumedTokenBefore.consumedAt.getTime());
 
-  // Settled idempotency_key cannot have result_status altered by studio_api
-  const settledKey = await db.idempotencyKey.findFirstOrThrow({
+  // RE-E-L08: Non-tautological idempotency_key monotonicity checks (using valid 2xx, NULL, and result_reference
+  // that are NOT blocked by idempotency_key_success_status_check!) and before/after persisted state checks.
+  const settledKeyBefore = await db.idempotencyKey.findFirstOrThrow({
     where: { resultStatus: { not: null } },
   });
+  const alternateValid2xx = settledKeyBefore.resultStatus === 200 ? 201 : 200;
   await assert.rejects(
-    apiClient.$executeRaw`UPDATE public.idempotency_key SET result_status = 500 WHERE actor_id = ${settledKey.actorId}::uuid AND operation = ${settledKey.operation} AND key = ${settledKey.key}`,
-    (err) => err?.meta?.code === '23514' || /23514|Settled idempotency_key result is immutable/.test(String(err)),
-    'studio_api must not overwrite settled idempotency_key result_status',
+    apiClient.$executeRaw`UPDATE public.idempotency_key SET result_status = NULL WHERE actor_id = ${settledKeyBefore.actorId}::uuid AND operation = ${settledKeyBefore.operation} AND key = ${settledKeyBefore.key}`,
+    (err) => /Settled idempotency_key result is immutable/.test(String(err)),
+    'studio_api must not clear settled idempotency_key result_status to NULL',
   );
+  await assert.rejects(
+    apiClient.$executeRaw`UPDATE public.idempotency_key SET result_status = ${alternateValid2xx} WHERE actor_id = ${settledKeyBefore.actorId}::uuid AND operation = ${settledKeyBefore.operation} AND key = ${settledKeyBefore.key}`,
+    (err) => /Settled idempotency_key result is immutable/.test(String(err)),
+    'studio_api must not overwrite settled idempotency_key result_status to a different valid 2xx',
+  );
+  await assert.rejects(
+    apiClient.$executeRaw`UPDATE public.idempotency_key SET result_reference = ${'tampered-' + randomUUID()} WHERE actor_id = ${settledKeyBefore.actorId}::uuid AND operation = ${settledKeyBefore.operation} AND key = ${settledKeyBefore.key}`,
+    (err) => /Settled idempotency_key result is immutable/.test(String(err)),
+    'studio_api must not overwrite settled idempotency_key result_reference',
+  );
+  const settledKeyAfter = await db.idempotencyKey.findUniqueOrThrow({
+    where: {
+      actorId_operation_key: {
+        actorId: settledKeyBefore.actorId,
+        operation: settledKeyBefore.operation,
+        key: settledKeyBefore.key,
+      },
+    },
+  });
+  assert.equal(settledKeyAfter.resultStatus, settledKeyBefore.resultStatus);
+  assert.equal(settledKeyAfter.resultReference, settledKeyBefore.resultReference);
 
   // 2. ADV-12: Seed legacy dormant grant + effective grant -> /me hides dormant, enabling dormant returns 400, revoking dormant returns 204!
   await req(`/staff-grants/${users.staff.id}/payment.record`, {
@@ -737,4 +813,153 @@ test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollba
     where: { staffUserId_permission: { staffUserId: users.staff.id, permission: 'BOOKING_APPROVE' } },
   });
   assert.ok(revokedRow.revokedAt !== null, 'Legacy dormant grant must be revocable via enabled: false');
+});
+
+test('RE-E-L09: Post-renewal extend/adjust/reverse cannot re-animate superseded or terminal memberships while preserving legitimate transitions', async () => {
+  const today = riyadhDate(new Date());
+  const pastActivated = new Date(addRiyadhDays(today, -12) + 'T06:00:00Z');
+  const pastValidFrom = new Date(addRiyadhDays(today, -10) + 'T00:00:00Z');
+  const pastValidThrough = new Date(addRiyadhDays(today, -2) + 'T00:00:00Z');
+  const nextMonth = addRiyadhDays(today, 30);
+
+  // 1. Legitimate extension of an EXPIRED membership with NO competing renewal succeeds (200)
+  const catSolo = await setupCatalog({ sessions: 2, complimentary: true });
+  const solo = await createComplimentaryActiveMembership(users.client1.id, catSolo);
+  await db.membership.update({
+    where: { id: solo.membershipId },
+    data: { activatedAt: pastActivated, validFrom: pastValidFrom, validThrough: pastValidThrough },
+  });
+  const extSolo = await req(`/memberships/${solo.membershipId}/lifecycle/extend`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { expectedRevision: 0, reason: 'Legitimate solo expiry grace', validThrough: nextMonth },
+  });
+  assert.equal(extSolo.status, 200, JSON.stringify(extSolo.body));
+
+  // 2. Expired membership WITH a newer renewal -> extend MUST be blocked (409 MEMBERSHIP_TRANSITION_INVALID) even on repeat
+  const catRenew = await setupCatalog({ sessions: 2, complimentary: true });
+  const m1 = await createComplimentaryActiveMembership(users.client1.id, catRenew);
+  await db.membership.update({
+    where: { id: m1.membershipId },
+    data: { activatedAt: pastActivated, validFrom: pastValidFrom, validThrough: pastValidThrough },
+  });
+  // Normal renewal succeeds after expiry
+  const renewal = await createComplimentaryActiveMembership(users.client1.id, catRenew);
+  assert.ok(renewal.membershipId && renewal.membershipId !== m1.membershipId);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const extBlocked = await req(`/memberships/${m1.membershipId}/lifecycle/extend`, {
+      method: 'POST',
+      access: tokens.admin.accessToken,
+      key: randomUUID(),
+      body: { expectedRevision: 0, reason: `Attempt re-animate expired ${attempt}`, validThrough: nextMonth },
+    });
+    assert.equal(extBlocked.status, 409, JSON.stringify(extBlocked.body));
+    assert.equal(extBlocked.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+  }
+
+  // 3. Exhausted SESSION membership (balance=0) WITH a competing renewal -> positive adjust & consumption reverse MUST fail 409
+  const catSess = await setupCatalog({ sessions: 1, complimentary: true });
+  const mExhausted = await createComplimentaryActiveMembership(users.client2.id, catSess);
+  await db.membership.update({
+    where: { id: mExhausted.membershipId },
+    data: { activatedAt: pastActivated, validFrom: pastValidFrom },
+  });
+  // Consume its single unit via negative adjustment so balance drops to 0 cleanly (disjoint from coach schedule)
+  const drain = await req(`/entitlements/memberships/${mExhausted.membershipId}/adjustments`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { units: -1, expectedBalance: 1, kind: 'ADJUSTMENT', reason: 'Exhaust single unit' },
+  });
+  assert.equal(drain.status, 201, JSON.stringify(drain.body));
+  const drainEntryId = drain.body.entryId;
+
+  // Renew same package version cleanly while mExhausted has 0 balance and 0 commitments
+  const sessRenewal = await createComplimentaryActiveMembership(users.client2.id, catSess);
+  assert.ok(sessRenewal.membershipId);
+
+  // Positive adjust on mExhausted must be blocked
+  const adjBlocked = await req(`/entitlements/memberships/${mExhausted.membershipId}/adjustments`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { units: 1, expectedBalance: 0, kind: 'ADJUSTMENT', reason: 'Attempt re-animate exhausted' },
+  });
+  assert.equal(adjBlocked.status, 409, JSON.stringify(adjBlocked.body));
+  assert.equal(adjBlocked.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+
+  // Reversing the -1 entry (net +1) on mExhausted must also be blocked
+  const revBlocked = await req(`/entitlements/memberships/${mExhausted.membershipId}/entries/${drainEntryId}/reverse`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { reason: 'Attempt reverse drain after renewal' },
+  });
+  assert.equal(revBlocked.status, 409, JSON.stringify(revBlocked.body));
+  assert.equal(revBlocked.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+
+  // 4. TERMINATED membership -> extend, positive adjust, and positive reverse MUST all fail 409 MEMBERSHIP_TRANSITION_INVALID
+  const catTerm = await setupCatalog({ sessions: 2, complimentary: true });
+  const mTerm = await createComplimentaryActiveMembership(users.client1.id, catTerm);
+  const termDrain = await req(`/entitlements/memberships/${mTerm.membershipId}/adjustments`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { units: -1, expectedBalance: 2, kind: 'ADJUSTMENT', reason: 'Pre-termination debit' },
+  });
+  assert.equal(termDrain.status, 201);
+  const termRes = await req(`/memberships/${mTerm.membershipId}/lifecycle/terminate`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { expectedRevision: 0, reason: 'Terminate membership' },
+  });
+  assert.equal(termRes.status, 200);
+
+  const termExt = await req(`/memberships/${mTerm.membershipId}/lifecycle/extend`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { expectedRevision: 1, reason: 'Extend after terminate', validThrough: nextMonth },
+  });
+  assert.equal(termExt.status, 409);
+  assert.equal(termExt.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+
+  const termAdj = await req(`/entitlements/memberships/${mTerm.membershipId}/adjustments`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { units: 1, expectedBalance: 1, kind: 'ADJUSTMENT', reason: 'Positive adjust after terminate' },
+  });
+  assert.equal(termAdj.status, 409);
+  assert.equal(termAdj.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+
+  const termRev = await req(`/entitlements/memberships/${mTerm.membershipId}/entries/${termDrain.body.entryId}/reverse`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { reason: 'Reverse debit after terminate' },
+  });
+  assert.equal(termRev.status, 409);
+  assert.equal(termRev.body.code, 'MEMBERSHIP_TRANSITION_INVALID');
+
+  // 5. SUSPENDED membership without renewal -> legitimate positive adjustment still succeeds (201)
+  const catSusp = await setupCatalog({ sessions: 2, complimentary: true });
+  const mSusp = await createComplimentaryActiveMembership(users.client2.id, catSusp);
+  const suspRes = await req(`/memberships/${mSusp.membershipId}/lifecycle/suspend`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { expectedRevision: 0, reason: 'Pause', startsOn: today, resumeOn: addRiyadhDays(today, 5) },
+  });
+  assert.equal(suspRes.status, 200);
+  const suspAdj = await req(`/entitlements/memberships/${mSusp.membershipId}/adjustments`, {
+    method: 'POST',
+    access: tokens.admin.accessToken,
+    key: randomUUID(),
+    body: { units: 1, expectedBalance: 2, kind: 'ADJUSTMENT', reason: 'Goodwill unit during suspension' },
+  });
+  assert.equal(suspAdj.status, 201, JSON.stringify(suspAdj.body));
 });

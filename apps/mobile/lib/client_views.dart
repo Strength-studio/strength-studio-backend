@@ -105,7 +105,7 @@ Widget clientMembership(Json r, Copy c, {Widget? action}) => StudioSummary(
   ],
 );
 
-class ClientDetailPage extends StatelessWidget {
+class ClientDetailPage extends StatefulWidget {
   const ClientDetailPage({
     super.key,
     required this.api,
@@ -120,8 +120,54 @@ class ClientDetailPage extends StatelessWidget {
   final String path, title, kind;
   final VoidCallback? onLanguage;
   @override
+  State<ClientDetailPage> createState() => _ClientDetailPageState();
+}
+
+class _ClientDetailPageState extends State<ClientDetailPage> {
+  int revision = 0;
+  late int _lastSessionVersion = widget.api.sessionVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.addListener(_onApiChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ClientDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api.removeListener(_onApiChanged);
+      _lastSessionVersion = widget.api.sessionVersion;
+      widget.api.addListener(_onApiChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_onApiChanged);
+    super.dispose();
+  }
+
+  void _onApiChanged() {
+    if (!widget.api.signedIn) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      return;
+    }
+    if (widget.api.sessionVersion != _lastSessionVersion) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      if (mounted) setState(() => revision++);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = Copy.of(context);
+    final api = widget.api;
+    final path = widget.path;
+    final title = widget.title;
+    final kind = widget.kind;
+    final onLanguage = widget.onLanguage;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -144,6 +190,7 @@ class ClientDetailPage extends StatelessWidget {
           padding: StudioTokens.pagePadding,
           children: [
             Records(
+              key: ValueKey('detail-$kind-$path-$revision'),
               api: api,
               path: path,
               copy: c,
@@ -870,6 +917,42 @@ class _ClientProfileState extends State<ClientProfile> {
   bool busy = false;
   Object? error;
   bool recoveryRecorded = false;
+  int revision = 0;
+  late int _lastSessionVersion = widget.api.sessionVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.addListener(_onApiChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ClientProfile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api) {
+      oldWidget.api.removeListener(_onApiChanged);
+      _lastSessionVersion = widget.api.sessionVersion;
+      widget.api.addListener(_onApiChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.api.removeListener(_onApiChanged);
+    super.dispose();
+  }
+
+  void _onApiChanged() {
+    if (!widget.api.signedIn) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      return;
+    }
+    if (widget.api.sessionVersion != _lastSessionVersion) {
+      _lastSessionVersion = widget.api.sessionVersion;
+      if (mounted) setState(() => revision++);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = Copy.of(context);
@@ -892,6 +975,7 @@ class _ClientProfileState extends State<ClientProfile> {
                 tone: StudioTone.success,
               ),
             ClientSnapshot(
+              key: ValueKey('profile-$revision'),
               api: widget.api,
               path: 'me/client-profile',
               copy: c,

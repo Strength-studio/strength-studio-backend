@@ -17,6 +17,10 @@ import {
   effectiveThrough,
   suspensionOverlaps,
 } from './state';
+import {
+  hasCompetingRenewal,
+  lockClientForMembership,
+} from './renewal-guard';
 const fields = {
   id: true,
   purchaseId: true,
@@ -34,6 +38,8 @@ const fields = {
   purchase: {
     select: {
       clientId: true,
+      packageVersionId: true,
+      type: true,
       client: { select: { displayName: true } },
       terms: true,
     },
@@ -235,6 +241,9 @@ export class MembershipService {
         dto.resumeOn,
       ],
       write: async (tx) => {
+        if (kind === 'extend') {
+          await lockClientForMembership(tx, id);
+        }
         await tx.$queryRaw`SELECT id FROM membership WHERE id=${id}::uuid FOR NO KEY UPDATE`;
         await this.sessions.authorize(tx, access, ['membership.manage']);
         const row = await tx.membership.findUnique({
@@ -264,6 +273,18 @@ export class MembershipService {
           const date = calendarDate(dto.validThrough!);
           if (!date || date <= end || dateOnly(date) < today)
             throw failure(409, 'MEMBERSHIP_DATE_INVALID');
+          // RE-E-L09: Prevent re-animating an EXPIRED membership when a newer active/pending renewal exists.
+          if (
+            status === 'EXPIRED' &&
+            (await hasCompetingRenewal(tx, {
+              purchaseId: row.purchaseId,
+              clientId: row.purchase.clientId,
+              packageVersionId: row.purchase.packageVersionId,
+              type: row.purchase.type,
+            }))
+          ) {
+            throw failure(409, 'MEMBERSHIP_TRANSITION_INVALID');
+          }
           update.effectiveValidThrough = date;
         } else if (kind === 'suspend') {
           const start = calendarDate(dto.startsOn!),

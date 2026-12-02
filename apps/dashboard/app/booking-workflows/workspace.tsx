@@ -252,7 +252,13 @@ export function BookingWorkflowWorkspace({ actor }: { actor: Actor }) {
               <p>
                 {date(r.startsAt)} · {r.coachName} · {r.status} ·{' '}
                 {r.attendanceStatus === 'VERIFIED'
-                  ? 'Attendance verified'
+                  ? r.attendanceOutcome === 'NO_SHOW'
+                    ? 'Attendance verified · No show'
+                    : r.attendanceOutcome === 'RETRACTED'
+                      ? 'Attendance verified · Retracted'
+                      : r.attendanceOutcome === 'ATTENDED'
+                        ? 'Attendance verified · Attended'
+                        : 'Attendance verified'
                   : 'Attendance not yet verified'}
               </p>
               {!r.sessionCancelled &&

@@ -1,12 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AttendanceDetail, AttendanceHistory, AttendanceItem } from '../../lib/attendance';
+import type { AttendanceDetail, AttendanceHistory, AttendanceItem, AttendanceOutcome } from '../../lib/attendance';
 import { CatalogError, CatalogWrite, dateTime, get, newWrite, Page, pagedPath, write } from '../../lib/catalog';
 import type { ScheduledSession } from '../../lib/scheduling';
 
 const week = 7 * 86_400_000;
 const attendancePath = 'attendance/sessions/';
+
+function outcomeLabel(outcome: AttendanceOutcome | null | undefined) {
+  if (outcome === 'ATTENDED') return 'Attended';
+  if (outcome === 'NO_SHOW') return 'No show';
+  if (outcome === 'RETRACTED') return 'Retracted';
+  return 'Not submitted';
+}
 
 function requestError(error: unknown) {
   if (error instanceof CatalogError) {
@@ -71,6 +78,7 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
   const path = attendancePath + sessionId;
   const [detail, setDetail] = useState<AttendanceDetail>();
   const [selected, setSelected] = useState<string[]>([]);
+  const [outcomes, setOutcomes] = useState<Record<string, 'ATTENDED' | 'NO_SHOW'>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
@@ -82,7 +90,10 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
   const load = useCallback(async (after?: string) => {
     setLoading(true);
     setError('');
-    if (!after) setSelected([]);
+    if (!after) {
+      setSelected([]);
+      setOutcomes({});
+    }
     try {
       const next = await get<AttendanceDetail>(pagedPath(path, 50, after));
       setDetail(current => ({ ...next, items: [...(after ? current?.items ?? [] : []), ...next.items] }));
@@ -146,23 +157,42 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
         event.preventDefault();
         if (!selectable || selected.length === 0 || busy || retry) return;
         const entries = detail.items.filter(row => selected.includes(row.bookingId))
-          .map(row => ({ bookingId: row.bookingId, expectedRevision: row.revision, outcome: 'ATTENDED' }));
+          .map(row => ({
+            bookingId: row.bookingId,
+            expectedRevision: row.revision,
+            outcome: outcomes[row.bookingId] ?? 'ATTENDED',
+          }));
         void submit(newWrite(path + '/submit', { expectedScheduleRevision: session.revision, entries }));
       }}>
         {detail.items.length ? <div className="schedule-table"><table>
           <caption>Participant roster</caption>
-          <thead><tr>{selectable && <th scope="col">Attended</th>}<th scope="col">Participant</th><th scope="col">Review status</th><th scope="col">Record</th></tr></thead>
+          <thead><tr>{selectable && <th scope="col">Outcome</th>}<th scope="col">Participant</th><th scope="col">Review status</th><th scope="col">Record</th></tr></thead>
           <tbody>{detail.items.map(row => <tr key={row.bookingId}>
             {selectable && <td>{row.reviewStatus === 'UNSUBMITTED' && row.bookingStatus === 'CONFIRMED' &&
-              <input type="checkbox" aria-label={'Mark ' + row.clientDisplayName + ' attended'}
-                checked={selected.includes(row.bookingId)}
-                disabled={busy || !!retry || (selected.length >= 50 && !selected.includes(row.bookingId))}
-                onChange={event => {
-                  const checked = event.target.checked;
-                  setSelected(current => checked ? [...current, row.bookingId] : current.filter(id => id !== row.bookingId));
-                }} />}</td>}
+              <div className="button-row">
+                <input type="checkbox" aria-label={'Mark ' + row.clientDisplayName + ' attended'}
+                  checked={selected.includes(row.bookingId)}
+                  disabled={busy || !!retry || (selected.length >= 50 && !selected.includes(row.bookingId))}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setSelected(current => checked ? [...current, row.bookingId] : current.filter(id => id !== row.bookingId));
+                  }} />
+                <select
+                  name={'outcome-' + row.bookingId}
+                  aria-label={'Outcome for ' + row.clientDisplayName}
+                  value={outcomes[row.bookingId] ?? 'ATTENDED'}
+                  disabled={busy || !!retry}
+                  onChange={event => {
+                    const value = event.target.value === 'NO_SHOW' ? 'NO_SHOW' : 'ATTENDED';
+                    setOutcomes(current => ({ ...current, [row.bookingId]: value }));
+                  }}>
+                  <option value="ATTENDED">Attended</option>
+                  <option value="NO_SHOW">No show</option>
+                </select>
+              </div>}</td>}
             <td>{row.clientDisplayName}{row.bookingStatus === 'CANCELLED' && ' · Booking cancelled'}</td>
             <td>{row.reviewStatus === 'VERIFIED' ? 'Verified' : row.reviewStatus === 'RETURNED' ? 'Returned' : row.reviewStatus === 'PENDING_REVIEW' ? 'Pending review' : 'Unsubmitted'}
+              {row.outcome && <> · {outcomeLabel(row.outcome)}</>}
               {row.submittedAt && <><br /><time dateTime={row.submittedAt}>{dateTime(row.submittedAt)}</time></>}</td>
             <td>{row.revision > 0 && <button type="button" className="button quiet" disabled={busy}
               aria-expanded={recordId === row.bookingId} onClick={() => setRecordId(row.bookingId)}>
@@ -196,6 +226,7 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
   const [error, setError] = useState('');
   const [reason, setReason] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
+  const [reaffirmOutcome, setReaffirmOutcome] = useState<AttendanceOutcome>(item.outcome ?? 'ATTENDED');
   const [retry, setRetry] = useState<CatalogWrite>();
   const savingNow = useRef(false);
 
@@ -205,6 +236,9 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
     if (!after) setAcknowledged(false);
     try {
       const page = await get<AttendanceHistory>(pagedPath(path, 50, after));
+      if (!after && page.items[0]?.outcome) {
+        setReaffirmOutcome(page.items[0].outcome);
+      }
       setHistory(current => ({ ...page, items: [...(after ? current?.items ?? [] : []), ...page.items] }));
     } catch (failure) {
       setHistory(undefined);
@@ -252,7 +286,7 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
     {retry && <button className="button primary" disabled={busy} onClick={() => void save(retry)}>Retry review request</button>}
     {history && (history.items.length ? <ol aria-label="Attendance history">
       {history.items.map(revision => <li key={revision.id}>
-        <p>Revision {revision.revision} · {revision.submissionKind === 'ORIGINAL' ? 'Original submission' : 'Coach reaffirmation'} · Attended</p>
+        <p>Revision {revision.revision} · {revision.submissionKind === 'ORIGINAL' ? 'Original submission' : 'Coach reaffirmation'} · {outcomeLabel(revision.outcome)}</p>
         <p>Coach {revision.submittedById} · <time dateTime={revision.submittedAt}>{dateTime(revision.submittedAt)}</time></p>
         {revision.reviewDecision ? <>
           <p>Returned by Admin {revision.reviewDecision.adminId} · <time dateTime={revision.reviewDecision.decidedAt}>
@@ -278,12 +312,24 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
       event.preventDefault();
       if (!acknowledged || busy || retry || !latest.reviewDecision) return;
       void save(newWrite(path + '/reaffirm', { expectedScheduleRevision: scheduleRevision, expectedRevision: item.revision,
-        reviewedReturnId: latest.reviewDecision.id, outcome: 'ATTENDED' }));
+        reviewedReturnId: latest.reviewDecision.id, outcome: reaffirmOutcome }));
     }}>
-      <p>This reaffirms Attended. Attendance details cannot be edited in this slice.</p>
+      <p>Select the accurate attendance outcome after reviewing the Admin’s return reason.</p>
+      <label>Reaffirmed outcome
+        <select name="reaffirmOutcome" value={reaffirmOutcome} disabled={busy || !!retry}
+          onChange={event => {
+            const v = event.target.value;
+            setReaffirmOutcome(v === 'NO_SHOW' || v === 'RETRACTED' ? v : 'ATTENDED');
+            setAcknowledged(false);
+          }}>
+          <option value="ATTENDED">Attended</option>
+          <option value="NO_SHOW">No show</option>
+          <option value="RETRACTED">Retracted</option>
+        </select>
+      </label>
       <label><input type="checkbox" checked={acknowledged} disabled={busy || !!retry}
-        onChange={event => setAcknowledged(event.target.checked)} /> I have read the Admin’s return reason and reaffirm Attended.</label>
-      <button className="button primary" disabled={busy || !!retry || !acknowledged}>Reaffirm Attended</button>
+        onChange={event => setAcknowledged(event.target.checked)} /> I have read the Admin’s return reason and confirm {outcomeLabel(reaffirmOutcome)}.</label>
+      <button className="button primary" disabled={busy || !!retry || !acknowledged}>Reaffirm {outcomeLabel(reaffirmOutcome)}</button>
     </form>}
   </section>;
 }

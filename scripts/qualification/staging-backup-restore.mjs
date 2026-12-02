@@ -81,6 +81,7 @@ try {
   });
 
   // 2. Seed an active auth_session, unconsumed PASSWORD_RESET auth_token (ADV-08),
+  // open/expired/consumed onboarding_challenge rows (RE-E-02: SETUP, EMAIL, PASSWORD),
   // and PENDING notification_outbox row to prove post-restore sanitization
   srcDbClient = new PrismaClient({ datasourceUrl: srcMigUrl.href });
   const adminUser = await srcDbClient.user.findUniqueOrThrow({ where: { normalizedEmail: adminEmail } });
@@ -94,6 +95,68 @@ try {
       digest: preBackupResetDigest,
       expiresAt: new Date(Date.now() + 1800_000),
     },
+  });
+  // RE-E-02: Seed synthetic invited user with SETUP, EMAIL, PASSWORD (valid), expired SETUP, and already-consumed EMAIL challenges
+  const onboardingUser = await srcDbClient.user.create({
+    data: {
+      email: 'onboarding.restore@staging.local',
+      normalizedEmail: 'onboarding.restore@staging.local',
+      displayName: 'Onboarding Restore Subject',
+      role: 'CLIENT',
+      accountState: 'INVITED',
+    },
+  });
+  await srcDbClient.clientProfile.create({
+    data: { userId: onboardingUser.id, status: 'INVITED' },
+  });
+  await srcDbClient.clientOnboarding.create({
+    data: { userId: onboardingUser.id, createdBy: adminUser.id, origin: 'ADMIN_CLIENT', revision: 1 },
+  });
+  const preBackupSetupToken = randomBytes(32).toString('base64url');
+  const preBackupEmailToken = randomBytes(32).toString('base64url');
+  const preBackupPasswordToken = randomBytes(32).toString('base64url');
+  const preBackupExpiredSetupToken = randomBytes(32).toString('base64url');
+  const alreadyConsumedToken = randomBytes(32).toString('base64url');
+  const hashTok = (t) => createHash('sha256').update(t).digest('hex');
+  await srcDbClient.onboardingChallenge.createMany({
+    data: [
+      {
+        userId: onboardingUser.id,
+        purpose: 'SETUP',
+        revision: 1,
+        digest: hashTok(preBackupSetupToken),
+        expiresAt: new Date(Date.now() + 24 * 3600_000),
+      },
+      {
+        userId: onboardingUser.id,
+        purpose: 'EMAIL',
+        revision: 1,
+        digest: hashTok(preBackupEmailToken),
+        expiresAt: new Date(Date.now() + 24 * 3600_000),
+      },
+      {
+        userId: onboardingUser.id,
+        purpose: 'PASSWORD',
+        revision: 1,
+        digest: hashTok(preBackupPasswordToken),
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+      },
+      {
+        userId: onboardingUser.id,
+        purpose: 'SETUP',
+        revision: 1,
+        digest: hashTok(preBackupExpiredSetupToken),
+        expiresAt: new Date(Date.now() - 3600_000),
+      },
+      {
+        userId: onboardingUser.id,
+        purpose: 'EMAIL',
+        revision: 1,
+        digest: hashTok(alreadyConsumedToken),
+        expiresAt: new Date(Date.now() + 24 * 3600_000),
+        consumedAt: new Date(Date.now() - 60_000),
+      },
+    ],
   });
   await srcDbClient.authSession.create({
     data: {
@@ -193,19 +256,48 @@ try {
   assert.equal(restoreOut.runtimeAppendOnlyVerified, true);
   assert.ok(restoreOut.sanitized.revokedSessions >= 1);
   assert.ok(restoreOut.sanitized.consumedTokens >= 1, 'ADV-08: Restore sanitization must consume unconsumed auth_token rows');
+  assert.ok(
+    restoreOut.sanitized.revokedOnboardingChallenges >= 4,
+    `RE-E-02: Restore sanitization must revoke open/expired onboarding_challenge rows, got ${JSON.stringify(restoreOut.sanitized)}`,
+  );
   assert.ok(restoreOut.sanitized.pausedNotifications >= 1);
 
-  // Verify zero active sessions, zero unconsumed auth_tokens, and zero pending/leased notifications remain in restored DB
+  // Verify zero active sessions, zero unconsumed auth_tokens, zero open onboarding_challenges,
+  // consumed challenge preserved intact, and zero pending/leased notifications remain in restored DB
   rstDbClient = new PrismaClient({ datasourceUrl: rstMigUrl.href });
-  const [{ activeSessions, unconsumedTokens, pendingOutbox }] = await rstDbClient.$queryRaw`
+  const [{ activeSessions, unconsumedTokens, openChallenges, preservedConsumed, pendingOutbox }] = await rstDbClient.$queryRaw`
     SELECT
       (SELECT count(*)::int FROM public.auth_session WHERE revoked_at IS NULL) AS "activeSessions",
       (SELECT count(*)::int FROM public.auth_token WHERE consumed_at IS NULL) AS "unconsumedTokens",
+      (SELECT count(*)::int FROM public.onboarding_challenge WHERE consumed_at IS NULL AND revoked_at IS NULL) AS "openChallenges",
+      (SELECT count(*)::int FROM public.onboarding_challenge WHERE consumed_at IS NOT NULL AND revoked_at IS NULL) AS "preservedConsumed",
       (SELECT count(*)::int FROM public.notification_outbox WHERE state IN ('PENDING', 'LEASED')) AS "pendingOutbox"
   `;
   assert.equal(activeSessions, 0, 'Restored DB must have zero resurrected active auth_sessions');
   assert.equal(unconsumedTokens, 0, 'ADV-08: Restored DB must have zero unconsumed auth_token rows');
+  assert.equal(openChallenges, 0, 'RE-E-02: Restored DB must have zero open onboarding_challenge rows');
+  assert.equal(preservedConsumed, 1, 'RE-E-02: Already-consumed onboarding_challenge must remain consumed and unrevoked');
   assert.equal(pendingOutbox, 0, 'Restored DB must have zero pending/leased notification_outbox rows');
+
+  // RE-E-02: Prove sanitize_restored_database() is strictly idempotent on a second pass
+  const secondSanitize = JSON.parse(
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        `import json, os, sys; sys.path.insert(0, ${JSON.stringify(join(root, 'infra/backup'))}); from studio_backup import sanitize_restored_database; env = {**os.environ, 'PGHOST': ${JSON.stringify(rstMigUrl.hostname)}, 'PGPORT': ${JSON.stringify(rstMigUrl.port || '5432')}, 'PGUSER': ${JSON.stringify(decodeURIComponent(rstMigUrl.username))}, 'PGPASSWORD': ${JSON.stringify(decodeURIComponent(rstMigUrl.password))}, 'PGDATABASE': ${JSON.stringify(restoredDb)}}; print(json.dumps(sanitize_restored_database(env)))`,
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.deepEqual(secondSanitize, {
+    revokedSessions: 0,
+    consumedTokens: 0,
+    revokedOnboardingChallenges: 0,
+    pausedNotifications: 0,
+    failedOnboardingDeliveries: 0,
+    failedRecoveryDeliveries: 0,
+  });
 
   // 7. Boot LIVE NestJS application against the restored DB using least-privilege studio_api
   console.log(`[C4-BACKUP] Booting live NestJS application against restored database ${restoredDb}...`);
@@ -250,20 +342,58 @@ try {
   const pkgsJson = await pkgsRes.json();
   assert.ok(pkgsJson.items.length >= 1, 'Restored synthetic catalog packages must be readable');
 
-  // ADV-08: Prove the pre-backup PASSWORD_RESET token cannot be replayed against the restored live app
-  const replayResetRes = await fetch(base + '/auth/reset-password', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.83' },
-    body: JSON.stringify({
-      token: preBackupResetToken,
-      password: 'Attempted-Replay-After-Restore-2026!',
-    }),
-  });
-  assert.equal(
-    replayResetRes.status,
-    400,
-    'ADV-08: Pre-backup PASSWORD_RESET token must be rejected after sanitized restore',
-  );
+  // ADV-08 & RE-E-02: Prove pre-backup PASSWORD_RESET and SETUP/EMAIL/PASSWORD/expired onboarding
+  // challenges are ALL rejected with HTTP 400 CHALLENGE_INVALID_OR_EXPIRED against the restored live app
+  const replayChecks = [
+    {
+      label: 'PASSWORD_RESET',
+      path: '/auth/reset-password',
+      ip: '198.51.100.83',
+      body: { token: preBackupResetToken, password: 'Attempted-Replay-After-Restore-2026!' },
+    },
+    {
+      label: 'SETUP',
+      path: '/auth/accept-invitation',
+      ip: '198.51.100.84',
+      body: { token: preBackupSetupToken },
+    },
+    {
+      label: 'EMAIL',
+      path: '/auth/verify-email',
+      ip: '198.51.100.85',
+      body: { token: preBackupEmailToken },
+    },
+    {
+      label: 'PASSWORD',
+      path: '/auth/setup-password',
+      ip: '198.51.100.86',
+      body: { token: preBackupPasswordToken, password: 'Attempted-Onboarding-Replay-2026!' },
+    },
+    {
+      label: 'EXPIRED_SETUP',
+      path: '/auth/accept-invitation',
+      ip: '198.51.100.87',
+      body: { token: preBackupExpiredSetupToken },
+    },
+  ];
+  for (const check of replayChecks) {
+    const res = await fetch(base + check.path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': check.ip },
+      body: JSON.stringify(check.body),
+    });
+    const body = await res.json().catch(() => null);
+    assert.equal(
+      res.status,
+      400,
+      `RE-E-02: Pre-backup ${check.label} token must be rejected 400 after sanitized restore, got ${res.status} ${JSON.stringify(body)}`,
+    );
+    assert.equal(
+      body?.code,
+      'CHALLENGE_INVALID_OR_EXPIRED',
+      `RE-E-02: Expected CHALLENGE_INVALID_OR_EXPIRED for ${check.label}, got ${JSON.stringify(body)}`,
+    );
+  }
 
   console.log('[C4-BACKUP] PASS: Staging encrypted backup, tamper guard, sanitized restore & live app startup verified.');
 } finally {

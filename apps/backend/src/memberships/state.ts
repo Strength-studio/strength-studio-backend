@@ -48,6 +48,8 @@ export function suspensionOverlaps(
   const end = m.resumeOn
     ? new Date(dateOnly(m.resumeOn) + 'T00:00:00+03:00')
     : null;
+  // RE-E-L01: Cancelled or same-day-resumed suspensions have empty interval [from, from) and never overlap.
+  if (end && end <= from) return false;
   return endsAt > from && (!end || startsAt < end);
 }
 export function lifecycleCovers(

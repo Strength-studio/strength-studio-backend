@@ -174,19 +174,22 @@ def totals(env):
 
 
 def sanitize_restored_database(env):
-    # ADV-08: Revoke all active sessions, consume all unconsumed auth_tokens (including
-    # sessionless PASSWORD_RESET / recovery tokens), pause queued notifications, and
-    # wipe pending onboarding/recovery delivery ciphertexts.
+    # ADV-08 / RE-E-02: Revoke all active sessions, consume all unconsumed auth_tokens
+    # (including sessionless PASSWORD_RESET / recovery tokens), revoke all open
+    # onboarding_challenge rows (SETUP, EMAIL, PASSWORD), pause queued notifications,
+    # and wipe pending onboarding/recovery delivery ciphertexts.
     sql = (
         "WITH "
         "s AS (UPDATE public.auth_session SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL RETURNING 1), "
         "t AS (UPDATE public.auth_token SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL RETURNING 1), "
+        "c AS (UPDATE public.onboarding_challenge SET revoked_at = clock_timestamp() WHERE consumed_at IS NULL AND revoked_at IS NULL RETURNING 1), "
         "n AS (UPDATE public.notification_outbox SET state = 'PAUSED', lease_id = NULL, lease_until = NULL WHERE state IN ('PENDING', 'LEASED') RETURNING 1), "
         "o AS (UPDATE public.onboarding_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1), "
         "r AS (UPDATE public.recovery_delivery SET ciphertext = NULL, lease_id = NULL, lease_until = NULL, failed_at = clock_timestamp() WHERE accepted_at IS NULL AND failed_at IS NULL RETURNING 1) "
         "SELECT jsonb_build_object("
         "'revokedSessions', (SELECT count(*) FROM s), "
         "'consumedTokens', (SELECT count(*) FROM t), "
+        "'revokedOnboardingChallenges', (SELECT count(*) FROM c), "
         "'pausedNotifications', (SELECT count(*) FROM n), "
         "'failedOnboardingDeliveries', (SELECT count(*) FROM o), "
         "'failedRecoveryDeliveries', (SELECT count(*) FROM r))"
@@ -277,16 +280,15 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
     secret = key()
     archive = Path(archive)
     manifest = json.loads(Path(str(archive) + '.json').read_text())
-    raw = archive.read_bytes()
 
     if not hmac.compare_digest(str(manifest.get('manifestMac', '')), manifest_mac(secret, manifest)):
         raise ValueError('Manifest authentication failed')
+    file_size = archive.stat().st_size
+    header_len = len(MAGIC) + 12
     if (
         manifest.get('scope') != scope
         or manifest.get('version') != 1
-        or hashlib.sha256(raw).hexdigest() != manifest.get('sha256')
-        or not raw.startswith(MAGIC)
-        or len(raw) < len(MAGIC) + 28
+        or file_size < header_len + 16
     ):
         raise ValueError('Archive manifest/integrity mismatch')
 
@@ -305,12 +307,44 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
         else:
             target = 'studio_restore_staging_' + secrets.token_hex(8)
 
-    # Authenticate and finalize GCM decryption completely in memory before any plaintext touches disk (F-21).
-    decrypt = Cipher(
-        algorithms.AES(secret), modes.GCM(raw[len(MAGIC) : len(MAGIC) + 12], raw[-16:])
-    ).decryptor()
-    decrypt.authenticate_additional_data(MAGIC)
-    plaintext = decrypt.update(raw[len(MAGIC) + 12 : -16]) + decrypt.finalize()
+    # RE-E-L04 / F-21: Stream-read ciphertext in 64 KiB chunks and decrypt in-place via
+    # update_into() into a single pre-allocated bytearray (~1.01x peak RAM vs ~5.0x with
+    # read_bytes() + slice copy), completing BOTH SHA-256 and AES-256-GCM tag verification
+    # entirely in memory BEFORE any plaintext touches disk or any target DB is created.
+    ct_len = file_size - header_len - 16
+    sha = hashlib.sha256()
+    with open(archive, 'rb') as fh:
+        header = fh.read(header_len)
+        if len(header) != header_len or not header.startswith(MAGIC):
+            raise ValueError('Archive manifest/integrity mismatch')
+        nonce = header[len(MAGIC) :]
+        fh.seek(-16, os.SEEK_END)
+        tag = fh.read(16)
+        if len(tag) != 16:
+            raise ValueError('Archive manifest/integrity mismatch')
+        fh.seek(header_len)
+        decrypt = Cipher(algorithms.AES(secret), modes.GCM(nonce, tag)).decryptor()
+        decrypt.authenticate_additional_data(MAGIC)
+        sha.update(header)
+        plaintext_buf = bytearray(ct_len + 16)
+        out_mv = memoryview(plaintext_buf)
+        written = 0
+        remaining = ct_len
+        while remaining > 0:
+            chunk = fh.read(min(65536, remaining))
+            if not chunk:
+                raise ValueError('Archive manifest/integrity mismatch')
+            sha.update(chunk)
+            written += decrypt.update_into(chunk, out_mv[written:])
+            remaining -= len(chunk)
+        sha.update(tag)
+        if not hmac.compare_digest(sha.hexdigest(), str(manifest.get('sha256', ''))):
+            del out_mv, plaintext_buf
+            raise ValueError('Archive manifest/integrity mismatch')
+        tail = decrypt.finalize()
+        if tail:
+            out_mv[written : written + len(tail)] = tail
+            written += len(tail)
 
     created = False
     verified_ok = False
@@ -318,17 +352,17 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
     with tempfile.TemporaryDirectory(prefix='studio-restore-') as temp:
         plain = Path(temp) / 'verified.dump'
         with os.fdopen(os.open(plain, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
-            out.write(plaintext)
-        del plaintext
+            out.write(out_mv[:written])
+        del out_mv, plaintext_buf
         # No restore or database creation occurs before authentication succeeds.
-        run(
-            ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'CREATE DATABASE "{target}"'],
-            control,
-            stdout=subprocess.DEVNULL,
-        )
-        created = True
-        restored = {**env, 'PGDATABASE': target}
         try:
+            run(
+                ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'CREATE DATABASE "{target}"'],
+                control,
+                stdout=subprocess.DEVNULL,
+            )
+            created = True
+            restored = {**env, 'PGDATABASE': target}
             run(
                 ['pg_restore', '--exit-on-error', '--no-owner', '--dbname', target, str(plain)],
                 restored,

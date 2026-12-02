@@ -423,7 +423,30 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
     );
 
     // 2. Correct amount to "75.00" WITHOUT reloading page -> must succeed (previously froze stale payload!)
+    // RE-E-L03: Also simulate a transient 503 on the first valid submit to prove:
+    //  - inputs are disabled while in-flight,
+    //  - transient 503 renders safe-retry guidance (not deterministic error),
+    //  - retrying reuses the exact same Idempotency-Key and intakeId without creating duplicate payments.
     await browser.evaluate(`(() => {
+      window.__e2Payments = [];
+      const origFetch = window.fetch.bind(window);
+      let failOnce = true;
+      window.fetch = async (url, init) => {
+        if (typeof url === 'string' && url.includes('/api/studio/v1/payments') && init?.method === 'POST') {
+          const parsed = JSON.parse(init.body || '{}');
+          const key = init.headers?.['Idempotency-Key'] || init.headers?.['idempotency-key'];
+          const inputsDisabledWhileBusy = [...document.querySelectorAll('form input, form select')].every((el) => el.disabled);
+          window.__e2Payments.push({ key, intakeId: parsed.intakeId, amount: parsed.amount, inputsDisabledWhileBusy });
+          if (failOnce) {
+            failOnce = false;
+            return new Response(JSON.stringify({ code: 'DASHBOARD_UNAVAILABLE' }), {
+              status: 503,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+        }
+        return origFetch(url, init);
+      };
       const el = document.querySelector('input[name="amount"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(el, '75.00');
@@ -435,6 +458,267 @@ test('ADV-09: StaffPaymentRecorder clears stale intent after deterministic 4xx e
       'valid amount committed',
     );
     await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
+    await waitText('Retry safely with the same form values.');
+
+    // Retry WITHOUT editing -> must reuse exact same Idempotency-Key & intakeId and succeed
+    await browser.until(
+      `!document.querySelector('form button[type="submit"]')?.disabled`,
+      'button re-enabled after 503',
+    );
+    await browser.evaluate(`(() => { document.querySelector('form button[type="submit"]').click(); return true; })()`);
     await waitText('status: UNVERIFIED');
+
+    const captured = await browser.evaluate(`window.__e2Payments`);
+    assert.equal(captured.length, 2, `Expected 1 failed 503 + 1 retried payment attempt, got ${JSON.stringify(captured)}`);
+    assert.equal(captured[0].inputsDisabledWhileBusy, true, 'RE-E-L03: All payment inputs must be disabled while busy');
+    assert.equal(captured[0].key, captured[1].key, 'RE-E-L03: Retry after 503 must reuse exact Idempotency-Key');
+    assert.equal(captured[0].intakeId, captured[1].intakeId, 'RE-E-L03: Retry after 503 must reuse exact intakeId');
+    assert.equal(captured[1].amount, '75.00');
+  });
+});
+
+test('RE-E-03: All 7 public /api/onboarding/[action] routes forward verified client IP and isolate throttle buckets from spoofed headers', async () => {
+  const jar = new CookieJar();
+  const csrfRes = await jar.req('/api/onboarding/csrf');
+  assert.equal(csrfRes.status, 200, JSON.stringify(csrfRes.body));
+  const nonce = csrfRes.body.csrfToken;
+
+  // Exhaust 10-req/60s throttle bucket for attacker IP 198.51.100.201 via /api/onboarding/request-reset
+  let saw429 = false;
+  for (let i = 0; i < 12; i++) {
+    const res = await jar.req('/api/onboarding/request-reset', {
+      method: 'POST',
+      origin: dashboardOrigin,
+      headers: {
+        'x-onboarding-csrf': nonce,
+        'x-forwarded-for': '198.51.100.201',
+      },
+      body: { email: `attacker-${i}@example.invalid` },
+    });
+    if (res.status === 429) {
+      saw429 = true;
+      break;
+    }
+  }
+  assert.equal(saw429, true, 'RE-E-03: Exhausted attacker IP must hit 429 on /api/onboarding/request-reset');
+
+  // Untrusted leftmost spoofed XFF must NOT bypass throttling when rightmost trusted proxy IP is exhausted
+  const spoofed = await jar.req('/api/onboarding/request-reset', {
+    method: 'POST',
+    origin: dashboardOrigin,
+    headers: {
+      'x-onboarding-csrf': nonce,
+      'x-forwarded-for': '192.0.2.99, 198.51.100.201',
+    },
+    body: { email: 'spoof@example.invalid' },
+  });
+  assert.equal(spoofed.status, 429, `RE-E-03: Spoofed leftmost XFF must remain throttled 429, got ${spoofed.status}`);
+
+  // Distinct legitimate client IP 203.0.113.202 must NOT be throttled on ANY of the 7 actions or policy!
+  const policyRes = await jar.req('/api/onboarding/policy', {
+    headers: { 'x-forwarded-for': '203.0.113.202' },
+  });
+  assert.equal(policyRes.status, 200, JSON.stringify(policyRes.body));
+
+  const dummyTok = 'A'.repeat(43);
+  const actions = [
+    { action: 'register', ip: '203.0.113.203', body: { email: 'fresh.client@example.invalid', displayName: 'Fresh Client' } },
+    { action: 'request-reset', ip: '203.0.113.204', body: { email: 'fresh.reset@example.invalid' } },
+    { action: 'reset', ip: '203.0.113.205', body: { token: dummyTok, password: 'Valid-Passphrase-2026!' } },
+    { action: 'accept', ip: '203.0.113.206', body: { token: dummyTok } },
+    { action: 'verify', ip: '203.0.113.207', body: { token: dummyTok } },
+    { action: 'resend', ip: '203.0.113.208', body: { email: 'fresh.resend@example.invalid' } },
+  ];
+  for (const item of actions) {
+    const res = await jar.req(`/api/onboarding/${item.action}`, {
+      method: 'POST',
+      origin: dashboardOrigin,
+      headers: {
+        'x-onboarding-csrf': nonce,
+        'x-forwarded-for': item.ip,
+      },
+      body: item.body,
+    });
+    assert.notEqual(
+      res.status,
+      429,
+      `RE-E-03: Action /api/onboarding/${item.action} from distinct IP ${item.ip} must not inherit exhausted attacker bucket`,
+    );
+  }
+  // 7th action: setup-password (requires matching __Host-ss_password_setup cookie flowId.token)
+  const flowId = 'B'.repeat(32);
+  jar.map.set('__Host-ss_password_setup', `${flowId}.${dummyTok}`);
+  const pwdRes = await jar.req('/api/onboarding/password', {
+    method: 'POST',
+    origin: dashboardOrigin,
+    headers: {
+      'x-onboarding-csrf': nonce,
+      'x-forwarded-for': '203.0.113.209',
+    },
+    body: { flowId, password: 'Valid-Passphrase-2026!' },
+  });
+  assert.notEqual(
+    pwdRes.status,
+    429,
+    'RE-E-03: Action /api/onboarding/password from distinct IP must not inherit exhausted attacker bucket',
+  );
+  assert.equal(pwdRes.status, 400, JSON.stringify(pwdRes.body));
+});
+
+test('RE-E-04 & RE-E-L05: Dashboard /attendance renders real NO_SHOW/RETRACTED outcomes & supports Coach selection; /booking-workflows displays attendanceOutcome', async () => {
+  const adminJar = new CookieJar();
+  const adminCsrf = await adminJar.login(users.admin.normalizedEmail, '198.51.100.41');
+  const coachJar = new CookieJar();
+  await coachJar.login(users.coach.normalizedEmail, '198.51.100.42');
+  const clientJar = new CookieJar();
+  await clientJar.login(users.client.normalizedEmail, '198.51.100.43');
+
+  // Setup catalog + active membership + past session + confirmed booking
+  const suffix = randomBytes(3).toString('hex').toUpperCase();
+  const stRes = await adminJar.req('/api/studio/v1/session-types', {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { code: 'E2ATT-' + suffix, name: 'Wave E2 Attendance Session', mode: 'GROUP' },
+  });
+  assert.equal(stRes.status, 201);
+  const sessionTypeId = stRes.body.sessionTypeId;
+  await adminJar.req(`/api/studio/v1/scheduling/settings/${sessionTypeId}`, {
+    method: 'PATCH', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { durationMinutes: 60, bufferMinutes: 0, groupCapacity: 4 },
+  });
+  const pkgRes = await adminJar.req('/api/studio/v1/packages', {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: {
+      code: 'E2PK-' + suffix, name: 'Wave E2 Pkg', description: 'E2 pkg',
+      price: '0.00', kind: 'SESSION', validityDays: 30, sessionAllowance: 2, sessionTypeIds: [sessionTypeId],
+    },
+  });
+  assert.equal(pkgRes.status, 201);
+  const mgmt = await adminJar.req(`/api/studio/v1/packages/${pkgRes.body.packageId}/management`);
+  const versionId = mgmt.body.items[0].id;
+  await adminJar.req(`/api/studio/v1/packages/${pkgRes.body.packageId}/versions/${versionId}/publish`, {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { expectedCurrentVersionId: null, expectedDraftRevision: 1 },
+  });
+  const pur = await adminJar.req('/api/studio/v1/purchases/complimentary', {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: {
+      clientId: users.client.id, packageId: pkgRes.body.packageId, packageVersionId: versionId,
+      agreementMethod: 'SIGNED_AGREEMENT', agreementEvidence: 'E2 agreement', purpose: 'E2 test',
+    },
+  });
+  assert.equal(pur.status, 201);
+  const act = await adminJar.req(`/api/studio/v1/purchases/${pur.body.purchaseId}/activate-membership`, {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: {},
+  });
+  assert.equal(act.status, 200);
+  const membershipId = act.body.membership.id;
+  const now = Date.now();
+  await db.membership.update({
+    where: { id: membershipId },
+    data: { activatedAt: new Date(now - 5 * 86400_000), validFrom: new Date(now - 3 * 86400_000) },
+  });
+  // Disjoint slot (-6h..-5h) so no coach overlap with test 1 (-3h..-2h)
+  const s2 = await db.scheduledSession.create({
+    data: {
+      sessionTypeId, coachId: users.coach.id,
+      startsAt: new Date(now - 6 * 3600_000), endsAt: new Date(now - 5 * 3600_000),
+      bufferMinutes: 0, capacity: 4,
+    },
+  });
+  const b2 = await db.booking.create({
+    data: { clientId: users.client.id, scheduledSessionId: s2.id, membershipId, status: 'CONFIRMED' },
+  });
+
+  // 1. Coach opens /attendance in Chrome, submits NO_SHOW via select, Admin returns, Coach reaffirms RETRACTED
+  await withChrome(dashboardOrigin, 'Wave E2 Attendance Session', async (browser) => {
+    const waitText = (text) =>
+      browser.until(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, text);
+    for (const [k, v] of coachJar.map.entries()) {
+      await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    }
+    await browser.go(`/attendance?scheduledSessionId=${s2.id}`);
+    await waitText('Wave E2 Attendance Session');
+    await browser.until(
+      `Boolean(document.querySelector('select[name="outcome-${b2.id}"]'))`,
+      'outcome selector hydrated',
+    );
+    await browser.evaluate(`(() => {
+      const sel = document.querySelector('select[name="outcome-${b2.id}"]');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'NO_SHOW');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('input[type="checkbox"]').click();
+      return true;
+    })()`);
+    await browser.until(
+      `document.querySelector('select[name="outcome-${b2.id}"]')?.value === 'NO_SHOW' && !document.querySelector('form button.primary')?.disabled`,
+      'NO_SHOW selected',
+    );
+    await browser.evaluate(`(() => { document.querySelector('form button.primary').click(); return true; })()`);
+    await waitText('Pending review · No show');
+
+    // Admin returns revision 1 via BFF
+    const ret = await adminJar.req(`/api/studio/v1/attendance/sessions/${s2.id}/participants/${b2.id}/return`, {
+      method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+      headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+      body: { expectedScheduleRevision: 1, expectedRevision: 1, reason: 'Please retract accidental entry' },
+    });
+    assert.equal(ret.status, 204, JSON.stringify(ret.body));
+
+    // Coach refreshes roster, opens Review, verifies Revision 1 renders "Original submission · No show" (NOT Attended!)
+    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Refresh roster').click(); return true; })()`);
+    await waitText('Returned · No show');
+    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Review ')).click(); return true; })()`);
+    await waitText('Original submission · No show');
+
+    // Coach selects RETRACTED in reaffirmation dropdown, checks acknowledgment, clicks "Reaffirm Retracted"
+    await browser.evaluate(`(() => {
+      const sel = document.querySelector('select[name="reaffirmOutcome"]');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'RETRACTED');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await waitText('Reaffirm Retracted');
+    await browser.evaluate(`(() => {
+      const cb = document.querySelector('section[aria-label^="Attendance record"] input[type="checkbox"]');
+      cb.click();
+      return true;
+    })()`);
+    await browser.until(
+      `![...document.querySelectorAll('button')].find((b) => b.textContent === 'Reaffirm Retracted')?.disabled`,
+      'Reaffirm Retracted enabled',
+    );
+    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reaffirm Retracted').click(); return true; })()`);
+    await waitText('Coach reaffirmation · Retracted');
+  });
+
+  // Verify DB recorded exact RETRACTED outcome on revision 2
+  const rev2 = await db.attendanceRevision.findFirstOrThrow({
+    where: { bookingId: b2.id, revision: 2 },
+  });
+  assert.equal(rev2.outcome, 'RETRACTED');
+
+  // 2. Admin verifies RETRACTED -> Client opens /booking-workflows in Chrome -> sees "Attendance verified · Retracted"
+  const ver2 = await adminJar.req(`/api/studio/v1/attendance/sessions/${s2.id}/participants/${b2.id}/verify`, {
+    method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { membershipId, expectedScheduleRevision: 1, expectedRevision: 2 },
+  });
+  assert.equal(ver2.status, 204, JSON.stringify(ver2.body));
+
+  await withChrome(dashboardOrigin, 'Attendance verified · Retracted', async (browser) => {
+    const waitText = (text) =>
+      browser.until(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, text);
+    for (const [k, v] of clientJar.map.entries()) {
+      await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    }
+    await browser.go('/booking-workflows');
+    await waitText('Attendance verified · Retracted');
   });
 });
