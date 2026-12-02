@@ -144,6 +144,7 @@ try {
         purpose: 'SETUP',
         revision: 1,
         digest: hashTok(preBackupExpiredSetupToken),
+        createdAt: new Date(Date.now() - 2 * 3600_000),
         expiresAt: new Date(Date.now() - 3600_000),
       },
       {
@@ -151,6 +152,7 @@ try {
         purpose: 'EMAIL',
         revision: 1,
         digest: hashTok(alreadyConsumedToken),
+        createdAt: new Date(Date.now() - 120_000),
         expiresAt: new Date(Date.now() + 24 * 3600_000),
         consumedAt: new Date(Date.now() - 60_000),
       },

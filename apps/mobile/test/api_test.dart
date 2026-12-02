@@ -692,7 +692,7 @@ void main() {
     loginGate.complete();
     await loginFuture;
     expect(api.signedIn, true);
-    expect(store.value, 'refresh-fresh');
+    expect(store.value, 'refreshfresh');
     expect(logoutCalls, 0);
 
     // Direct concurrent restore() calls while signed out coalesce into a single flight
@@ -723,7 +723,7 @@ void main() {
     expect(health2, 1);
     expect(refresh2, 1);
     expect(api2.signedIn, true);
-    expect(store2.value, 'refresh-2');
+    expect(store2.value, 'refresh2');
   });
   test('RE-E-L07: requestRecovery maps HTTP 400/401/403/404/429/5xx and network failures accurately', () async {
     Future<String?> runCase(Future<http.Response> Function() responder) async {

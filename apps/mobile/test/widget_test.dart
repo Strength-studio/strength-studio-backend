@@ -473,10 +473,12 @@ void main() {
         await api.login('coach@example.invalid', 'password');
         await tester.pumpWidget(
           MaterialApp(
+            key: ValueKey('roster-app-$isArabic'),
             locale: Locale(isArabic ? 'ar' : 'en'),
             supportedLocales: const [Locale('en'), Locale('ar')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             home: CoachRoster(
+              key: ValueKey('roster-$isArabic'),
               api: api,
               copy: Copy(isArabic),
               sessionId: 's1',
@@ -579,7 +581,7 @@ void main() {
 
       await tester.tap(find.text('العربية'));
       await tester.pumpAndSettle();
-      expect(find.text('أدخل بريداً إلكترونياً صالحاً.'), findsOneWidget);
+      expect(find.text('أدخل بريداً إلكترونياً صحيحاً.'), findsOneWidget);
       expect(find.text('انتهت الجلسة. سجّل الدخول مجدداً.'), findsNothing);
 
       // Obscure -> resume rebuild must also preserve the active validation error
@@ -587,7 +589,7 @@ void main() {
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(find.text('أدخل بريداً إلكترونياً صالحاً.'), findsOneWidget);
+      expect(find.text('أدخل بريداً إلكترونياً صحيحاً.'), findsOneWidget);
 
       // 2. Offline cold start -> user types email -> resume fires (e.g. password manager) -> form NOT wiped & login succeeds
       final creds2 = MemoryCredentials()..value = 'offline-refresh-tok';
