@@ -493,6 +493,30 @@ test("partial unallocation and exact inverse preserve immutable original and net
     { decision: "APPROVED", reason },
   );
 });
+test("E3 purchase detail includes exact settlement reversals for Admin and Client", async () => {
+  const p = await authorized(), f = await fixture(), a = await allocate(p, f.purchase.id, "50.00");
+  const release = await correction({ kind: "UNALLOCATE", allocationId: a.allocationId, amount: "20.00" });
+  await decision(release.correctionId);
+  const unallocation = await db.financeEntry.findUniqueOrThrow({ where: { correctionId: release.correctionId } });
+  const inverse = await correction({ kind: "REVERSE_ENTRY", entryId: unallocation.id });
+  await decision(inverse.correctionId);
+  const reversal = await db.financeEntry.findUniqueOrThrow({ where: { correctionId: inverse.correctionId } });
+  const lot = await ok(201, "/finance/clients/" + users.CLIENT.id + "/credit", { amount: "10.00", reason });
+  const applied = await ok(201, "/finance/credit-lots/" + lot.creditLotId + "/apply", { purchaseId: f.purchase.id, amount: "10.00", reason });
+  const creditInverse = await correction({ kind: "REVERSE_ENTRY", entryId: applied.entryId });
+  await decision(creditInverse.correctionId);
+  const creditReversal = await db.financeEntry.findUniqueOrThrow({ where: { correctionId: creditInverse.correctionId } });
+  for (const role of ["ADMIN", "CLIENT"]) {
+    const detail = await ok(200, f.root, undefined, role);
+    assert.equal(detail.settledAmount, "50.00");
+    assert.deepEqual(new Set(detail.settlementAdjustments.map(e => e.id)), new Set([unallocation.id, reversal.id, applied.entryId, creditReversal.id]));
+    assert.equal(detail.settlementAdjustments.find(e => e.id === reversal.id).amount, "-20.00");
+    assert.equal(detail.settlementAdjustments.find(e => e.id === creditReversal.id).amount, "-10.00");
+    for (const e of detail.settlementAdjustments) {
+      assert.equal('reason' in e, false); assert.equal('actorId' in e, false); assert.equal('auditId' in e, false);
+    }
+  }
+});
 test("correction authorization rejects source dependencies atomically and is retryable after resolution", async () => {
   const p = await authorized(),
     f = await fixture(),
@@ -1078,5 +1102,21 @@ test("migration preserves legacy money facts, quarantines missing authorization 
     await owner.$executeRawUnsafe(
       `DROP DATABASE "${upgradeName}" WITH (FORCE)`,
     );
+  }
+});
+
+test('E3 finance detail marks bounded settlement history while retaining complete settled totals', { timeout: 45000 }, async () => {
+  const f = await fixture('200.00');
+  const credit = await ok(201, '/finance/clients/' + users.CLIENT.id + '/credit', { amount: '150.00', reason });
+  const empty = await ok(200, f.root);
+  assert.equal(empty.settlementAdjustmentsHasMore, false);
+  for (let index = 0; index < 101; index++) {
+    await ok(201, '/finance/credit-lots/' + credit.creditLotId + '/apply', { purchaseId: f.purchase.id, amount: '1.00', reason });
+  }
+  for (const role of ['ADMIN', 'CLIENT']) {
+    const detail = await ok(200, f.root, undefined, role);
+    assert.equal(detail.settledAmount, '101.00');
+    assert.equal(detail.settlementAdjustments.length, 100);
+    assert.equal(detail.settlementAdjustmentsHasMore, true, 'partial history must be explicit even without allocation cursor');
   }
 });

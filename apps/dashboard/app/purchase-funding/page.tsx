@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { accessCookie, api, refreshCookie } from '../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
 import { Icon } from '../catalog/ui';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { purchaseUuid } from '../../lib/purchase-funding';
@@ -15,14 +15,14 @@ async function fundingAccess() {
   if (!token) return 'Sign in to continue.';
   let response: Response;
   try {
-    response = await api('me', 'GET', { token });
+    response = await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) });
   } catch {
     return 'Purchase funding is temporarily unavailable.';
   }
   if (response.status === 401) redirect('/?session=expired');
   if (response.ok) {
     const account = await response.json().catch(() => null);
-    if (account) return account.role === 'ADMIN' ? undefined : 'Your account does not have access to Purchase funding.';
+    if (account) return account.role === 'ADMIN' ? account as { id: string } : 'Your account does not have access to Purchase funding.';
   }
   return 'Purchase funding is temporarily unavailable.';
 }
@@ -30,13 +30,13 @@ async function fundingAccess() {
 export default async function PurchaseFundingPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
   const query=await searchParams;
   const initialPurchaseId=typeof query.purchaseId==='string'&&purchaseUuid.test(query.purchaseId)?query.purchaseId.toLowerCase():'';
-  const error = await fundingAccess();
-  if (error) return <main className="entry"><section className="panel entry-card">
+  const access = await fundingAccess();
+  if (typeof access === 'string') return <main className="entry"><section className="panel entry-card">
     <h1>Purchase funding</h1>
-    <p className="notice error" role="alert">{error}</p>
+    <p className="notice error" role="alert">{access}</p>
     <div className="button-row">
       <a className="button quiet" href="/">Back to dashboard</a>
-      {error === 'Purchase funding is temporarily unavailable.' &&
+      {access === 'Purchase funding is temporarily unavailable.' &&
         <a className="button secondary" href="/purchase-funding">Try again</a>}
     </div>
   </section></main>;
@@ -59,7 +59,7 @@ export default async function PurchaseFundingPage({searchParams}:{searchParams:P
         <header className="section-heading"><div><h1>Purchase funding</h1>
           <p className="muted">Enter a Purchase ID to view its price, allocations, and remaining amount.</p></div>
         </header>
-        <FundingViewer initialPurchaseId={initialPurchaseId}/>
+        <FundingViewer actorId={access.id} initialPurchaseId={initialPurchaseId}/>
       </div>
     </main>
   </ClientHistoryBoundary>;

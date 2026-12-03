@@ -26,6 +26,7 @@ export class CatalogError extends Error {
 }
 
 const messages: Record<string, string> = {
+  ACTOR_CHANGED: 'Your signed-in account changed. Reload this page before continuing.',
   CATALOG_DRAFT_CHANGED: 'This draft changed while you were working. Review the latest revision before trying again.',
   CATALOG_CURRENT_VERSION_CHANGED: 'The current published version changed. Review the latest package before continuing.',
   CATALOG_VERSION_ISSUED: 'This version has already been issued. Its terms are read-only.',

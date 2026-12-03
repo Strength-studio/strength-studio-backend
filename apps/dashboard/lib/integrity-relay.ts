@@ -256,6 +256,7 @@ export async function integrityRelay(r: NextRequest, p: string[]) {
         ),
         ...(Array.isArray(body.settlementAdjustments)
           ? {
+              settlementAdjustmentsHasMore: body.settlementAdjustmentsHasMore === true,
               settlementAdjustments: body.settlementAdjustments.map((e: any) =>
                 fields(e, ['id', 'kind', 'amount', 'installmentId', 'createdAt']),
               ),

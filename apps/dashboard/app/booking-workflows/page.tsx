@@ -1,11 +1,11 @@
-import { cookies } from 'next/headers';
-import { accessCookie, api } from '../../lib/session';
+import { cookies, headers } from 'next/headers';
+import { accessCookie, api, forwardedClientIp } from '../../lib/session';
 import { BookingWorkflowWorkspace } from './workspace';
 export const metadata = { title: 'Booking requests | Strength Studio' };
 export default async function Page() {
   const token = (await cookies()).get(accessCookie)?.value,
     response = token
-      ? await api('me', 'GET', { token }).catch(() => null)
+      ? await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null)
       : null,
     actor = response?.ok ? await response.json() : null;
   return actor && ['ADMIN', 'CLIENT'].includes(actor.role) ? (

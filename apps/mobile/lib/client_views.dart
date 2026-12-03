@@ -304,6 +304,11 @@ class _ClientDetailPageState extends State<ClientDetailPage> {
                       StudioSection(
                         c.t('Settlement adjustments', 'تعديلات التسوية'),
                       ),
+                      if (r['settlementAdjustmentsHasMore'] == true)
+                        Text(c.t(
+                          'Showing the latest 100 adjustments. The settled total includes all adjustments.',
+                          'تظهر آخر 100 تعديل. يشمل إجمالي التسوية جميع التعديلات.',
+                        )),
                       ...items({'items': r['settlementAdjustments']}).map(
                         (e) => StudioSummary(
                           title: c.status(e['kind']),

@@ -910,6 +910,8 @@ class _CoachRosterState extends State<CoachRoster> {
                           children: [
                             StudioStatus(value: r['bookingStatus'], copy: c),
                             StudioStatus(value: r['reviewStatus'], copy: c),
+                            if (r['outcome'] != null)
+                              StudioStatus(value: r['outcome'], copy: c),
                           ],
                         ),
                         if (canSubmit &&

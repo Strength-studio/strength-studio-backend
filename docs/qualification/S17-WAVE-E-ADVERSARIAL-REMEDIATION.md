@@ -1,3 +1,5 @@
+> Wave E3 documentation correction (2026-12-03): this is a historical Wave E report. Its original disposition labels are not current release approval. Corrections below distinguish what Wave E actually exercised from the additional Wave E2/E3 tests; see `S17-WAVE-E3-CONTINUOUS-REMEDIATION.md` for current qualification.
+
 # Strength Studio — S17 Wave E Adversarial Findings Remediation & Requalification
 
 **Status:** `PASS — READY FOR INDEPENDENT RE-REVIEW`  
@@ -70,9 +72,8 @@ Wave E is developed on `codex/s17-wave-e-adversarial-remediation` stacked cleanl
   - `apps/backend/src/purchases/purchase-acceptance.service.ts`: Mapped both Prisma `P2002` and raw/trigger `P2010` (`meta.code === '23505'`) to `409 COMPLIMENTARY_ACCEPTANCE_EXISTS` or `409 POSITIVE_PRICE_ACCEPTANCE_EXISTS` (never 500).
 
 ### `ADV-02` (HIGH) — Repeated Suspension / Resumption Cycle HTTP 500
-- **Root Cause:** `MembershipService.change('resume')` executed `updateMany` with `where: { membershipId, resumedAt: null, startsOn: currentSuspension.startsOn }` on `membership_suspension`, which has a unique constraint on `(membership_id, starts_on, resumed_on)`. When a prior scheduled/same-day suspension on the same `startsOn` date had already been cancelled/resumed to the same `resumedOn` date, or multiple rows existed, updating caused a unique-constraint collision (`P2002` -> HTTP 500) or matched unintended rows.
-- **Fix:**
-  - `apps/backend/src/memberships/membership.service.ts`: Scoped `resume` strictly to the single exact active/scheduled suspension row via `findFirst({ where: { membershipId, resumedAt: null }, orderBy: { id: 'desc' } })` + `update({ where: { id: open.id }, ... })` with safe `resumedOn` handling so repeated suspend/resume cycles on identical `startsOn` dates succeed cleanly (`200 OK`) while preserving full suspension history.
+- **Root Cause:** Resuming by `membershipId`, `startsOn`, and open `resumeOn` matched more than the intended suspension when historical same-day records existed. The actual schema uses `resume_on` (`resumeOn` in Prisma), with partial unique index `membership_one_open_suspension`; there are no `resumedAt`/`resumedOn` columns or unique triple constraint.
+- **Fix:** `MembershipService.change('resume')` identifies the exact open suspension and updates by its primary key, preserving earlier same-day suspension history.
 
 ### `ADV-03` (HIGH) — Pre-Termination Attendance Verification Blocked
 - **Root Cause:** `EntitlementService.serviceEligibility()` checked `if (m.terminatedAt && s.startsAt >= m.terminatedAt)` / rejected memberships with `m.terminatedAt` even when `s.endsAt <= m.terminatedAt`, contradicting `lifecycleCovers()` and blocking Admin verification of sessions that were fully served before or exactly at termination.
@@ -131,7 +132,7 @@ Wave E is developed on `codex/s17-wave-e-adversarial-remediation` stacked cleanl
     - `guard_idempotency_key_monotonic()`: forbids clearing or mutating finalized `result_status` or `result_reference`.
 
 ### `ADV-12` (LOW) — Dormant Legacy Staff Grants Visible in `/me` & Unrevocable via API
-- **Root Cause:** `GET /me` returned all raw `staff_permission_grant` rows including retired/dormant permissions, and `PUT /staff-grants/:id/:permission` rejected revoking (`enabled: false`) dormant grants with `400 INVALID_STAFF_PERMISSION`.
+- **Root Cause:** `GET /me` returned all raw `staff_grant` rows including retired/dormant permissions, and `PUT /staff-grants/:id/:permission` rejected revoking (`enabled: false`) dormant grants with `400 INVALID_STAFF_PERMISSION`.
 - **Fix:**
   - `apps/backend/src/identity/permissions.ts` & `apps/backend/src/identity/identity.controller.ts`: Exported `allStaffPermissions` and `effectiveStaffPermissionSet`; filtered `GET /me` `permissions` strictly to effective grants; allowed `PUT /staff-grants/:id/:permission` with `{ enabled: false }` to revoke legacy dormant grants while continuing to reject `{ enabled: true }` with `400 INVALID_STAFF_PERMISSION`.
 
@@ -163,7 +164,7 @@ Wave E is developed on `codex/s17-wave-e-adversarial-remediation` stacked cleanl
 | Python Backup/Restore Unit | `infra/backup/test_studio_backup.py` (+4 tests; 11 total) | `ADV-07` (fail-closed drop on `--keep-target` when restore/verify/sanitize fails), `ADV-08` (`auth_token` sanitization & `consumedTokens`), `ADV-15` (streaming SHA-256 integrity) |
 | Backend PG17 Integration | `apps/backend/test/s17-wave-e.integration.test.cjs` (+6 multi-assertion tests; 251 total) | `ADV-01` (extended membership DB+API duplicate blocking, 4x concurrent API renewals -> `1x201 + 3x409`, 3x concurrent direct-SQL race -> `1 ok + 2x23505`), `ADV-02` (4 repeated suspend/resume cycles on identical `startsOn` dates), `ADV-03` (pre-termination + exact boundary `endsAt === terminatedAt` pass, post-termination `409`), `ADV-04` & `ADV-05` (queue `outcome`, 0-balance `NO_SHOW`/`RETRACTED` verify, client `ownBookings` distinct `attendanceOutcome`), `ADV-06` & `ADV-14` (reschedule target cancel -> 1 client notification; dismiss -> `NOTIFICATION_DISMISSED`), `ADV-11` & `ADV-12` (`studio_api` monotonic rollback blocked on `auth_session`/`auth_token`/`idempotency_key`; dormant grant hidden in `/me`, rejected on enable, revocable on disable) |
 | Dashboard BFF & Headless Chrome | `apps/dashboard/test/s17-wave-e-bff.integration.test.cjs` (+3 tests; 85 total) | `ADV-04`, `ADV-05`, `ADV-14` (BFF queue `outcome`, client `attendanceOutcome`, `settlementAdjustments`, `notifications/:id/dismiss`), `ADV-13` (empty/malformed/spoofed `X-Studio-Actor` -> `403 ACTOR_CHANGED` + `X-Forwarded-For`), `ADV-09` (live headless Chrome `StaffPaymentRecorder` invalid amount `400 INVALID_INPUT` -> inline edit to `75.00` without reload -> `status: UNVERIFIED`) |
-| Mobile Unit & Widget | `apps/mobile/test/api_test.dart` (+1) & `apps/mobile/test/widget_test.dart` (+5; 86 total) | `ADV-10` (`sessionVersion` bump, rapid duplicate `resumed` events after offline cold start run single `restore()`), `ADV-14` (local password recovery email validation without HTTP, `settlementAdjustments` rendering), `ADV-05` (`ClientHome` renders distinct `No show` + refreshes on `revalidateSession`), `ADV-04` (`CoachRoster` submits `NO_SHOW` and reaffirms `RETRACTED`) |
+| Mobile Unit & Widget | `apps/mobile/test/api_test.dart` (+1) & `apps/mobile/test/widget_test.dart` (+5; 86 total) | `ADV-10` (`sessionVersion` bump, rapid duplicate `resumed` events after offline cold start run single `restore()`), `ADV-14` (local password recovery email validation without HTTP, `settlementAdjustments` rendering), `ADV-05` (`ClientHome` renders distinct `No show` + refreshes on `revalidateSession`), `ADV-04` (`CoachRoster` submits `NO_SHOW`; actual `RETURNED` → `RETRACTED` widget coverage was added in Wave E2 as `RE-E-07`) |
 | Live Qualification Scripts | `scripts/qualification/populated-upgrade.mjs`, `scripts/qualification/staging-backup-restore.mjs` | Migration `16 -> 32` populated upgrade + live boot; `ADV-08` live pre-backup reset token consumed (`consumedTokens: 1`) & `400` on replay against restored NestJS app |
 
 ---
@@ -196,9 +197,9 @@ Wave E is developed on `codex/s17-wave-e-adversarial-remediation` stacked cleanl
 
 ### Security Boundaries Verified
 - `studio_api` cannot clear `auth_session.revoked_at`, `auth_token.consumed_at`, or mutate finalized `idempotency_key` outcomes (`ADV-11`).
-- Restored staging databases cannot replay pre-backup password reset, email verification, or onboarding tokens (`ADV-08`).
+- Wave E sanitized legacy `auth_token` credentials; it did not sanitize `onboarding_challenge`. Wave E2 (`RE-E-02`) added challenge revocation and real HTTP replay rejection. The earlier broad onboarding claim was inaccurate.
 - Failed restores never leave unverified/unsanitized databases behind even when `--keep-target` is specified (`ADV-07`).
-- BFF relays enforce strict UUID + authenticated actor matching on `X-Studio-Actor` (`403 ACTOR_CHANGED`) and propagate client IP via `X-Forwarded-For` consistently across all 12 relay modules (`ADV-13`).
+- Wave E validated `X-Studio-Actor` when supplied on legacy relays; it did not require it, and SSR identity requests lost client IP attribution. Wave E3 closes these gaps with mandatory actor binding and all active SSR page forwarding (`E3-01`).
 
 ---
 

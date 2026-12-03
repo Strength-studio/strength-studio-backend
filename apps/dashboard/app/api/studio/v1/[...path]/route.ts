@@ -86,6 +86,11 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
         if (!identity.ok) return reply({ code: 'API_REQUEST_FAILED' }, identity.status);
         return reply(identity.actor);
       }
+      const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+      if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      const identity = await resolveIdentity(token, forwardedFor);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
       const result = await api(legacy, method, { token, forwardedFor });
       if (!result.ok) return reply({ code: 'API_REQUEST_FAILED' }, result.status);
       const body = await result.json();
@@ -104,19 +109,16 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
     if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
     let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (method !== 'GET') {
-      // ADV-13: Strictly validate X-Studio-Actor whenever supplied (reject malformed/empty/mismatched)
-      // and never forward client-supplied actor headers downstream to the backend.
-      if (request.headers.has('x-studio-actor')) {
-        const suppliedActor = request.headers.get('x-studio-actor') ?? '';
-        if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
-        const identity = await resolveIdentity(token, forwardedFor);
-        if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-        if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
-      }
+      // Bind the rendered actor to the cookie identity; missing metadata must not opt out.
+      const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+      if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request, booking === 'approve');
       if ('status' in payload) return reply({ code: payload.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT' }, payload.status);
+      const identity = await resolveIdentity(token, forwardedFor);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
       options = { token, body: payload.body, idempotencyKey: key, forwardedFor };
     }
     const result = await api(parts.join('/'), method, options);

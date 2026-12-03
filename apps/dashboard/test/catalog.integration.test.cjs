@@ -136,14 +136,14 @@ async function login(name) {
   const cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
   const csrf = await fetch(origin + '/api/session/csrf', { headers: { cookie } });
   assert.equal(csrf.status, 200);
-  return { cookie, csrf: (await csrf.json()).csrfToken };
+  return { cookie, csrf: (await csrf.json()).csrfToken, id: (await fixture.user.findUniqueOrThrow({where:{normalizedEmail:email(name)}})).id };
 }
 
 async function relay(actor, status, route, options = {}) {
   const { method = 'GET', payload, key = randomUUID(), csrf = actor.csrf, source = origin, headers = {}, allow = 'GET' } = options;
   const response = await fetch(origin + '/api/studio/v1/' + route, {
     method,
-    headers: { cookie: actor.cookie, ...(method !== 'GET' ? { origin: source, 'x-csrf-token': csrf, 'idempotency-key': key } : {}),
+    headers: { cookie: actor.cookie, ...(method !== 'GET' ? { origin: source, 'x-csrf-token': csrf, 'idempotency-key': key, ...(options.headers === undefined ? { 'x-studio-actor': actor.id } : {}) } : {}),
       ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
@@ -712,7 +712,7 @@ test('Purchase funding relay forwards only the exact GET route with a valid UUID
   }
   assert.equal(upstreamRequests, before);
   const credential = admin.cookie.split('; ').find(cookie => cookie.startsWith('__Host-ss_access=')).split('=')[1];
-  assert.deepEqual(await relay(staff, 403, route, { headers: { Authorization: 'Bearer ' + credential } }), { code: 'FORBIDDEN' });
+  assert.deepEqual(await relay(staff, 403, route, { headers: { Authorization: 'Bearer ' + credential, 'x-studio-actor': actor.id } }), { code: 'FORBIDDEN' });
   assert.equal(upstreamRequests - before, 1);
 });
 
@@ -861,7 +861,7 @@ test('Membership activation relay requires Admin, CSRF, an exact path and an ide
   for (const account of ['clientManager', 'coach', 'client']) {
     const actor = await signIn(account);
     const credential = admin.cookie.split('; ').find(cookie => cookie.startsWith('__Host-ss_access=')).split('=')[1];
-    assert.deepEqual(await relay(actor, 403, path, { ...post, headers: { Authorization: 'Bearer ' + credential } }), { code: 'FORBIDDEN' });
+    assert.deepEqual(await relay(actor, 403, path, { ...post, headers: { Authorization: 'Bearer ' + credential, 'x-studio-actor': actor.id } }), { code: 'FORBIDDEN' });
     assert.deepEqual(await relay(actor, 403, membershipRoute(ids.full)), { code: 'FORBIDDEN' });
     const page = await fetch(origin + fundingPage, { headers: { cookie: actor.cookie } });
     assert.doesNotMatch(await page.text(), /Confirm activation|Activate membership/);
@@ -1508,7 +1508,7 @@ test('Attendance return and reaffirmation relay preserves participant history an
   await relay(admin, 413, record + '/return', { ...intent, payload: { reason: 'x'.repeat(17_000) } });
   await relay(admin, 405, record + '/return', { allow: 'POST' });
   await relay(admin, 405, record + '/return', { method: 'PATCH', payload, allow: 'POST' });
-  await relay(admin, 403, record + '/verify', intent);
+  await relay(admin, 403, record + '/verify', { ...intent, headers: {} });
   await relay(admin, 404, record + '/return/extra', intent);
   await relay(admin, 400, record + '?limit=2&limit=3');
   assert.equal(upstreamRequests, before);
@@ -2013,7 +2013,7 @@ test('S1-B1 relay protects origin, CSRF, current Admin identity, strict payloads
     await relay(admin, 404, path, { method: 'POST', payload: {} });
   }
   // S2-A enables this route; missing actor binding must still deny it.
-  await relay(admin, 403, 'users/invite', { method: 'POST', payload: {} });
+  await relay(admin, 403, 'users/invite', { method: 'POST', payload: {}, headers: {} });
   await relay(admin, 204, 'users/' + target.id + '/disable', disable);
   await relay(admin, 204, 'users/' + target.id + '/disable', disable);
   assert.equal((await relay(admin, 200, path)).accountState, 'DISABLED');
@@ -2502,4 +2502,131 @@ test('S11 in Chrome filters persisted queues, recovers an audited export once an
   await changeSelect('Operations view','readiness');await browser.until(`document.body.textContent.includes('UNATTESTED')&&document.body.textContent.includes('NOT_AUTHORIZED')`,'honest production readiness');
   await changeSelect('Operations view','report');await browser.until(`document.body.textContent.includes('Authorized payment principal')`,'source-based financial report');if(process.env.STUDIO_EVIDENCE_DIR)require('node:fs').writeFileSync(resolve(process.env.STUDIO_EVIDENCE_DIR,'s11-operations-report.png'),Buffer.from(await browser.screenshot(),'base64'));
  });
+});
+
+async function prepareE3Commercial(browser, f) {
+  for (const pair of f.admin.cookie.split('; ')) await browser.setCookie(origin, pair);
+  await browser.go('/commercial');
+  await browser.until(`document.querySelector('[name=clientSearch]:enabled')`, 'commercial ready');
+  await commercialSet(browser, 'clientSearch', f.client.normalizedEmail);
+  await commercialClick(browser, 'Search Clients');
+  await browser.until(`document.querySelector('[name=clientId]:enabled option[value="${f.client.id}"]')`, 'client choice');
+  await loadPackageChoice(browser, f.version.id);
+  await commercialSet(browser, 'clientId', f.client.id, 'change');
+  await commercialSet(browser, 'packageVersionId', f.version.id, 'change');
+  await commercialSet(browser, 'agreementEvidence', 'Synthetic E3 agreement');
+  await commercialSet(browser, 'purpose', 'E3 browser recovery');
+}
+
+test('E3-02 in Chrome deterministic receipt rejection releases inputs and authorization rejection releases its reason', { ...browserTest, timeout: 60000 }, async () => {
+  const f = await s1Fixture();
+  await withChrome(origin, userPrefix, async browser => {
+    await prepareE3Commercial(browser, f);
+    await commercialClick(browser, 'Record purchase acceptance');
+    await browser.until(`document.querySelector('[name=amount]:enabled')`, 'payment ready');
+    // The real backend rejects a syntactically valid but nonexistent controlled namespace.
+    await browser.evaluate(`(() => { const inputs = [...document.querySelectorAll('.commercial-form input')];
+      for (const [fragment,value] of [['Controlled receipt namespace',${JSON.stringify(randomUUID())}],['Exact physical receipt','E3-REJECTED']]) {
+        const input = inputs.find(e => e.parentElement.textContent.includes(fragment));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value); input.dispatchEvent(new Event('input',{bubbles:true}));
+      } return true; })()`);
+    await commercialClick(browser, 'Record and verify payment');
+    await browser.until(`document.querySelector('[role=alert]')?.textContent.includes('CONFLICT')`, 'confirmed rejection');
+    assert.equal(await browser.evaluate(`document.querySelector('[name=amount]').disabled`), false, 'confirmed failure must unlock editable receipt');
+    await browser.evaluate(`(() => { for(const input of document.querySelectorAll('.commercial-form input')) if(input.parentElement.textContent.includes('namespace') || input.parentElement.textContent.includes('Exact physical')) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));} return true; })()`);
+    await commercialClick(browser, 'Record and verify payment');
+    await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`, 'verified receipt');
+    await commercialSet(browser, 'authorizationReason', 'First source review');
+    await browser.evaluate(`window.e3OriginalFetch=window.fetch; window.e3AuthRequests=[];window.e3RejectAuth=true;
+      window.fetch=async(input,options)=>{if(/payments\\/[^/]+\\/authorize$/.test(String(input))){window.e3AuthRequests.push({key:options.headers['Idempotency-Key'],body:options.body});if(window.e3RejectAuth){window.e3RejectAuth=false;return Response.json({code:'PAYMENT_EVIDENCE_REVIEW_REQUIRED'},{status:400});}}return window.e3OriginalFetch(input,options);};true`);
+    await commercialClick(browser, 'Authorize and allocate verified payment');
+    await browser.until(`document.querySelector('[role=alert]')?.textContent.includes('PAYMENT_EVIDENCE_REVIEW_REQUIRED')`, 'authorization rejected');
+    assert.equal(await browser.evaluate(`document.querySelector('[name=authorizationReason]').disabled`), false);
+    await commercialSet(browser, 'authorizationReason', 'Corrected source review');
+    await commercialClick(browser, 'Authorize and allocate verified payment');
+    await browser.until(`document.querySelector('.membership-activation')`, 'corrected authorization completes');
+    const requests = await browser.evaluate('window.e3AuthRequests');
+    assert.equal(requests.length, 2); assert.notEqual(requests[0].key, requests[1].key);
+    assert.equal(JSON.parse(requests[1].body).evidenceExceptionReason, 'Corrected source review');
+  });
+});
+
+test('E3-02 in Chrome lost acceptance response survives navigation with immutable retry and no duplicate purchase', { ...browserTest, timeout: 60000 }, async () => {
+  const f = await s1Fixture();
+  await withChrome(origin, userPrefix, async browser => {
+    await prepareE3Commercial(browser, f);
+    await browser.evaluate(`window.e3OriginalFetch=window.fetch;window.fetch=async(input,options)=>{
+      const response=await window.e3OriginalFetch(input,options);if(String(input)==='/api/studio/v1/purchases/positive-price'&&response.ok){window.e3LostIntent={key:options.headers['Idempotency-Key'],body:options.body};throw new TypeError('Synthetic lost acknowledgement');}return response;};true`);
+    await commercialClick(browser, 'Record purchase acceptance');
+    await browser.until(`document.querySelector('[role=alert]')`, 'unknown acceptance outcome');
+    const original = await browser.evaluate('window.e3LostIntent');
+    assert.equal(await fixture.purchase.count({ where: { packageVersionId: f.version.id } }), 1);
+    await browser.go('/commercial');
+    await browser.until(`document.querySelector('.commercial-workspace[aria-busy=false]')`, 'restored workflow');
+    assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry same acceptance')`), true, 'navigation must retain unresolved original acceptance');
+    await browser.evaluate(`window.e3RetryFetch=window.fetch;window.fetch=async(input,options)=>{if(String(input)==='/api/studio/v1/purchases/positive-price')window.e3RetriedIntent={key:options.headers['Idempotency-Key'],body:options.body};return window.e3RetryFetch(input,options);};true`);
+    await commercialClick(browser, 'Retry same acceptance');
+    await browser.until(`document.querySelector('[name=amount]:enabled')`, 'replayed purchase acknowledgement');
+    assert.deepEqual(await browser.evaluate('window.e3RetriedIntent'), original);
+    assert.equal(await fixture.purchase.count({ where: { packageVersionId: f.version.id } }), 1);
+  });
+});
+
+test('E3-02 in Chrome lost receipt and authorization acknowledgements survive reload without duplicate money operations', { ...browserTest, timeout: 90000 }, async () => {
+  for (const stage of ['record', 'verify', 'authorize', 'allocate']) {
+    const f = await s1Fixture();
+    const reference = 'E3-reload-' + randomUUID();
+    await withChrome(origin, userPrefix, async browser => {
+      await prepareE3Commercial(browser, f);
+      await commercialClick(browser, 'Record purchase acceptance');
+      await browser.until(`document.querySelector('[name=amount]:enabled')`, 'receipt ready');
+      await commercialSet(browser, 'reference', reference);
+      await browser.evaluate(`window.e3Fetch=window.fetch; window.e3Lost=null; window.e3Stage=${JSON.stringify(stage)};
+        window.fetch=async(input,options)=>{const url=String(input);const stage=url==='/api/studio/v1/payments'?'record':/payments\\/[^/]+\\/verify$/.test(url)?'verify':/payments\\/[^/]+\\/authorize$/.test(url)?'authorize':/payments\\/[^/]+\\/allocations$/.test(url)?'allocate':null;
+          const response=await window.e3Fetch(input,options);if(stage===window.e3Stage&&response.ok){window.e3Lost={path:url,key:options.headers['Idempotency-Key'],body:options.body};window.e3Stage=null;throw new TypeError('Lost financial acknowledgement');}return response;};true`);
+      await commercialClick(browser, 'Record and verify payment');
+      if (['authorize', 'allocate'].includes(stage)) {
+        await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`, 'source review');
+        await commercialSet(browser, 'authorizationReason', 'Reviewed synthetic source evidence');
+        await commercialClick(browser, 'Authorize and allocate verified payment');
+      }
+      await browser.until(`document.querySelector('[role=alert]')?.textContent.includes('unknown')`, 'unconfirmed financial result');
+      const original = await browser.evaluate('window.e3Lost');
+      assert(original, 'test must lose a real successful server response');
+      await browser.go('/commercial');
+      await browser.until(`document.querySelector('.commercial-workspace[aria-busy=false]')`, 'recovered checkpoints');
+      await browser.evaluate(`window.e3RetryFetch=window.fetch;window.e3Retried=[];window.fetch=async(input,options)=>{if(options?.headers?.['Idempotency-Key'])window.e3Retried.push({path:String(input),key:options.headers['Idempotency-Key'],body:options.body});return window.e3RetryFetch(input,options);};true`);
+      // A rejection of this retry cannot disprove the earlier committed, unacknowledged request.
+      await browser.evaluate(`window.e3RejectPath=${JSON.stringify(original.path)};window.e3RejectFetch=window.fetch;window.fetch=async(input,options)=>{
+        if(String(input)===window.e3RejectPath){window.e3RejectPath=null;return Response.json({code:'CSRF_DENIED'},{status:403});}return window.e3RejectFetch(input,options);};true`);
+      await commercialClick(browser, ['record', 'verify'].includes(stage) ? 'Retry receipt verification' : 'Authorize and allocate verified payment');
+      await browser.until(`document.querySelector('[role=alert]')?.textContent.includes('PRIOR_OUTCOME_UNKNOWN_CSRF_DENIED')`, 'prior outcome remains unknown after rejected retry');
+      if (['record', 'verify'].includes(stage)) {
+        assert.equal(await browser.evaluate(`document.querySelector('[name=amount]').disabled`), true);
+        await commercialClick(browser, 'Retry receipt verification');
+        await browser.until(`document.querySelector('[name=authorizationReason]:enabled')`, 'receipt resolved');
+        await commercialSet(browser, 'authorizationReason', 'Reviewed synthetic source evidence');
+      }
+      await commercialClick(browser, 'Authorize and allocate verified payment');
+      await browser.until(`document.querySelector('.membership-activation')`, 'allocation resolved');
+      const retries = await browser.evaluate('window.e3Retried');
+      assert.deepEqual(retries.find(r => r.path === original.path), original, stage + ' must replay the immutable request');
+      const receipt = await fixture.payment.findMany({ where: { reference } });
+      assert.equal(receipt.length, 1, 'one original receipt after lost ' + stage);
+      assert.equal(await fixture.paymentAllocation.count({ where: { paymentId: receipt[0].id } }), 1);
+      assert.equal(await fixture.paymentAuthorization.count({ where: { paymentId: receipt[0].id } }), 1);
+    });
+  }
+});
+
+test('E3 finance BFF projects nonempty settlement adjustments with explicit recent-history metadata', async () => {
+  const f = await s1Fixture('200.00');
+  const { purchaseId } = await relay(f.admin, 201, 'purchases/positive-price', { method: 'POST', payload: f.acceptance });
+  const { creditLotId } = await relay(f.admin, 201, 'finance/clients/' + f.client.id + '/credit', { method: 'POST', payload: { amount: '10.00', reason: 'Synthetic credit source' } });
+  const { entryId } = await relay(f.admin, 201, 'finance/credit-lots/' + creditLotId + '/apply', { method: 'POST', payload: { purchaseId, amount: '1.00', reason: 'Synthetic settlement evidence' } });
+  const detail = await relay(f.admin, 200, 'finance/purchases/' + purchaseId);
+  assert.equal(detail.settledAmount, '1.00');
+  assert.deepEqual(detail.settlementAdjustments.map(({id, kind, amount}) => ({id, kind, amount})), [{id: entryId, kind: 'CREDIT_APPLY', amount: '1.00'}]);
+  assert.equal(detail.settlementAdjustmentsHasMore, false);
 });

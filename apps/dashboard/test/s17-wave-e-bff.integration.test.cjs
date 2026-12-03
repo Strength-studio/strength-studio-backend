@@ -722,3 +722,99 @@ test('RE-E-04 & RE-E-L05: Dashboard /attendance renders real NO_SHOW/RETRACTED o
     await waitText('Attendance verified · Retracted');
   });
 });
+
+test('E3-04: Staff cannot replace an unacknowledged real payment by editing idle fields', async () => {
+  const jar = new CookieJar();
+  await jar.login(users.staffGranted.normalizedEmail, '198.51.100.44');
+  await withChrome(dashboardOrigin, 'Record Client Payment (Unverified)', async browser => {
+    for (const [k, v] of jar.map) await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    await browser.go('/commercial');
+    await browser.until(`(() => { const el = document.querySelector('input[name="clientId"]'); return Boolean(el && Object.keys(el).some(k => k.startsWith('__reactProps'))); })()`, 'Staff form hydration');
+    await browser.evaluate(`(() => {
+      window.__e3StaffAttempts = [];
+      const original = window.fetch.bind(window); let loseOnce = true;
+      window.fetch = async (url, init) => {
+        if (typeof url === 'string' && url === '/api/studio/v1/payments' && init?.method === 'POST') {
+          window.__e3StaffAttempts.push({key:init.headers['Idempotency-Key'], body:JSON.parse(init.body)});
+          const response = await original(url, init);
+          if (loseOnce && response.ok) { loseOnce = false; throw new TypeError('Synthetic lost acknowledgement after committed payment'); }
+          return response;
+        }
+        return original(url, init);
+      };
+      const set = (name, value) => { const el = document.querySelector('input[name="'+name+'"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value); el.dispatchEvent(new Event('input',{bubbles:true})); };
+      set('clientId', ${JSON.stringify(users.client.id)}); set('amount', '43.00'); set('reference','E3 original physical receipt');
+    })()`);
+    await browser.until(`document.querySelector('input[name="amount"]')?.value === '43.00'`, 'Staff values committed');
+    await browser.evaluate(`document.querySelector('form button[type="submit"]').click()`);
+    await browser.until(`document.body.innerText.includes('Payment could not be confirmed')`, 'lost receipt acknowledgement');
+    await browser.evaluate(`(() => {
+      const el = document.querySelector('input[name="reference"]');
+      // A person can edit only an enabled control. Reproduce that exact opportunity.
+      window.__e3StaffLocked = el.disabled;
+      if (!el.disabled) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'E3 edited duplicate receipt'); el.dispatchEvent(new Event('input',{bubbles:true})); }
+    })()`);
+    await browser.until(`!document.querySelector('form button[type="submit"]')?.disabled`, 'safe retry available');
+    await browser.evaluate(`document.querySelector('form button[type="submit"]').click()`);
+    await browser.until(`document.body.innerText.includes('status: UNVERIFIED')`, 'Staff retry confirmed');
+    const attempts = await browser.evaluate('window.__e3StaffAttempts');
+    assert.equal(attempts.length, 2);
+    const payments = await db.payment.count({where:{intakeId:{in:attempts.map(x=>x.body.intakeId)}}});
+    assert.equal(payments, 1, 'Lost acknowledgement plus idle field edit created duplicate physical payment');
+    assert.equal(attempts[0].key, attempts[1].key);
+    assert.deepEqual(attempts[0].body, attempts[1].body);
+    assert.equal(await browser.evaluate('window.__e3StaffLocked'), true);
+  });
+});
+
+test('E3-05: Staff receipt survives navigation and a later rejected retry without replacing an unknown payment', async () => {
+  const jar = new CookieJar();
+  await jar.login(users.staffGranted.normalizedEmail, '198.51.100.45');
+  await withChrome(dashboardOrigin, 'Record Client Payment (Unverified)', async browser => {
+    for (const [k, v] of jar.map) await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    await browser.go('/commercial');
+    const hydrated = `(() => {const el=document.querySelector('input[name="clientId"]');return Boolean(el && Object.keys(el).some(k=>k.startsWith('__reactProps')));})()`;
+    await browser.until(hydrated, 'Staff form hydration');
+    await browser.evaluate(`(() => {
+      const original=window.fetch.bind(window); let loseOnce=true;
+      window.fetch=async(url,init)=>{
+        if(url==='/api/studio/v1/payments' && init?.method==='POST') {
+          window.__e3LostStaff={key:init.headers['Idempotency-Key'],body:JSON.parse(init.body)};
+          const response=await original(url,init);
+          if(loseOnce&&response.ok){loseOnce=false;throw new TypeError('Lost committed Staff receipt acknowledgement');}
+          return response;
+        } return original(url,init);
+      };
+      const set=(name,value)=>{const el=document.querySelector('input[name="'+name+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
+      set('clientId',${JSON.stringify(users.client.id)});set('amount','44.00');set('reference','E3 tab recovery receipt');
+    })()`);
+    await browser.until(`document.querySelector('input[name="amount"]')?.value==='44.00'`, 'initial receipt fields');
+    await browser.evaluate(`document.querySelector('form button[type="submit"]').click()`);
+    await browser.until(`document.body.innerText.includes('Payment could not be confirmed')`, 'committed receipt acknowledgement lost');
+    const first = await browser.evaluate('window.__e3LostStaff');
+    await browser.go('/notifications');
+    await browser.until(`location.pathname==='/notifications' && document.readyState==='complete'`, 'navigate away from Staff form');
+    await browser.go('/commercial'); await browser.until(hydrated, 'Staff form rehydration');
+    assert.equal(await browser.evaluate(`document.querySelector('input[name="clientId"]').value`), users.client.id, 'Navigation lost the unfinished receipt');
+    await browser.until(`document.querySelector('input[name="amount"]')?.disabled && !document.querySelector('form button[type="submit"]')?.disabled`, 'recovered receipt locked and retryable');
+    await browser.evaluate(`(() => {
+      window.__e3StaffReplay=[]; const original=window.fetch.bind(window); let rejectOnce=true;
+      window.fetch=async(url,init)=>{
+        if(url==='/api/studio/v1/payments' && init?.method==='POST'){
+          window.__e3StaffReplay.push({key:init.headers['Idempotency-Key'],body:JSON.parse(init.body)});
+          if(rejectOnce){rejectOnce=false;return new Response(JSON.stringify({code:'CSRF_DENIED'}),{status:403,headers:{'content-type':'application/json'}});}
+        }return original(url,init);
+      };
+      document.querySelector('form button[type="submit"]').click();
+    })()`);
+    await browser.until(`document.body.innerText.includes('CSRF_DENIED')`, 'later retry explicitly rejected');
+    assert.equal(await browser.evaluate(`document.querySelector('input[name="amount"]').disabled`), true, 'Rejection of retry incorrectly unlocked an earlier unknown payment');
+    await browser.evaluate(`document.querySelector('form button[type="submit"]').click()`);
+    await browser.until(`document.body.innerText.includes('status: UNVERIFIED')`, 'original receipt replay acknowledged');
+    const attempts=await browser.evaluate('window.__e3StaffReplay');
+    assert.equal(attempts.length,2);
+    for(const attempt of attempts){assert.equal(attempt.key,first.key);assert.deepEqual(attempt.body,first.body);}
+    assert.equal(await db.payment.count({where:{intakeId:first.body.intakeId}}),1);
+    assert.equal(await browser.evaluate(`sessionStorage.getItem(${JSON.stringify('studio-staff-payment-pending:'+users.staffGranted.id)})`),null);
+  });
+});

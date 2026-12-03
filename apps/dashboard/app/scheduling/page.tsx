@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { accessCookie, api, refreshCookie } from '../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { Icon } from '../catalog/ui';
 import { ScheduleWorkspace } from './workspace';
@@ -12,17 +12,18 @@ async function schedulingAccess() {
   const token = session.get(accessCookie)?.value;
   if (!token && session.has(refreshCookie)) redirect('/?session=expired');
   if (!token) return 'Sign in to continue.';
-  const response = await api('me', 'GET', { token }).catch(() => null);
+  const response = await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null);
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return 'Scheduling is temporarily unavailable.';
   if (account.role !== 'ADMIN') return 'Your account does not have access to Scheduling.';
+  return account as { id: string };
 }
 
 export default async function SchedulingPage() {
-  const error = await schedulingAccess();
-  if (error) return <main className="entry"><section className="panel entry-card">
-    <h1>Scheduling</h1><p className="notice error" role="alert">{error}</p>
+  const access = await schedulingAccess();
+  if (typeof access === 'string') return <main className="entry"><section className="panel entry-card">
+    <h1>Scheduling</h1><p className="notice error" role="alert">{access}</p>
     <a className="button quiet" href="/">Back to dashboard</a>
   </section></main>;
 
@@ -43,7 +44,7 @@ export default async function SchedulingPage() {
       <div className="topbar"><span className="breadcrumb">Studio <span>/</span> Scheduling</span></div>
       <div className="workspace-content">
         <header className="section-heading"><h1>Scheduling</h1></header>
-        <ScheduleWorkspace />
+        <ScheduleWorkspace actorId={access.id} />
       </div>
     </main>
   </ClientHistoryBoundary>;

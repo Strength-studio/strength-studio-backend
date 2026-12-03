@@ -62,13 +62,13 @@ export async function commercialRelay(request: NextRequest, parts: string[]) {
   if (!validBody(parts, parsed.body as Record<string, unknown>)) return reply({ code: 'INVALID_INPUT' }, 400);
   try {
     const forwardedFor = forwardedClientIp(request);
-    if (request.headers.has('x-studio-actor') && !uuid.test(request.headers.get('x-studio-actor') ?? '')) {
+    if (!uuid.test(request.headers.get('x-studio-actor') ?? '')) {
       return reply({ code: 'ACTOR_CHANGED' }, 403);
     }
     const identity = await resolveIdentity(token, forwardedFor);
     if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
     const actor = identity.actor;
-    if (request.headers.has('x-studio-actor') && request.headers.get('x-studio-actor') !== actor.id) return reply({ code: 'ACTOR_CHANGED' }, 403);
+    if (request.headers.get('x-studio-actor') !== actor.id) return reply({ code: 'ACTOR_CHANGED' }, 403);
     // F-10: Staff with PAYMENT_RECORD may record payments via POST /payments (Backend enforces grant);
     // all other commercial endpoints remain strictly Admin-only.
     const staffAllowed = path === 'payments' && actor?.role === 'STAFF';

@@ -550,6 +550,33 @@ test('reasoned adjustment/reversal preserves originals and rejects duplicate/neg
     3,
   );
 });
+test('E3 entitlement reversal rejects an overflowing balance without changing ledger or audit', async () => {
+  const f = await fixture();
+  const root = '/entitlements/memberships/' + f.membership.id;
+  const debit = await ok(201, root + '/adjustments', {
+    units: -1, expectedBalance: 2, kind: 'CORRECTION', reason: 'Correct one unit',
+  });
+  await ok(201, root + '/adjustments', {
+    units: 2147483646, expectedBalance: 1, kind: 'ADJUSTMENT', reason: 'Approved maximum balance',
+  });
+  const entries = await db.entitlementEntry.count({ where: { membershipId: f.membership.id } });
+  const audits = await db.auditLog.count({ where: { action: 'ENTITLEMENT_ADJUSTED' } });
+  const key = randomUUID();
+  const path = root + '/entries/' + debit.entryId + '/reverse';
+  const body = { reason: 'Reverse correction after subsequent grant' };
+  const rejected = await req(path, body, 'ADMIN', key);
+  assert.equal(rejected.status, 409, JSON.stringify(rejected));
+  assert.equal(rejected.body.code, 'INSUFFICIENT_ENTITLEMENT');
+  assert.equal(await balance(f.membership.id), 2147483647);
+  assert.equal(await db.entitlementEntry.count({ where: { membershipId: f.membership.id } }), entries);
+  assert.equal(await db.auditLog.count({ where: { action: 'ENTITLEMENT_ADJUSTED' } }), audits);
+  await ok(201, root + '/adjustments', {
+    units: -1, expectedBalance: 2147483647, kind: 'CORRECTION', reason: 'Make room for exact reversal',
+  });
+  await ok(201, path, body, 'ADMIN', key);
+  assert.equal(await balance(f.membership.id), 2147483647);
+  assert.equal(await db.entitlementEntry.count({ where: { reversesId: debit.entryId } }), 1);
+});
 test('audit failure rolls back verification, ledger and idempotency outcome', async () => {
   const f = await fixture();
   await f.submit();

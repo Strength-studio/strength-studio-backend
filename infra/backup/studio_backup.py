@@ -10,6 +10,7 @@ Supports two explicit scopes:
 Production databases are strictly refused; production O-12 DR commissioning remains separate.
 """
 import argparse
+from contextlib import contextmanager
 import datetime
 import hashlib
 import hmac
@@ -17,9 +18,11 @@ import json
 import os
 import re
 import secrets
+import signal
 import stat
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -134,7 +137,50 @@ def verify_live_database_identity(env, expected_name):
     return actual
 
 
-def counts(env):
+@contextmanager
+def exported_snapshot(env):
+    """Keep one read-only snapshot alive for pg_dump and its integrity metrics."""
+    process = subprocess.Popen(
+        ['psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1'],
+        env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True,
+    )
+    try:
+        process.stdin.write('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snapshot();\n')
+        process.stdin.flush()
+        snapshot = process.stdout.readline().strip()
+        # PostgreSQL-issued snapshot IDs only; never interpolate arbitrary SQL.
+        if not re.fullmatch(r'[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+', snapshot):
+            raise RuntimeError('Unable to establish consistent backup snapshot')
+        yield snapshot
+    finally:
+        # Closing stdin ends the transaction even when dump, encryption, or metrics fail.
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        process.stdout.close()
+
+
+def snapshot_query(env, sql, snapshot=None):
+    if snapshot is not None:
+        if not re.fullmatch(r'[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+', snapshot):
+            raise ValueError('Invalid backup snapshot')
+        sql = (
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "
+            f"SET TRANSACTION SNAPSHOT '{snapshot}'; {sql}; ROLLBACK;"
+        )
+    return json.loads(
+        run(['psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
+    )
+
+
+def counts(env, snapshot=None):
     sql = (
         "SELECT jsonb_object_agg(name,total) FROM ("
         "SELECT 'users' name,count(*) total FROM app_user UNION ALL "
@@ -155,12 +201,10 @@ def counts(env):
         "SELECT 'audit' name,count(*) total FROM audit_log UNION ALL "
         "SELECT 'migrations' name,count(*) total FROM _prisma_migrations)x"
     )
-    return json.loads(
-        run(['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
-    )
+    return snapshot_query(env, sql, snapshot)
 
 
-def totals(env):
+def totals(env, snapshot=None):
     sql = (
         "SELECT jsonb_build_object("
         "'ledgerUnits',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),"
@@ -168,9 +212,7 @@ def totals(env):
         "'receivable',(SELECT COALESCE(sum(outstanding_amount),0)::text FROM purchase_position),"
         "'credit',(SELECT COALESCE(sum(balance_amount),0)::text FROM credit_position))"
     )
-    return json.loads(
-        run(['psql', '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', sql], env, stdout=subprocess.PIPE).stdout
-    )
+    return snapshot_query(env, sql, snapshot)
 
 
 def sanitize_restored_database(env):
@@ -225,53 +267,81 @@ def backup(directory):
     nonce = secrets.token_bytes(12)
     encrypt = Cipher(algorithms.AES(secret), modes.GCM(nonce)).encryptor()
     encrypt.authenticate_additional_data(MAGIC)
-    process = subprocess.Popen(
-        ['pg_dump', '--format=custom', '--no-owner'],
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-    # ADV-15: Stream SHA-256 while encrypting so backup never buffers the full archive in RAM.
-    sha = hashlib.sha256()
-    with os.fdopen(os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
-        header = MAGIC + nonce
-        out.write(header)
-        sha.update(header)
-        while True:
-            chunk = process.stdout.read(65536)
-            if not chunk:
-                break
-            encrypted = encrypt.update(chunk)
-            out.write(encrypted)
-            sha.update(encrypted)
-        process.stdout.close()
-        if process.wait() != 0:
-            raise RuntimeError('pg_dump failed; the incomplete encrypted artifact must be retained for review')
-        tail = encrypt.finalize()
-        out.write(tail)
-        sha.update(tail)
-        out.write(encrypt.tag)
-        sha.update(encrypt.tag)
-        out.flush()
-        os.fsync(out.fileno())
+    with exported_snapshot(env) as snapshot:
+        process = subprocess.Popen(
+            ['pg_dump', '--format=custom', '--no-owner', f'--snapshot={snapshot}'],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        # ADV-15: Stream SHA-256 while encrypting so backup never buffers the full archive in RAM.
+        sha = hashlib.sha256()
+        with os.fdopen(os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
+            header = MAGIC + nonce
+            out.write(header)
+            sha.update(header)
+            while True:
+                chunk = process.stdout.read(65536)
+                if not chunk:
+                    break
+                encrypted = encrypt.update(chunk)
+                out.write(encrypted)
+                sha.update(encrypted)
+            process.stdout.close()
+            if process.wait() != 0:
+                raise RuntimeError('pg_dump failed; the incomplete encrypted artifact must be retained for review')
+            tail = encrypt.finalize()
+            out.write(tail)
+            sha.update(tail)
+            out.write(encrypt.tag)
+            sha.update(encrypt.tag)
+            out.flush()
+            os.fsync(out.fileno())
 
-    manifest = {
-        'version': 1,
-        'createdAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        'database': name,
-        'archive': archive.name,
-        'sha256': sha.hexdigest(),
-        'encryption': 'AES-256-GCM',
-        'countsAfterDump': counts(env),
-        'integrityTotalsAfterDump': totals(env),
-        'scope': scope,
-    }
+        manifest = {
+            'version': 1,
+            'createdAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'database': name,
+            'archive': archive.name,
+            'sha256': sha.hexdigest(),
+            'encryption': 'AES-256-GCM',
+            'countsAfterDump': counts(env, snapshot),
+            'integrityTotalsAfterDump': totals(env, snapshot),
+            'scope': scope,
+        }
     manifest['manifestMac'] = manifest_mac(secret, manifest)
     m = Path(str(archive) + '.json')
     with os.fdopen(os.open(m, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
         json.dump(manifest, f, indent=2)
         f.write('\n')
     return {'archive': str(archive), 'manifest': str(m), 'scope': scope, 'database': name}
+
+
+@contextmanager
+def defer_restore_interrupt():
+    """Replay SIGINT after CREATE ownership is recorded, so finally can clean up."""
+    # Python delivers signal handlers on the main thread. A background caller
+    # cannot install a handler and cannot receive KeyboardInterrupt here.
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.getsignal(signal.SIGINT)
+    pending = None
+
+    def remember(signum, frame):
+        nonlocal pending
+        pending = (signum, frame)
+
+    signal.signal(signal.SIGINT, remember)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if pending is not None and previous != signal.SIG_IGN:
+            if callable(previous):
+                previous(*pending)
+            else:
+                raise KeyboardInterrupt
 
 
 def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=False):
@@ -356,12 +426,16 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
         del out_mv, plaintext_buf
         # No restore or database creation occurs before authentication succeeds.
         try:
-            run(
-                ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'CREATE DATABASE "{target}"'],
-                control,
-                stdout=subprocess.DEVNULL,
-            )
-            created = True
+            # Defer the parent's Ctrl-C through the acknowledgement/ownership gap.
+            # The child must survive terminal group SIGINT until CREATE reports back.
+            with defer_restore_interrupt():
+                run(
+                    ['psql', '-X', '-v', 'ON_ERROR_STOP=1', '-c', f'CREATE DATABASE "{target}"'],
+                    control,
+                    stdout=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                created = True
             restored = {**env, 'PGDATABASE': target}
             run(
                 ['pg_restore', '--exit-on-error', '--no-owner', '--dbname', target, str(plain)],

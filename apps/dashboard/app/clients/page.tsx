@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { clientQuery, readClientRoute, clientStates } from '../../lib/client-relay';
-import { api, accessCookie } from '../../lib/session';
+import { api, accessCookie, forwardedClientIp } from '../../lib/session';
 import { dateTime } from '../../lib/catalog';
 import { Icon } from '../catalog/ui';
 import { ClientReadError, ClientStateBadge, ClientWorkspace, stateLabels } from './ui';
@@ -25,11 +25,11 @@ export default async function ClientDirectory({ searchParams }: {
   }
   const query = clientQuery('list', input);
   if (!query) return <ClientReadError status={400} retry="/clients" />;
-  const result = await readClientRoute('list', 'clients', token, query);
+  const result = await readClientRoute('list', 'clients', token, query, forwardedClientIp({ headers: await headers() }));
   if (!result.ok) return <ClientReadError status={result.status}
     retry={result.status === 400 ? '/clients' : result.status >= 500 ? '/clients?' + query : undefined} />;
   const { items, nextCursor } = result.data;
-  const identity = await api('me', 'GET', { token }).catch(() => null);
+  const identity = await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null);
   const admin = identity?.ok && (await identity.json()).role === 'ADMIN';
   const firstPage = new URLSearchParams(query);
   firstPage.delete('after');

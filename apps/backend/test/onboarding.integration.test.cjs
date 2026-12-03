@@ -329,3 +329,33 @@ test('S2-A rejected password capabilities are audited even before expensive hash
   const user = await db.user.findUniqueOrThrow({ where: { id: invitation.clientId } });
   assert.equal(user.accountState, 'PENDING_VERIFICATION'); assert.equal(user.passwordHash, null);
 });
+
+
+test('E3 RE-E-I04: runtime cannot reopen or alter consumed/revoked onboarding proofs; HTTP replay stays rejected', async () => {
+  const invitation = await invite();
+  const { emailToken } = await proveInvitation(invitation);
+  await ok(200, '/auth/verify-email', { token: emailToken });
+  const consumed = await db.onboardingChallenge.findFirstOrThrow({ where: { userId: invitation.clientId, purpose: 'EMAIL' } });
+  assert(consumed.consumedAt);
+  const revokedInvitation = await invite();
+  const { emailToken: revokedToken } = await proveInvitation(revokedInvitation);
+  const revoked = await db.onboardingChallenge.findFirstOrThrow({ where: { userId: revokedInvitation.clientId, purpose: 'EMAIL' } });
+  await runtime.$executeRaw`UPDATE onboarding_challenge SET revoked_at=clock_timestamp() WHERE id=${revoked.id}::uuid`;
+  for (const [id, column] of [[consumed.id, 'consumed_at'], [revoked.id, 'revoked_at']]) {
+    for (const expression of ['NULL', column + " + interval '1 second'"]) {
+      await assert.rejects(
+        runtime.$executeRawUnsafe(`UPDATE onboarding_challenge SET ${column}=${expression} WHERE id=$1::uuid`, id),
+        error => error?.meta?.code === '23514' && /onboarding_challenge.*monotonic|cannot be reset or altered/.test(String(error)),
+      );
+    }
+    // Assigning the existing timestamp is idempotent and remains permitted.
+    await runtime.$executeRawUnsafe(`UPDATE onboarding_challenge SET ${column}=${column} WHERE id=$1::uuid`, id);
+  }
+  const unchanged = await db.onboardingChallenge.findUniqueOrThrow({ where: { id: consumed.id } });
+  assert.deepEqual(unchanged.consumedAt, consumed.consumedAt);
+  assert((await db.onboardingChallenge.findUniqueOrThrow({ where: { id: revoked.id } })).revokedAt);
+  for (const value of [emailToken, revokedToken]) {
+    const rejection = await ok(400, '/auth/verify-email', { token: value });
+    assert.equal(rejection.code, 'CHALLENGE_INVALID_OR_EXPIRED');
+  }
+});

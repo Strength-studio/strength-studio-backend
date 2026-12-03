@@ -16,6 +16,7 @@ const labels: Record<MembershipState['status'], string> = {
 };
 
 const errors: Record<string, string> = {
+  ACTOR_CHANGED: 'Your signed-in account changed. Reload this page before continuing.',
   MEMBERSHIP_START_INVALID: 'Choose today or a valid future date in Riyadh.',
   CLIENT_NOT_ACTIVE: 'This Client account is no longer active.',
   ACTIVATION_OVERRIDE_REQUIRED: 'The purchase has a balance due. Review its current funding and approve an override to proceed.',
@@ -30,8 +31,8 @@ const errors: Record<string, string> = {
   CSRF_DENIED: 'Your confirmation could not be verified. Refresh the purchase and confirm again.',
 };
 
-export function MembershipActivation({ funding, membership, onBusy, onReload, onAccessFailure, signal }: {
-  funding: PurchaseFunding; membership: MembershipState | null; onBusy: (busy: boolean) => void; onReload: () => void;
+export function MembershipActivation({ actorId, funding, membership, onBusy, onReload, onAccessFailure, signal }: {
+  actorId: string; funding: PurchaseFunding; membership: MembershipState | null; onBusy: (busy: boolean) => void; onReload: () => void;
   onAccessFailure?: (error: CatalogError) => void;
   signal?: AbortSignal;
 }) {
@@ -71,13 +72,13 @@ export function MembershipActivation({ funding, membership, onBusy, onReload, on
     onBusy(true);
     setError('');
     try {
-      const { membership: activated } = await write<ActivationResult>(intent.current, signal);
+      const { membership: activated } = await write<ActivationResult>(intent.current, signal, { 'X-Studio-Actor': actorId });
       if (!activated) throw new CatalogError(503, 'DASHBOARD_UNAVAILABLE');
       setResult(activated);
       reset();
     } catch (failure) {
       if (onAccessFailure && failure instanceof CatalogError
-        && (failure.status === 401 || (failure.status === 403 && failure.code === 'FORBIDDEN'))) {
+        && (failure.status === 401 || (failure.status === 403 && ['FORBIDDEN', 'ACTOR_CHANGED'].includes(failure.code)))) {
         intent.current = null;
         onAccessFailure(failure);
         return;

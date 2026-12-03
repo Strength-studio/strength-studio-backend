@@ -336,7 +336,7 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
                 : <SessionTypesView key={generation} onExpired={onExpired} onAction={show} />}
       </div>
     </main>
-    {dialog && <CatalogDialog action={dialog.action} types={dialog.types} onExpired={onExpired} onComplete={changed}
+    {dialog && <CatalogDialog actorId={account.id} action={dialog.action} types={dialog.types} onExpired={onExpired} onComplete={changed}
       onClose={reload => { setDialog(undefined); if (reload) refresh(); }} />}
   </div>;
 }

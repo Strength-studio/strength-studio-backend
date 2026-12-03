@@ -20,6 +20,8 @@ const { loadConfig } = require(join(root, 'apps/backend/dist/platform/config.js'
 const suffix = randomBytes(4).toString('hex');
 const sourceDb = `strength_studio_staging_${suffix}`;
 const restoredDb = `strength_studio_restore_staging_${suffix}`;
+const interruptedDb = `strength_studio_interrupt_staging_${suffix}`;
+const occupiedDb = `strength_studio_occupied_staging_${suffix}`;
 const adminEmail = 'admin.staging@staging.local';
 const adminPassword = 'Synthetic-Staging-Restore-Passphrase-2026!';
 const prismaBin = join(root, 'apps/backend/node_modules/prisma/build/index.js');
@@ -183,7 +185,8 @@ try {
     VALUES (${auditRow.id}::uuid, ${clientUser.id}::uuid, 'BOOKING', ${randomUUID()}::uuid, 'IN_APP', 'PENDING')
   `;
 
-  // 3. Execute operational staging backup
+  // 3. Execute real backup while another connection commits after the dump snapshot.
+  const usersBeforeBackup = await srcDbClient.user.count();
   const backupEnv = {
     ...process.env,
     STUDIO_BACKUP_SCOPE: 'staging',
@@ -195,13 +198,16 @@ try {
   const backupOut = JSON.parse(
     execFileSync(
       'python3',
-      [join(root, 'infra/backup/studio_backup.py'), 'backup', '--directory', archiveDir],
+      [join(root, 'scripts/qualification/backup_concurrency.py'), archiveDir],
       { env: backupEnv, encoding: 'utf8' },
     ),
   );
   console.log('[C4-BACKUP] Backup result:', JSON.stringify(backupOut));
   assert.equal(backupOut.scope, 'STAGING_OPERATIONAL');
   assert.equal(backupOut.database, sourceDb);
+  assert.equal(await srcDbClient.user.count(), usersBeforeBackup + 1, 'E3-B01: concurrent source write must commit');
+  const backupManifest = JSON.parse(readFileSync(backupOut.manifest, 'utf8'));
+  assert.equal(backupManifest.countsAfterDump.users, usersBeforeBackup, 'E3-B01: manifest must use the dump snapshot, not later source state');
 
   // 4. Verify MAC-authenticated retention dry-run
   const retentionOut = JSON.parse(
@@ -246,6 +252,26 @@ try {
   `;
   assert.equal(targetCreatedOnTamper, false, 'Target DB must not be created when archive authentication fails');
 
+  // RE-E-I01: A real parent SIGINT after CREATE acknowledgement must still clean up.
+  const interrupted = JSON.parse(execFileSync('python3', [
+    join(root, 'scripts/qualification/restore_interrupt.py'), backupOut.archive, interruptedDb,
+  ], { env: backupEnv, encoding: 'utf8' }));
+  assert.equal(interrupted.interrupted, true);
+  const [{ exists: interruptedTargetExists }] = await owner.$queryRaw`
+    SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = ${interruptedDb}) AS exists
+  `;
+  assert.equal(interruptedTargetExists, false, 'RE-E-I01: SIGINT after committed CREATE must not retain target');
+
+  // Ownership is recorded only after successful CREATE: an existing database survives.
+  await owner.$executeRawUnsafe(`CREATE DATABASE "${occupiedDb}"`);
+  const [occupiedBefore] = await owner.$queryRaw`SELECT oid::text AS oid FROM pg_database WHERE datname = ${occupiedDb}`;
+  assert.throws(() => execFileSync('python3', [
+    join(root, 'infra/backup/studio_backup.py'), 'restore', '--archive', backupOut.archive,
+    '--target-db', occupiedDb, '--keep-target', '--post-restore-sanitize',
+  ], { env: backupEnv, stdio: 'pipe' }));
+  const [occupiedAfter] = await owner.$queryRaw`SELECT oid::text AS oid FROM pg_database WHERE datname = ${occupiedDb}`;
+  assert.deepEqual(occupiedAfter, occupiedBefore, 'RE-E-I01: failed CREATE must preserve the existing target');
+
   // 6. Execute operational sanitized restore retaining target DB for live app boot
   const restoreOut = JSON.parse(
     execFileSync(
@@ -278,6 +304,8 @@ try {
   // Verify zero active sessions, zero unconsumed auth_tokens, zero open onboarding_challenges,
   // consumed challenge preserved intact, and zero pending/leased notifications remain in restored DB
   rstDbClient = new PrismaClient({ datasourceUrl: rstMigUrl.href });
+  assert.equal(await rstDbClient.user.count(), usersBeforeBackup, 'E3-B01: restored users must match the dump snapshot');
+  assert.equal(await rstDbClient.user.findUnique({ where: { id: backupOut.concurrentUserId } }), null, 'E3-B01: later source commit must not leak into restored snapshot');
   const [{ activeSessions, unconsumedTokens, openChallenges, preservedConsumed, pendingOutbox }] = await rstDbClient.$queryRaw`
     SELECT
       (SELECT count(*)::int FROM public.auth_session WHERE revoked_at IS NULL) AS "activeSessions",
@@ -410,6 +438,8 @@ try {
 
   console.log('[C4-BACKUP] PASS: Staging encrypted backup, tamper guard, sanitized restore & live app startup verified.');
 } finally {
+  await owner.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${interruptedDb}" WITH (FORCE)`);
+  await owner.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${occupiedDb}" WITH (FORCE)`);
   await app?.close();
   await rstDbClient?.$disconnect();
   await srcDbClient?.$disconnect();

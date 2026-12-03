@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
- * S17-C4 Requalification Gate 1: Populated Database Upgrade (main 16 migrations -> Candidate 31 migrations)
+ * S17-C4 Requalification Gate 1: Populated Database Upgrade (main 16 migrations -> all candidate migrations)
  * + Live NestJS Application Startup Verification against the Upgraded Database.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const root = resolve(process.cwd());
+const candidateMigrations = readdirSync(join(root, 'apps/backend/prisma/migrations'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 const { PrismaClient } = require(join(root, 'apps/backend/node_modules/@prisma/client'));
 const { startApp } = require(join(root, 'apps/backend/dist/app.js'));
 const { loadConfig } = require(join(root, 'apps/backend/dist/platform/config.js'));
@@ -197,8 +199,8 @@ try {
   `;
   console.log('[C4-UPGRADE] Pre-upgrade snapshot:', JSON.stringify(preCounts));
 
-  // 3. Upgrade populated database across all candidate migrations (#17..#32)
-  console.log('[C4-UPGRADE] Upgrading populated database to full candidate schema (32 migrations)...');
+  // 3. Upgrade populated database across all candidate migrations after the main baseline
+  console.log(`[C4-UPGRADE] Upgrading populated database to full candidate schema (${candidateMigrations.length} migrations)...`);
   runMigrate(join(root, 'apps/backend/prisma/schema.prisma'));
 
   const [{ count: postMigCount, failed: failedMigs }] = await db.$queryRaw`
@@ -208,7 +210,12 @@ try {
     FROM _prisma_migrations
   `;
   assert.equal(failedMigs, 0, 'Zero failed migrations allowed');
-  assert.equal(postMigCount, 32, `Expected 32 total migrations after upgrade, found ${postMigCount}`);
+  assert.equal(postMigCount, candidateMigrations.length, `Expected ${candidateMigrations.length} total migrations after upgrade, found ${postMigCount}`);
+  const appliedMigrations = await db.$queryRaw`
+    SELECT migration_name FROM _prisma_migrations
+    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name
+  `;
+  assert.deepEqual(appliedMigrations.map((row) => row.migration_name), candidateMigrations, 'Exact candidate migration set must be applied');
 
   const [postCounts] = await db.$queryRaw`
     SELECT
@@ -239,6 +246,10 @@ try {
 
   const [{ readiness }] = await db.$queryRaw`SELECT public.studio_schema_readiness() AS readiness`;
   console.log('[C4-UPGRADE] Schema readiness:', JSON.stringify(readiness));
+  assert.equal(readiness.expectedMigration, candidateMigrations.at(-1), 'E3-I03: readiness must name the final candidate migration');
+  assert.equal(readiness.expectedApplied, true);
+  assert.equal(readiness.unfinishedMigrations, '0');
+  assert.equal(readiness.requiredTablesPresent, true);
 
   // 4. Boot live NestJS application against upgraded DB using least-privilege studio_api
   console.log('[C4-UPGRADE] Booting live NestJS app against upgraded database...');
@@ -286,7 +297,7 @@ try {
     'Legacy purchase must be readable through Finance API after upgrade',
   );
 
-  console.log('[C4-UPGRADE] PASS: Populated 16 -> 32 migration upgrade + live application startup verified.');
+  console.log(`[C4-UPGRADE] PASS: Populated 16 -> ${candidateMigrations.length} migration upgrade + live application startup verified.`);
 } finally {
   await app?.close();
   await db?.$disconnect();

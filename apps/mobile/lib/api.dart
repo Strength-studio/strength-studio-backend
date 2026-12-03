@@ -194,6 +194,9 @@ class StudioApi extends ChangeNotifier {
   Future<void> _clear({String? reason}) async {
     _sessionEndCode = reason;
     _epoch++;
+    // Invalidating the login epoch also releases its lifecycle ownership.
+    // A late completion cannot clear a newer login because login() fences finally.
+    _loginInFlight = false;
     _sessionVersion = 0;
     _refreshFlight = null;
     _refreshEpoch = _epoch;
