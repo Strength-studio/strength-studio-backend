@@ -228,6 +228,16 @@ export function assertConfigSafeForRuntime(config: Config): void {
         'Staging or test workflow switches cannot be enabled when APP_ENV=production',
       );
     }
+    if (
+      production?.smtp?.allowInsecureLocal &&
+      !['127.0.0.1', 'localhost', '::1'].includes(
+        production.smtp.host.toLowerCase(),
+      )
+    ) {
+      throw new Error(
+        'SMTP_ALLOW_INSECURE_LOCAL is only permitted for loopback SMTP_HOST',
+      );
+    }
     return;
   }
 
@@ -507,7 +517,14 @@ export function loadConfig(env = process.env): Config {
         'PRODUCTION_BACKUP_VERIFIED_AT is only allowed when APP_ENV=production',
       );
     }
-    if (smtpHostRaw || emailFromRaw) {
+    if (
+      smtpHostRaw ||
+      emailFromRaw ||
+      env.SMTP_USER?.trim() ||
+      env.SMTP_PASS ||
+      env.SMTP_ALLOW_INSECURE_LOCAL?.trim() ||
+      env.SMTP_HELO_DOMAIN?.trim()
+    ) {
       throw new Error(
         'SMTP configuration is only allowed when APP_ENV=production',
       );

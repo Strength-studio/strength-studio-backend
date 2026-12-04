@@ -305,6 +305,16 @@ test('S18: SmtpEmailTransport fails closed when STARTTLS is required but not adv
         }),
       /SMTP_INVALID_SUBJECT/,
     );
+
+    const arabicMsg = formatRfc5322Message({
+      from: 'no-reply@studio.example.com',
+      to: 'member@client.example',
+      subject: 'تم تحديث العضوية',
+      text: 'مرحباً',
+      messageId: 'ar-id@studio.example.com',
+      date: new Date(),
+    });
+    assert.match(arabicMsg, /Subject: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=/);
   } finally {
     await mock.close();
   }

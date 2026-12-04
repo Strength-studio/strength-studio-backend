@@ -17,6 +17,7 @@ from contextlib import contextmanager
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -81,7 +82,10 @@ def validate_production_db_name(name, label='database'):
 def is_local_or_private_docker_host(host):
     if host in STAGING_HOSTS:
         return True
-    return bool(re.fullmatch(r'172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}', host))
+    try:
+        return ipaddress.ip_address(host) in ipaddress.ip_network('172.16.0.0/12')
+    except ValueError:
+        return False
 
 
 def source_env(database=None):
@@ -421,6 +425,8 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
         else:
             target = 'studio_restore_staging_' + secrets.token_hex(8)
     else:
+        if keep_target and not post_restore_sanitize:
+            raise ValueError('Retaining a restored production database requires --post-restore-sanitize')
         if target_db is not None:
             if not STAGING_DB_RE.fullmatch(target_db):
                 raise ValueError('Invalid production restore --target-db name')

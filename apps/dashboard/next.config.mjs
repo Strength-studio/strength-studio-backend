@@ -1,5 +1,7 @@
 const isStagingOrProd =
-  process.env.APP_ENV === 'staging' || process.env.APP_ENV === 'production';
+  process.env.NODE_ENV === 'production' ||
+  process.env.APP_ENV === 'staging' ||
+  process.env.APP_ENV === 'production';
 
 const csp = [
   "default-src 'self'",

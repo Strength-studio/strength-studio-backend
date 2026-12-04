@@ -44,6 +44,11 @@ export function extractEnvelopeAddress(raw: string): string {
   return addr;
 }
 
+function encodeRfc2047(value: string): string {
+  if (/^[\x20-\x7e]+$/.test(value)) return value;
+  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
 export function formatRfc5322Message(input: {
   from: string;
   to: string;
@@ -54,7 +59,7 @@ export function formatRfc5322Message(input: {
 }): string {
   const fromHeader = sanitizeSingleLine(input.from, 'from');
   const toHeader = sanitizeSingleLine(input.to, 'to');
-  const subjectHeader = sanitizeSingleLine(input.subject, 'subject');
+  const subjectHeader = encodeRfc2047(sanitizeSingleLine(input.subject, 'subject'));
   const normalizedBody = input.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   // RFC 5321 section 4.5.2 dot-stuffing for lines beginning with '.'
   const dotStuffedBody = normalizedBody
@@ -181,9 +186,27 @@ class SmtpConnection {
   }
 
   async upgradeToTls(host: string, timeoutMs: number): Promise<void> {
+    if (this.buffer.length > 0 || this.lines.length > 0) {
+      this.buffer = '';
+      this.lines = [];
+      throw new Error('SMTP_STARTTLS_UNEXPECTED_DATA');
+    }
     const rawSocket = this.socket;
     this.detach(rawSocket);
     const tlsSocket = await new Promise<tls.TLSSocket>((resolve, reject) => {
+      let settled = false;
+      const done = (err: Error | null, sock?: tls.TLSSocket) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (err) {
+          sock?.destroy();
+          rawSocket.destroy();
+          reject(err);
+        } else if (sock) {
+          resolve(sock);
+        }
+      };
       const upgraded = tls.connect(
         {
           socket: rawSocket,
@@ -191,9 +214,12 @@ class SmtpConnection {
           minVersion: 'TLSv1.2',
           rejectUnauthorized: true,
         },
-        () => resolve(upgraded),
+        () => done(null, upgraded),
       );
-      upgraded.once('error', reject);
+      const timer = setTimeout(() => {
+        done(new Error('SMTP_TLS_HANDSHAKE_TIMEOUT'), upgraded);
+      }, timeoutMs);
+      upgraded.once('error', (err) => done(err, upgraded));
     });
     this.socket = tlsSocket;
     this.attach(tlsSocket, timeoutMs);
@@ -243,15 +269,32 @@ async function openSocket(smtp: SmtpConfig): Promise<net.Socket | tls.TLSSocket>
   });
 }
 
-function parseCapabilities(lines: string[]): Set<string> {
-  const caps = new Set<string>();
+interface SmtpCapabilities {
+  starttls: boolean;
+  authMechanisms: Set<string>;
+}
+
+function parseCapabilities(lines: string[]): SmtpCapabilities {
+  let starttls = false;
+  const authMechanisms = new Set<string>();
   for (const line of lines.slice(1)) {
     const body = line.slice(4).trim().toUpperCase();
-    for (const token of body.split(/\s+/)) {
-      if (token) caps.add(token);
+    if (!body) continue;
+    const tokens = body.split(/\s+/);
+    const keyword = tokens[0];
+    if (keyword === 'STARTTLS') {
+      starttls = true;
+    } else if (keyword === 'AUTH') {
+      for (const mech of tokens.slice(1)) {
+        if (mech) authMechanisms.add(mech);
+      }
+    } else if (keyword.startsWith('AUTH=')) {
+      for (const mech of body.slice(5).split(/[\s=]+/)) {
+        if (mech) authMechanisms.add(mech);
+      }
     }
   }
-  return caps;
+  return { starttls, authMechanisms };
 }
 
 /**
@@ -322,10 +365,12 @@ export class SmtpEmailTransport {
       date: new Date(),
     });
 
-    const socket = await openSocket(smtp);
-    const conn = new SmtpConnection(socket, smtp.timeoutMs);
+    let conn: SmtpConnection | null = null;
 
     try {
+      const socket = await openSocket(smtp);
+      conn = new SmtpConnection(socket, smtp.timeoutMs);
+
       const greeting = await conn.readResponse();
       if (greeting.code !== 220) {
         throw new Error(`SMTP_BAD_GREETING_${greeting.code}`);
@@ -335,7 +380,7 @@ export class SmtpEmailTransport {
       let caps = parseCapabilities(ehlo.lines);
 
       if (!smtp.secure && !smtp.allowInsecureLocal) {
-        if (!caps.has('STARTTLS')) {
+        if (!caps.starttls) {
           throw new Error('SMTP_STARTTLS_REQUIRED');
         }
         await conn.command('STARTTLS', [220]);
@@ -345,13 +390,13 @@ export class SmtpEmailTransport {
       }
 
       if (smtp.user && smtp.pass) {
-        if (caps.has('PLAIN')) {
+        if (caps.authMechanisms.has('PLAIN')) {
           const authToken = Buffer.from(
             `\u0000${smtp.user}\u0000${smtp.pass}`,
             'utf8',
           ).toString('base64');
           await conn.command(`AUTH PLAIN ${authToken}`, [235]);
-        } else if (caps.has('LOGIN')) {
+        } else if (caps.authMechanisms.has('LOGIN')) {
           await conn.command('AUTH LOGIN', [334]);
           await conn.command(
             Buffer.from(smtp.user, 'utf8').toString('base64'),
@@ -408,7 +453,7 @@ export class SmtpEmailTransport {
       }
       throw new Error(code);
     } finally {
-      conn.close();
+      conn?.close();
     }
   }
 }

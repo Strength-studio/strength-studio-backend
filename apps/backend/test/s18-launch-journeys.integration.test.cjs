@@ -168,8 +168,8 @@ before(async () => {
   // Grant Staff only CLIENT_CREATE and PAYMENT_RECORD (least-privilege test)
   await db.staffGrant.createMany({
     data: [
-      { userId: users.STAFF.id, permission: 'CLIENT_CREATE', grantedById: users.ADMIN.id },
-      { userId: users.STAFF.id, permission: 'PAYMENT_RECORD', grantedById: users.ADMIN.id },
+      { staffUserId: users.STAFF.id, permission: 'CLIENT_CREATE', changedById: users.ADMIN.id },
+      { staffUserId: users.STAFF.id, permission: 'PAYMENT_RECORD', changedById: users.ADMIN.id },
     ],
   });
 
@@ -513,6 +513,19 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   assert(coach1Clients.items.some((c) => c.id === users.CLIENT.id));
   assert(!coach2Clients.items.some((c) => c.id === users.CLIENT.id));
 
+  // --- Journey 12b (setup): Enable SMTP notifications for CLIENT before booking approval ---
+  await ok(204, base, '/notifications/preferences', {
+    method: 'PUT',
+    token: tokens.CLIENT,
+    key: randomUUID(),
+    body: { locale: 'en', emailEnabled: true },
+  });
+  const prefs = await ok(200, base, '/notifications/preferences', {
+    token: tokens.CLIENT,
+  });
+  assert.equal(prefs.emailDelivery, 'SMTP');
+  assert.equal(prefs.emailEnabled, true);
+
   // --- Journey 6: Booking, Attendance Submission, Admin Verification & Entitlement Deduction ---
   const futureStart = new Date(Date.now() + 3600_000);
   const scheduled = await db.scheduledSession.create({
@@ -714,21 +727,17 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
     `Expected 403/404 for cross-tenant entitlement read, got ${client2EntRead.status}`,
   );
 
-  // --- Journey 12b: SMTP Notification Preferences + Delivery + Bounded Operations Export ---
-  await ok(204, base, '/notifications/preferences', {
-    method: 'PUT',
-    token: tokens.CLIENT,
-    key: randomUUID(),
-    body: { locale: 'en', emailEnabled: true },
-  });
-  const prefs = await ok(200, base, '/notifications/preferences', {
-    token: tokens.CLIENT,
-  });
-  assert.equal(prefs.emailDelivery, 'SMTP');
-  assert.equal(prefs.emailEnabled, true);
-
-  // Trigger a fresh notification event for CLIENT via booking approval or check already-delivered inbox + SMTP
+  // --- Journey 12b: Verify SMTP Notification Delivery + Bounded Operations Export ---
   await worker.runOnce();
+  const clientSmtpNotif = await waitFor(() =>
+    smtpServer.received.find((m) =>
+      m.to.includes(`<${users.CLIENT.normalizedEmail}>`),
+    ),
+  );
+  assert(
+    clientSmtpNotif,
+    'Expected notification email to be delivered to Client via live SMTP',
+  );
   const inbox = await ok(200, base, '/notifications?limit=25', {
     token: tokens.CLIENT,
   });

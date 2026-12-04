@@ -5,7 +5,18 @@ set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-compose.production.yml}"
 ENV_FILE="${ENV_FILE:-/etc/strength-studio/production.env}"
-BACKUP_DIR="${STUDIO_BACKUP_DIR:-/var/backups/strength-studio}"
+
+read_env_var() {
+  local key="$1"
+  if [ -r "$ENV_FILE" ]; then
+    grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r'
+  fi
+}
+
+BACKUP_DIR="${STUDIO_BACKUP_DIR:-$(read_env_var STUDIO_BACKUP_DIR)}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/strength-studio}"
+TLS_CERT_DIR="${PROD_TLS_CERT_DIR:-$(read_env_var PROD_TLS_CERT_DIR)}"
+TLS_CERT_DIR="${TLS_CERT_DIR:-/etc/letsencrypt/live/studio}"
 MAX_DISK_PCT="${MAX_DISK_PCT:-80}"
 MAX_MEM_PCT="${MAX_MEM_PCT:-85}"
 MIN_CERT_DAYS="${MIN_CERT_DAYS:-14}"
@@ -66,7 +77,7 @@ else
 fi
 
 # 6. TLS certificate expiry check (if cert exists)
-CERT_PATH="${PROD_TLS_CERT_DIR:-/etc/letsencrypt/live/studio}/fullchain.pem"
+CERT_PATH="${TLS_CERT_DIR}/fullchain.pem"
 if [ -f "$CERT_PATH" ]; then
   if openssl x509 -checkend $((MIN_CERT_DAYS * 86400)) -noout -in "$CERT_PATH" >/dev/null 2>&1; then
     check_pass "TLS certificate valid for > ${MIN_CERT_DAYS} days"
