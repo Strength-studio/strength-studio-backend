@@ -165,10 +165,10 @@ before(async () => {
     });
   }
 
-  // Grant Staff only CLIENT_CREATE and PAYMENT_RECORD (least-privilege test)
+  // Grant Staff only CLIENT_MANAGE and PAYMENT_RECORD (least-privilege test)
   await db.staffGrant.createMany({
     data: [
-      { staffUserId: users.STAFF.id, permission: 'CLIENT_CREATE', changedById: users.ADMIN.id },
+      { staffUserId: users.STAFF.id, permission: 'CLIENT_MANAGE', changedById: users.ADMIN.id },
       { staffUserId: users.STAFF.id, permission: 'PAYMENT_RECORD', changedById: users.ADMIN.id },
     ],
   });
