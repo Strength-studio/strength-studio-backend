@@ -32,7 +32,13 @@ export function FundingViewer({actorId,initialPurchaseId=''}:{actorId:string;ini
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const [ready, setReady] = useState(false);
   const [activating, setActivating] = useState(false);
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    setReady(true);
+    const trimmed = initialPurchaseId.trim().toLowerCase();
+    if (trimmed && purchaseUuid.test(trimmed)) {
+      void load(trimmed);
+    }
+  }, [initialPurchaseId]);
   const loading = lookup.state === 'loading';
 
   async function load(id: string) {

@@ -23,6 +23,10 @@ RUN DATABASE_URL=postgresql://localhost/unused \
     mkdir -p /tmp/generated-prisma && \
     cp -a "$(node -p "require('node:path').resolve(require.resolve('./apps/backend/node_modules/@prisma/client/package.json'), '../../../.prisma')")" /tmp/generated-prisma/.prisma
 
+FROM builder AS migrator
+USER node
+CMD ["node", "apps/backend/node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "apps/backend/prisma/schema.prisma"]
+
 FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json ./apps/backend/package.json
@@ -32,6 +36,8 @@ RUN cp -a /tmp/generated-prisma/.prisma "$(node -p "require('node:path').resolve
     rm -rf /tmp/generated-prisma
 
 FROM node:22-bookworm-slim AS runtime
+LABEL io.strength-studio.schema="20261204101000_attendance_policy"
+LABEL io.strength-studio.attendance-policy="ABP-v1"
 WORKDIR /app
 ENV NODE_ENV=staging
 ENV API_HOST=0.0.0.0

@@ -1,3 +1,5 @@
+import { AttendancePolicyService } from './attendance-policy/policy.service';
+import { AttendancePolicyController } from './attendance-policy/policy.controller';
 import {OperationsCenter} from './operations-center/operations.service';
 import {OperationsController as CenterController} from './operations-center/operations.controller';
 import {ClientWorkflows} from './client-workflows/client-workflow.service';
@@ -26,7 +28,7 @@ import { Module, ValidationPipe } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { ThrottlerModule } from "@nestjs/throttler";
-import { json } from "express";
+import { json, raw } from "express";
 import helmet from "helmet";
 import { AttendanceController } from "./attendance/attendance.controller";
 import { AttendanceService } from "./attendance/attendance.service";
@@ -62,6 +64,7 @@ import { HealthController } from "./platform/health.controller";
 import { ErrorFilter, requestContext } from "./platform/http";
 import { isTrustedProxyIp } from "./platform/proxy";
 import { SandboxEmailTransport } from "./platform/sandbox-email";
+import { SmtpEmailTransport } from "./platform/smtp-email";
 import { StudioThrottlerGuard } from "./platform/studio-throttler.guard";
 import { ComplimentaryController } from "./purchases/complimentary.controller";
 import { MembershipActivationService } from "./purchases/membership-activation.service";
@@ -82,7 +85,7 @@ export async function createApp(config: Config) {
     {
       module: AppModule,
       imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-      controllers: [CenterController,ClientWorkflowController,NotificationController,
+      controllers: [AttendancePolicyController,CenterController,ClientWorkflowController,NotificationController,
         FinanceController,
         IntegrityController,
         AttendanceQueueController,
@@ -105,9 +108,10 @@ export async function createApp(config: Config) {
         OperationsController,
         MembershipController,
       ],
-      providers: [OperationsCenter,ClientWorkflows,Notifications,
+      providers: [AttendancePolicyService,OperationsCenter,ClientWorkflows,Notifications,
         { provide: CONFIG, useValue: config },
         SandboxEmailTransport,
+        SmtpEmailTransport,
         DeliveryWorkerService,
         FinanceService,
         IntegrityReadService,
@@ -166,6 +170,7 @@ export async function createApp(config: Config) {
           : false,
     }),
   );
+  app.use("/api/v1/attendance-policy/disputes/:id/evidence", raw({type:["image/png","image/jpeg","application/pdf"],limit:"5mb"}));
   app.use(json({ limit: "16kb" }));
   app.useGlobalPipes(
     new ValidationPipe({

@@ -1,3 +1,5 @@
+import 'attendance_policy.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -72,6 +74,7 @@ class _ClientHomeState extends State<ClientHome> {
       if (mounted) setState(() => revision++);
     }
   }
+
   Future<void> execute(String path, Json body) async {
     if (busy) return;
     setState(() {
@@ -173,10 +176,18 @@ class _ClientHomeState extends State<ClientHome> {
     if (blocked) return;
     setState(() => opening = true);
     try {
+      final policy = await api.get('attendance-policy/configuration');
+      if (!mounted) return;
       final body = await showDialog<Json>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => ClientChangeForm(api: api, copy: c, booking: booking),
+        builder: (_) => ClientChangeForm(
+          api: api,
+          copy: c,
+          booking: booking,
+          directCancellation:
+              policy['policy']?['clientCancellation'] == 'DIRECT',
+        ),
       );
       if (body != null && mounted) {
         await execute(
@@ -267,6 +278,20 @@ class _ClientHomeState extends State<ClientHome> {
             ),
           if (busy)
             StudioLoading(label: c.t('Saving request…', 'جارٍ حفظ الطلب…')),
+          StudioButton(
+            label: c.t(
+              'Attendance history and disputes',
+              'سجل الحضور والاعتراضات',
+            ),
+            onPressed: blocked
+                ? null
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => AttendancePolicyScreen(api: api, copy: c),
+                    ),
+                  ),
+          ),
           ...clientContent(),
         ],
       ),
@@ -486,7 +511,10 @@ class _ClientHomeState extends State<ClientHome> {
           ),
         ),
         Text(
-          c.t('Email delivery is paused.', 'إرسال البريد الإلكتروني متوقف.'),
+          c.t(
+            'In-app inbox messages are always available; email notifications follow studio delivery settings.',
+            'إشعارات التطبيق متاحة دائماً؛ وتخضع إشعارات البريد لإعدادات الاستوديو.',
+          ),
           style: Theme.of(context).textTheme.bodySmall,
         ),
         Records(

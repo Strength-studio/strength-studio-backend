@@ -6,6 +6,7 @@ coverage/
 .env.*
 !.env.example
 !.env.staging.example
+!.env.production.example
 *.tsbuildinfo
 
 apps/dashboard/next-env.d.ts

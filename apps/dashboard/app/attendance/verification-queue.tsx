@@ -150,8 +150,8 @@ export function VerificationQueue({ actor }: { actor: Actor }) {
       {busy && <p role="status">Loading…</p>}
       {!enabled && (
         <p>
-          Attendance verification remains closed outside the authorized test
-          instance.
+          Attendance verification remains closed until attendance capture is
+          enabled for this environment.
         </p>
       )}
       {ops.pending && (

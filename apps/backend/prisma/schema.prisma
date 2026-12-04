@@ -51,6 +51,7 @@ enum StaffPermission {
   BOOKING_RESCHEDULE_DECIDE @map("booking.reschedule.decide")
   BOOKING_WAITLIST_PROMOTE  @map("booking.waitlist.promote")
   ATTENDANCE_READ           @map("attendance.read")
+  ATTENDANCE_VERIFY         @map("attendance.verify")
   REPORT_READ               @map("report.read")
   REPORT_EXPORT             @map("report.export")
   AUDIT_READ                @map("audit.read")
@@ -69,6 +70,7 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+  ATTENDANCE_POLICY_EVENT
  REPORT_EXPORTED
  BOOKING_CHANGE_REQUESTED
  BOOKING_CHANGE_DECIDED
@@ -140,6 +142,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+  ATTENDANCE_POLICY_RECORD
  OPERATIONAL_EXPORT
  BOOKING_CHANGE_REQUEST
   NOTIFICATION
@@ -614,7 +617,9 @@ model Booking {
   membership         Membership       @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   // booking_id is unique in SQL. Prisma represents the compound relation as a list.
-  verification AttendanceVerification?
+  currentVerificationId String? @unique @map("current_verification_id") @db.Uuid
+  verification AttendanceVerification? @relation("CurrentVerification", fields:[currentVerificationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  verifications AttendanceVerification[] @relation("VerificationHistory")
   attendanceParticipants AttendanceParticipant[]
 
   @@unique([id, scheduledSessionId], map: "booking_id_scheduled_session_id_key")
@@ -627,6 +632,9 @@ model Booking {
 }
 
 enum AttendanceOutcome {
+  COMPLETED
+  CANCELLED
+  COACH_ABSENT
   ATTENDED
   NO_SHOW
   RETRACTED
@@ -638,6 +646,7 @@ model SessionAttendance {
   scheduledSessionId  String   @id @map("scheduled_session_id") @db.Uuid
   servedCoachId       String   @map("served_coach_id") @db.Uuid
   servedStartsAt      DateTime @map("served_starts_at") @db.Timestamptz(6)
+  servedEndsAt DateTime? @map("served_ends_at") @db.Timestamptz(6)
   servedSessionTypeId String   @map("served_session_type_id") @db.Uuid
   scheduledSession ScheduledSession @relation(fields: [scheduledSessionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   servedCoach CoachProfile @relation(fields: [servedCoachId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
@@ -667,11 +676,14 @@ model AttendanceRevision {
   outcome       AttendanceOutcome
   submittedById String @map("submitted_by_id") @db.Uuid
   submittedAt    DateTime @map("submitted_at") @db.Timestamptz(6)
+  details Json?
+  correctionOfVerificationId String? @map("correction_of_verification_id") @db.Uuid
   participant AttendanceParticipant @relation(fields: [bookingId], references: [bookingId], onDelete: Restrict, onUpdate: NoAction)
   submittedBy User @relation(fields: [submittedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   verification AttendanceVerification?
   reviewDecision AttendanceReviewDecision?
 
+  @@index([correctionOfVerificationId])
   @@unique([bookingId, revision])
     @@index([bookingId], map: "attendance_revision_booking_id_idx")
   @@index([submittedById], map: "attendance_revision_submitted_by_id_idx")
@@ -918,14 +930,17 @@ model MembershipSuspension {
 
 model AttendanceVerification {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId String @unique @map("booking_id") @db.Uuid
+  bookingId String @map("booking_id") @db.Uuid
   revisionId String @unique @map("revision_id") @db.Uuid
   membershipId String @map("membership_id") @db.Uuid
   adminId String @map("admin_id") @db.Uuid
   scheduleRevision Int @map("schedule_revision")
   verifiedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("verified_at") @db.Timestamptz(6)
   policyRef String @map("policy_ref")
-  booking          Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  currentFor Booking? @relation("CurrentVerification")
+  details Json?
+  debitUnits Int? @map("debit_units")
+  booking          Booking            @relation("VerificationHistory", fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   revision AttendanceRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   admin User @relation(fields: [adminId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -933,6 +948,7 @@ model AttendanceVerification {
 
   @@index([membershipId])
   @@index([adminId])
+  @@index([bookingId])
   @@map("attendance_verification")
 }
 
@@ -1353,11 +1369,15 @@ model NotificationPreference {
  userId String @id @map("user_id") @db.Uuid
  locale String @default("en") @db.VarChar(2)
  emailEnabled Boolean @default(false) @map("email_enabled")
+ inAppEnabled Boolean @default(true) @map("in_app_enabled")
+ pushEnabled Boolean @default(false) @map("push_enabled")
+ smsEnabled Boolean @default(false) @map("sms_enabled")
  updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
  @@map("notification_preference")
 }
 
 model BookingChangeRequest {
+ policySnapshot Json? @map("policy_snapshot")
  source Booking @relation("ChangeOriginal",fields:[bookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  client ClientProfile @relation(fields:[clientId],references:[userId],onDelete:Restrict,onUpdate:NoAction)
  targetSession ScheduledSession? @relation(fields:[targetSessionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
@@ -1407,4 +1427,87 @@ model OperationalExport {
  audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
  @@index([actorId,id],map:"operational_export_actor")
  @@map("operational_export")
+}
+
+// Immutable policy versions and workflow events; SQL constrains the scalar references.
+model AttendancePolicyVersion {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ policy Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([actorId])
+ @@index([createdAt(sort:Desc),id(sort:Desc)])
+ @@map("attendance_policy_version")
+}
+model AttendancePolicyEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String? @map("booking_id") @db.Uuid
+ revisionId String? @map("revision_id") @db.Uuid
+ disputeId String? @map("dispute_id") @db.Uuid
+ actorId String? @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ kind String @db.VarChar(40)
+ data Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([bookingId,createdAt,id])
+ @@index([revisionId])
+ @@index([disputeId,createdAt,id])
+ @@index([actorId])
+ @@map("attendance_policy_event")
+}
+model AttendanceDispute {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ verificationId String @map("verification_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ reason String @db.VarChar(40)
+ explanation String @db.VarChar(2000)
+ lateExceptionReason String? @map("late_exception_reason") @db.VarChar(1000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ dueAt DateTime @map("due_at") @db.Timestamptz(6)
+ @@index([bookingId,createdAt,id])
+ @@index([verificationId])
+ @@index([clientId,createdAt,id])
+ @@map("attendance_dispute")
+}
+model AttendanceEvidence {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ disputeId String @map("dispute_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ contentHash String @map("content_hash") @db.VarChar(64)
+ mediaType String @map("media_type") @db.VarChar(40)
+ bytes Int
+ content Bytes @db.ByteA
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([disputeId])
+ @@index([actorId])
+ @@map("attendance_evidence")
+}
+model AttendanceBatch {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ selections Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@index([actorId])
+ @@map("attendance_batch")
+}
+model AttendanceBatchResult {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ batchId String @map("batch_id") @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ result Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([batchId,bookingId])
+ @@index([bookingId])
+ @@map("attendance_batch_result")
+}
+model AttendanceReminder {
+ key String @id @db.VarChar(180)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("attendance_reminder")
 }

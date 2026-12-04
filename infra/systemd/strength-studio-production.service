@@ -1,0 +1,18 @@
+[Unit]
+Description=Strength Studio Production Stack (Hostinger KVM1)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/strength-studio
+ExecStartPre=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env run --rm migrate
+ExecStart=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env up -d --wait --wait-timeout 180 --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env down
+TimeoutStartSec=600
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

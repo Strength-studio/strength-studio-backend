@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { dateTime } from '../../lib/catalog';
 import {
   Actor,
   OperationsNavigation,
@@ -216,7 +217,7 @@ export function MembershipWorkspace({ actor }: { actor: Actor }) {
           )}
           {selected.terminatedAt && (
             <p>
-              Terminated: {new Date(selected.terminatedAt).toLocaleString()}.
+              Terminated: {dateTime(selected.terminatedAt)}.
             </p>
           )}
           <p>
@@ -365,7 +366,7 @@ export function MembershipWorkspace({ actor }: { actor: Actor }) {
                 <li key={event.id}>
                   <p>
                     {event.kind} — revision {event.revision},{' '}
-                    {new Date(event.createdAt).toLocaleString()}, Admin{' '}
+                    {dateTime(event.createdAt)}, Admin{' '}
                     {event.actorId}
                   </p>
                   <p>

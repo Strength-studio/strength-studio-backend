@@ -69,7 +69,7 @@ const reportFields = {
     "TERMINATED",
   ],
   bookings: ["PENDING", "CONFIRMED", "REJECTED", "CANCELLED"],
-  attendance: ["submittedRevisions", "verifiedParticipants"],
+  attendance: ["submittedRevisions", "verifiedParticipants","verificationEvents","verifiedCompletedSessions","verifiedActualDurationMinutes","legacyCompletionsWithoutActualTimes"],
   entitlements: [
     "ledgerUnitsAllStatuses",
     "grantCount",
@@ -133,15 +133,40 @@ function projection(type: string, v: any): any {
         "externalEmail",
         "attendanceCapture",
         "deployment",
+        "operationalEvidence",
         "asOf",
       ]),
+      attendancePolicy: {
+        ...pick(v.attendancePolicy, [
+          "status",
+          "versionId",
+          "evidence",
+          "push",
+          "sms",
+        ]),
+        missingMinimumTypes: (
+          v.attendancePolicy?.missingMinimumTypes ?? []
+        ).map((t: any) => pick(t, ["id", "name"])),
+      },
       migration: pick(v.migration, [
         "expectedMigration",
         "expectedApplied",
         "unfinishedMigrations",
         "requiredTablesPresent",
       ]),
-      backup: pick(v.backup, ["status", "lastVerifiedProductionRestore"]),
+      backup: pick(v.backup, [
+        "status",
+        "lastVerifiedProductionRestore",
+        "operatorReportedRestoreAt",
+        "evidence",
+      ]),
+      worker: pick(v.worker, [
+        "running",
+        "stopping",
+        "ticks",
+        "lastTickAt",
+        "errors",
+      ]),
     };
   return {
     ...pick(v, ["nextCursor", "asOf", "businessDate"]),
@@ -234,7 +259,8 @@ export async function operationsCenterRelay(r: NextRequest, p: string[]) {
           { code: "UNAUTHENTICATED" },
           identity.status === 401 ? 401 : 503,
         );
-      if (identity.actor.role !== "ADMIN") return reply({ code: "FORBIDDEN" }, 403);
+      if (identity.actor.role !== "ADMIN")
+        return reply({ code: "FORBIDDEN" }, 403);
       if (r.headers.get("x-studio-actor") !== identity.actor.id)
         return reply({ code: "ACTOR_CHANGED" }, 403);
       const key = r.headers.get("idempotency-key") ?? "";

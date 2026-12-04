@@ -1,5 +1,7 @@
 const isStagingOrProd =
-  process.env.APP_ENV === 'staging' || process.env.APP_ENV === 'production';
+  process.env.NODE_ENV === 'production' ||
+  process.env.APP_ENV === 'staging' ||
+  process.env.APP_ENV === 'production';
 
 const csp = [
   "default-src 'self'",
@@ -7,7 +9,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  "connect-src 'self' ws: wss:",
+  isStagingOrProd ? "connect-src 'self'" : "connect-src 'self' ws: wss:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -47,6 +49,7 @@ const nextConfig = {
         source: '/api/:path*',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
+      {source:'/api/studio/v1/attendance-policy/evidence/:id',headers:[{key:'Cache-Control',value:'private, no-store'},{key:'Content-Security-Policy',value:"sandbox; default-src 'none'"}]},
     ];
   },
 };

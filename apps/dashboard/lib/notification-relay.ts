@@ -20,7 +20,7 @@ function fields(p: string[], method: string): string[] | null {
   )
     return [];
   if (method === 'POST' && p.length === 2 && p[1] === 'preferences')
-    return ['locale', 'emailEnabled'];
+    return ['locale', 'emailEnabled','inAppEnabled','pushEnabled','smsEnabled'];
   if (method === 'POST' && p.length === 3 && uuid.test(p[1]))
     return p[2] === 'read'
       ? ['read']
@@ -42,7 +42,7 @@ const safe = [
   'nextCursor',
   'unreadCount',
   'locale',
-  'emailEnabled',
+  'emailEnabled','inAppEnabled','pushEnabled','smsEnabled','pushDelivery','smsDelivery',
   'emailDelivery',
   'policy',
   'mandatoryCategoriesConfigured',

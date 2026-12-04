@@ -1,6 +1,511 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/attendance-policy/configuration": {
+      "get": {
+        "operationId": "AttendancePolicyController_configuration",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      },
+      "post": {
+        "operationId": "AttendancePolicyController_configure",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/queue": {
+      "get": {
+        "operationId": "AttendancePolicyController_queue",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/history": {
+      "get": {
+        "operationId": "AttendancePolicyController_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/history/{bookingId}": {
+      "get": {
+        "operationId": "AttendancePolicyController_record",
+        "parameters": [
+          {
+            "name": "bookingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/submissions": {
+      "post": {
+        "operationId": "AttendancePolicyController_submit",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/reviews": {
+      "post": {
+        "operationId": "AttendancePolicyController_review",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/verifications": {
+      "post": {
+        "operationId": "AttendancePolicyController_verify",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/disputes": {
+      "get": {
+        "operationId": "AttendancePolicyController_disputes",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      },
+      "post": {
+        "operationId": "AttendancePolicyController_dispute",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/disputes/{id}/actions": {
+      "post": {
+        "operationId": "AttendancePolicyController_action",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/batches": {
+      "post": {
+        "operationId": "AttendancePolicyController_preview",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/batches/{id}": {
+      "get": {
+        "operationId": "AttendancePolicyController_batch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/batches/{id}/execute": {
+      "post": {
+        "operationId": "AttendancePolicyController_execute",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/disputes/{id}/evidence": {
+      "post": {
+        "operationId": "AttendancePolicyController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Buffer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
+    "/api/v1/attendance-policy/evidence/{id}": {
+      "get": {
+        "operationId": "AttendancePolicyController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Attendance policy"
+        ]
+      }
+    },
     "/api/v1/operations/queues": {
       "get": {
         "operationId": "OperationsController_queues",
@@ -5563,7 +6068,7 @@
             "bearer": []
           }
         ],
-        "summary": "Read the confirmed roster and submitted attendance (Admin or assigned Coach)",
+        "summary": "Read the roster and submitted attendance (authorized reviewer or assigned Coach)",
         "tags": [
           "Attendance"
         ]
@@ -5721,7 +6226,7 @@
     },
     "/api/v1/attendance/sessions/{sessionId}/participants/{bookingId}/reaffirm": {
       "post": {
-        "description": "Appends an immutable revision with the selected attendance outcome. Production capture remains gated.",
+        "description": "Appends approved attendance fields while retaining every previous revision.",
         "operationId": "AttendanceController_reaffirm",
         "parameters": [
           {
@@ -5786,7 +6291,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reaffirm ATTENDED, NO_SHOW, or RETRACTED after reviewing the latest return reason (assigned Coach only)",
+        "summary": "Correct and resubmit after reviewing the exact latest return (assigned Coach only)",
         "tags": [
           "Attendance"
         ]
@@ -5858,7 +6363,7 @@
             "bearer": []
           }
         ],
-        "summary": "Verify the latest attendance revision; debit its exact Membership only for ATTENDED (Admin, test capture only)",
+        "summary": "Verify the latest eligible revision under the captured policy (Admin or ATTENDANCE_VERIFY Staff)",
         "tags": [
           "Attendance"
         ]
@@ -5866,7 +6371,7 @@
     },
     "/api/v1/attendance/sessions/{sessionId}/submit": {
       "post": {
-        "description": "Requires database time at or after scheduled start. Production capture remains gated pending the O-09 deadline.",
+        "description": "Requires database time on or after scheduled start and approved outcome-specific evidence. Late submissions need a reason and separate Admin approval.",
         "operationId": "AttendanceController_submit",
         "parameters": [
           {
@@ -7163,6 +7668,10 @@
       }
     },
     "schemas": {
+      "Buffer": {
+        "type": "object",
+        "properties": {}
+      },
       "ExportDto": {
         "type": "object",
         "properties": {
@@ -8217,6 +8726,9 @@
           "outcome": {
             "type": "string",
             "enum": [
+              "COMPLETED",
+              "CANCELLED",
+              "COACH_ABSENT",
               "ATTENDED",
               "NO_SHOW",
               "RETRACTED"
@@ -10373,6 +10885,9 @@
           "outcome": {
             "type": "string",
             "enum": [
+              "COMPLETED",
+              "CANCELLED",
+              "COACH_ABSENT",
               "ATTENDED",
               "NO_SHOW",
               "RETRACTED"
@@ -10407,6 +10922,19 @@
       "AttendanceDetailDto": {
         "type": "object",
         "properties": {
+          "submissionDeadline": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submissionOverdue": {
+            "type": "boolean"
+          },
+          "attendancePolicy": {
+            "type": "string",
+            "enum": [
+              "ABP-v1"
+            ]
+          },
           "session": {
             "$ref": "#/components/schemas/AttendanceSessionDto"
           },
@@ -10436,6 +10964,9 @@
           }
         },
         "required": [
+          "submissionDeadline",
+          "submissionOverdue",
+          "attendancePolicy",
           "session",
           "serverTime",
           "submissionEnabled",
@@ -10448,6 +10979,9 @@
       "AttendanceHistoryItemDto": {
         "type": "object",
         "properties": {
+          "details": {
+            "type": "object"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -10458,6 +10992,9 @@
           "outcome": {
             "type": "string",
             "enum": [
+              "COMPLETED",
+              "CANCELLED",
+              "COACH_ABSENT",
               "ATTENDED",
               "NO_SHOW",
               "RETRACTED"
@@ -10580,6 +11117,9 @@
           "outcome": {
             "type": "string",
             "enum": [
+              "COMPLETED",
+              "CANCELLED",
+              "COACH_ABSENT",
               "ATTENDED",
               "NO_SHOW",
               "RETRACTED"
@@ -10633,8 +11173,10 @@
           "outcome": {
             "type": "string",
             "enum": [
-              "ATTENDED",
-              "NO_SHOW"
+              "COMPLETED",
+              "NO_SHOW",
+              "CANCELLED",
+              "COACH_ABSENT"
             ]
           }
         },

@@ -5,7 +5,7 @@ import { Database, databaseTime } from '../platform/database';
 import { lockIdentity } from '../identity/session.service';
 import { unseal } from './security';
 
-export type VerificationEmail = { to: string; url: string; subject: string; text: string };
+export type VerificationEmail = { deliveryId?: string; to: string; url: string; subject: string; text: string };
 export interface VerificationTransport { send(message: VerificationEmail): Promise<void>; }
 export class FakeVerificationTransport implements VerificationTransport {
   readonly messages: VerificationEmail[] = [];
@@ -18,10 +18,10 @@ export class FakeVerificationTransport implements VerificationTransport {
 export class OnboardingDeliveryService {
   constructor(private readonly db: Database, @Inject(CONFIG) private readonly config: Config) {}
 
-  async dispatch(transport: VerificationTransport, limit = 10) {
+  async dispatch(transport: VerificationTransport, limit = 10, shouldContinue: () => boolean = () => true) {
     if (!this.config.onboardingKey) throw new Error('Onboarding delivery key unavailable');
     let processed = 0;
-    for (let i = 0; i < Math.min(limit, 100); i++) {
+    for (let i = 0; i < Math.min(limit, 100) && shouldContinue(); i++) {
       const now = await databaseTime(this.db);
       const candidate = await this.db.onboardingDelivery.findFirst({
         where: { acceptedAt: null, failedAt: null, availableAt: { lte: now },
@@ -51,7 +51,7 @@ export class OnboardingDeliveryService {
       let success = false;
       try {
         const message = unseal<VerificationEmail>(this.config.onboardingKey, claimed.challengeId, claimed.ciphertext!);
-        await transport.send(message); success = true;
+        await transport.send({ ...message, deliveryId: claimed.id }); success = true;
       } catch { /* Provider exceptions and their potentially secret-bearing text never enter logs. */ }
       await this.db.command(async tx => {
         await lockIdentity(tx, candidate.challenge.userId, undefined, { targetUser: candidate.challenge.userId });

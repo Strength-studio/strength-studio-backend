@@ -28,6 +28,28 @@ export interface StagingConfig {
   worker: StagingWorkerConfig;
 }
 
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user?: string;
+  pass?: string;
+  from: string;
+  heloDomain: string;
+  timeoutMs: number;
+  allowInsecureLocal: boolean;
+  logEvents: boolean;
+}
+
+export interface ProductionConfig {
+  attendanceEnabled: boolean;
+  notificationsEnabled: boolean;
+  worker: StagingWorkerConfig;
+  smtp?: SmtpConfig;
+  backupVerifiedAt?: string;
+  deploymentAuthorized: boolean;
+}
+
 export interface Config {
   appEnv?: AppEnv;
   // Set directly by isolated test harnesses; no environment production enable switch.
@@ -43,6 +65,7 @@ export interface Config {
   attendanceCaptureForTesting?: true;
   trustedProxies?: TrustedProxyRule[];
   staging?: StagingConfig;
+  production?: ProductionConfig;
 }
 
 const VALID_APP_ENVS: readonly AppEnv[] = [
@@ -136,7 +159,9 @@ function resolveAppEnv(env: NodeJS.ProcessEnv): AppEnv {
 }
 
 export function isAttendanceEnabled(config: Config): boolean {
-  if (config.appEnv === 'production') return false;
+  if (config.appEnv === 'production') {
+    return config.production?.attendanceEnabled === true;
+  }
   return (
     config.attendanceCaptureForTesting === true ||
     (config.appEnv === 'staging' &&
@@ -145,7 +170,9 @@ export function isAttendanceEnabled(config: Config): boolean {
 }
 
 export function isNotificationDispatchEnabled(config: Config): boolean {
-  if (config.appEnv === 'production') return false;
+  if (config.appEnv === 'production') {
+    return config.production?.notificationsEnabled === true;
+  }
   return (
     config.notificationsForTesting === true ||
     (config.appEnv === 'staging' &&
@@ -159,9 +186,18 @@ export function isSandboxEmailEnabled(config: Config): boolean {
   return mode === 'memory' || mode === 'file';
 }
 
+export function isSmtpEmailEnabled(config: Config): boolean {
+  return config.appEnv === 'production' && Boolean(config.production?.smtp);
+}
+
 export function isDeliveryWorkerEnabled(config: Config): boolean {
-  if (config.appEnv !== 'staging') return false;
-  return config.staging?.worker.enabled === true;
+  if (config.appEnv === 'production') {
+    return config.production?.worker.enabled === true;
+  }
+  if (config.appEnv === 'staging') {
+    return config.staging?.worker.enabled === true;
+  }
+  return false;
 }
 
 export function assertConfigSafeForRuntime(config: Config): void {
@@ -173,6 +209,15 @@ export function assertConfigSafeForRuntime(config: Config): void {
     (staging?.emailSandbox.mode !== undefined &&
       staging.emailSandbox.mode !== 'disabled');
 
+  const production = config.production;
+  const hasProductionFlags =
+    production?.attendanceEnabled === true ||
+    production?.notificationsEnabled === true ||
+    production?.worker.enabled === true ||
+    Boolean(production?.smtp) ||
+    production?.deploymentAuthorized === true ||
+    Boolean(production?.backupVerifiedAt);
+
   if (config.appEnv === 'production') {
     if (
       config.attendanceCaptureForTesting ||
@@ -183,7 +228,23 @@ export function assertConfigSafeForRuntime(config: Config): void {
         'Staging or test workflow switches cannot be enabled when APP_ENV=production',
       );
     }
+    if (
+      production?.smtp?.allowInsecureLocal &&
+      !['127.0.0.1', 'localhost', '::1'].includes(
+        production.smtp.host.toLowerCase(),
+      )
+    ) {
+      throw new Error(
+        'SMTP_ALLOW_INSECURE_LOCAL is only permitted for loopback SMTP_HOST',
+      );
+    }
     return;
+  }
+
+  if (hasProductionFlags) {
+    throw new Error(
+      'Production workflow switches require APP_ENV=production',
+    );
   }
 
   if (config.appEnv !== 'staging' && hasStagingFlags) {
@@ -266,14 +327,22 @@ export function loadConfig(env = process.env): Config {
   const trustedProxies = parseTrustedProxies(env.TRUSTED_PROXIES);
 
   const emailTransport = env.EMAIL_TRANSPORT?.trim();
-  if (emailTransport && !['disabled', 'sandbox'].includes(emailTransport)) {
+  if (
+    emailTransport &&
+    !['disabled', 'sandbox', 'smtp'].includes(emailTransport)
+  ) {
     throw new Error(
-      'Unsupported EMAIL_TRANSPORT; only disabled or sandbox is permitted',
+      'Unsupported EMAIL_TRANSPORT; only disabled, sandbox, or smtp is permitted',
     );
   }
   if (emailTransport === 'sandbox' && appEnv !== 'staging') {
     throw new Error(
       'EMAIL_TRANSPORT=sandbox is only allowed when APP_ENV=staging',
+    );
+  }
+  if (emailTransport === 'smtp' && appEnv !== 'production') {
+    throw new Error(
+      'EMAIL_TRANSPORT=smtp is only allowed when APP_ENV=production',
     );
   }
 
@@ -402,6 +471,196 @@ export function loadConfig(env = process.env): Config {
     }
   }
 
+  const prodAttendanceEnabled = parseBooleanFlag(
+    'PRODUCTION_ATTENDANCE_ENABLED',
+    env.PRODUCTION_ATTENDANCE_ENABLED,
+  );
+  const prodNotificationsEnabled = parseBooleanFlag(
+    'PRODUCTION_NOTIFICATIONS_ENABLED',
+    env.PRODUCTION_NOTIFICATIONS_ENABLED,
+  );
+  const prodWorkerEnabled = parseBooleanFlag(
+    'PRODUCTION_WORKERS_ENABLED',
+    env.PRODUCTION_WORKERS_ENABLED,
+  );
+  const prodDeploymentAuthorized = parseBooleanFlag(
+    'PRODUCTION_DEPLOYMENT_AUTHORIZED',
+    env.PRODUCTION_DEPLOYMENT_AUTHORIZED,
+  );
+  const prodBackupVerifiedAtRaw = env.PRODUCTION_BACKUP_VERIFIED_AT?.trim();
+  const smtpHostRaw = env.SMTP_HOST?.trim();
+  const emailFromRaw = env.EMAIL_FROM?.trim();
+
+  if (appEnv !== 'production') {
+    if (prodAttendanceEnabled) {
+      throw new Error(
+        'PRODUCTION_ATTENDANCE_ENABLED is only allowed when APP_ENV=production',
+      );
+    }
+    if (prodNotificationsEnabled) {
+      throw new Error(
+        'PRODUCTION_NOTIFICATIONS_ENABLED is only allowed when APP_ENV=production',
+      );
+    }
+    if (prodWorkerEnabled) {
+      throw new Error(
+        'PRODUCTION_WORKERS_ENABLED is only allowed when APP_ENV=production',
+      );
+    }
+    if (prodDeploymentAuthorized) {
+      throw new Error(
+        'PRODUCTION_DEPLOYMENT_AUTHORIZED is only allowed when APP_ENV=production',
+      );
+    }
+    if (prodBackupVerifiedAtRaw) {
+      throw new Error(
+        'PRODUCTION_BACKUP_VERIFIED_AT is only allowed when APP_ENV=production',
+      );
+    }
+    if (
+      smtpHostRaw ||
+      emailFromRaw ||
+      env.SMTP_USER?.trim() ||
+      env.SMTP_PASS ||
+      env.SMTP_ALLOW_INSECURE_LOCAL?.trim() ||
+      env.SMTP_HELO_DOMAIN?.trim()
+    ) {
+      throw new Error(
+        'SMTP configuration is only allowed when APP_ENV=production',
+      );
+    }
+  }
+
+  let prodBackupVerifiedAt: string | undefined;
+  if (prodBackupVerifiedAtRaw) {
+    const parsedDate = new Date(prodBackupVerifiedAtRaw);
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+        prodBackupVerifiedAtRaw,
+      ) ||
+      Number.isNaN(parsedDate.valueOf())
+    ) {
+      throw new Error(
+        'PRODUCTION_BACKUP_VERIFIED_AT must be a valid ISO-8601 timestamp',
+      );
+    }
+    prodBackupVerifiedAt = parsedDate.toISOString();
+  }
+
+  const prodIntervalMs = parseBoundedInt(
+    'PRODUCTION_WORKER_INTERVAL_MS',
+    env.PRODUCTION_WORKER_INTERVAL_MS,
+    5000,
+    100,
+    300_000,
+  );
+  const prodBatchSize = parseBoundedInt(
+    'PRODUCTION_WORKER_BATCH_SIZE',
+    env.PRODUCTION_WORKER_BATCH_SIZE,
+    25,
+    1,
+    50,
+  );
+  const prodConcurrency = parseBoundedInt(
+    'PRODUCTION_WORKER_CONCURRENCY',
+    env.PRODUCTION_WORKER_CONCURRENCY,
+    2,
+    1,
+    4,
+  );
+
+  let smtp: SmtpConfig | undefined;
+  if (emailTransport === 'smtp') {
+    if (
+      !smtpHostRaw ||
+      /[\s\r\n/\\]/.test(smtpHostRaw) ||
+      smtpHostRaw.length > 255
+    ) {
+      throw new Error('SMTP_HOST is required when EMAIL_TRANSPORT=smtp');
+    }
+    const smtpSecure = parseBooleanFlag('SMTP_SECURE', env.SMTP_SECURE);
+    const smtpPort = parseBoundedInt(
+      'SMTP_PORT',
+      env.SMTP_PORT,
+      smtpSecure ? 465 : 587,
+      1,
+      65535,
+    );
+    const allowInsecureLocal = parseBooleanFlag(
+      'SMTP_ALLOW_INSECURE_LOCAL',
+      env.SMTP_ALLOW_INSECURE_LOCAL,
+    );
+    const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(
+      smtpHostRaw.toLowerCase(),
+    );
+    if (allowInsecureLocal && !isLoopback) {
+      throw new Error(
+        'SMTP_ALLOW_INSECURE_LOCAL is only permitted for loopback SMTP_HOST',
+      );
+    }
+    if (
+      !emailFromRaw ||
+      /[\r\n\0]/.test(emailFromRaw) ||
+      !/^([^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|[^<>]+<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>)$/.test(
+        emailFromRaw,
+      )
+    ) {
+      throw new Error(
+        'EMAIL_FROM must be a valid email address when EMAIL_TRANSPORT=smtp',
+      );
+    }
+    const smtpUser = env.SMTP_USER?.trim() || undefined;
+    const smtpPass = env.SMTP_PASS || undefined;
+    if ((smtpUser && !smtpPass) || (!smtpUser && smtpPass)) {
+      throw new Error('SMTP_USER and SMTP_PASS must be provided together');
+    }
+    if (!allowInsecureLocal && (!smtpUser || !smtpPass)) {
+      throw new Error(
+        'SMTP_USER and SMTP_PASS are required for non-loopback SMTP_HOST',
+      );
+    }
+    const fromAddrMatch = emailFromRaw.match(/<([^<>]+)>$/);
+    const fromAddr = fromAddrMatch ? fromAddrMatch[1] : emailFromRaw;
+    const derivedHelo = fromAddr.slice(fromAddr.lastIndexOf('@') + 1).toLowerCase();
+    const heloDomain = (env.SMTP_HELO_DOMAIN?.trim() || derivedHelo).toLowerCase();
+    if (!DOMAIN_ENTRY.test(heloDomain) || heloDomain.startsWith('.')) {
+      throw new Error('SMTP_HELO_DOMAIN must be a valid hostname');
+    }
+    const timeoutMs = parseBoundedInt(
+      'SMTP_TIMEOUT_MS',
+      env.SMTP_TIMEOUT_MS,
+      10_000,
+      1000,
+      30_000,
+    );
+    const smtpLogEvents =
+      env.SMTP_LOG_EVENTS === undefined || env.SMTP_LOG_EVENTS === ''
+        ? true
+        : parseBooleanFlag('SMTP_LOG_EVENTS', env.SMTP_LOG_EVENTS);
+
+    smtp = {
+      host: smtpHostRaw,
+      port: smtpPort,
+      secure: smtpSecure,
+      ...(smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : {}),
+      from: emailFromRaw,
+      heloDomain,
+      timeoutMs,
+      allowInsecureLocal,
+      logEvents: smtpLogEvents,
+    };
+  }
+
+  if (prodWorkerEnabled) {
+    const canDispatchOnboardingOrRecovery =
+      Boolean(smtp) && Boolean(onboardingKey);
+    if (!prodNotificationsEnabled && !canDispatchOnboardingOrRecovery) {
+      throw new Error(
+        'PRODUCTION_WORKERS_ENABLED requires PRODUCTION_NOTIFICATIONS_ENABLED=true or EMAIL_TRANSPORT=smtp with ONBOARDING_DELIVERY_KEY',
+      );
+    }
+  }
+
   const config: Config = {
     appEnv,
     onboardingKey: onboardingKey ? Buffer.from(onboardingKey, 'hex') : undefined,
@@ -429,6 +688,25 @@ export function loadConfig(env = process.env): Config {
         concurrency,
       },
     },
+    ...(appEnv === 'production'
+      ? {
+          production: {
+            attendanceEnabled: prodAttendanceEnabled,
+            notificationsEnabled: prodNotificationsEnabled,
+            worker: {
+              enabled: prodWorkerEnabled,
+              intervalMs: prodIntervalMs,
+              batchSize: prodBatchSize,
+              concurrency: prodConcurrency,
+            },
+            ...(smtp ? { smtp } : {}),
+            ...(prodBackupVerifiedAt
+              ? { backupVerifiedAt: prodBackupVerifiedAt }
+              : {}),
+            deploymentAuthorized: prodDeploymentAuthorized,
+          },
+        }
+      : {}),
   };
 
   assertConfigSafeForRuntime(config);

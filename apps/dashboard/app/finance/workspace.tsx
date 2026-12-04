@@ -9,6 +9,7 @@ type Installment = {
   effectiveDueOn: string;
   dueRevision: number;
   scheduledAmount: string;
+  obligationAmount?: string;
   paidAmount: string;
   outstandingAmount: string;
   status: string;
@@ -43,6 +44,15 @@ type Detail = Purchase & {
     installmentId: string | null;
     createdAt: string;
   }[];
+  settlementAdjustments?: {
+    id: string;
+    kind: string;
+    amount: string;
+    installmentId?: string | null;
+    reason?: string | null;
+    createdAt: string;
+  }[];
+  settlementAdjustmentsHasMore?: boolean;
   nextCursor: string | null;
 };
 export function FinanceWorkspace({ actor }: { actor: Actor }) {
@@ -242,8 +252,13 @@ export function FinanceWorkspace({ actor }: { actor: Actor }) {
                     {i.effectiveDueOn}
                   </p>
                   <p>
-                    Scheduled {i.scheduledAmount} · Paid {i.paidAmount} ·
-                    Outstanding {i.outstandingAmount} SAR
+                    Scheduled {i.scheduledAmount}
+                    {i.obligationAmount &&
+                      i.obligationAmount !== i.scheduledAmount && (
+                        <> · Obligation {i.obligationAmount}</>
+                      )}{" "}
+                    · Paid {i.paidAmount} · Outstanding {i.outstandingAmount}{" "}
+                    SAR
                   </p>
                   {i.dueHistory.length > 0 && (
                     <ul>
@@ -303,6 +318,27 @@ export function FinanceWorkspace({ actor }: { actor: Actor }) {
               Load earlier allocations
             </button>
           )}
+          {detail.settlementAdjustments &&
+            detail.settlementAdjustments.length > 0 && (
+              <>
+                <h3>Settlement adjustments</h3>
+                <ul>
+                  {detail.settlementAdjustments.map((adj) => (
+                    <li key={adj.id}>
+                      {adj.kind} · {adj.amount} SAR · {dateTime(adj.createdAt)}
+                      {adj.reason ? " · " + adj.reason : ""}
+                    </li>
+                  ))}
+                </ul>
+                {detail.settlementAdjustmentsHasMore && (
+                  <p>
+                    Additional settlement adjustments exist. Review complete
+                    history in{" "}
+                    <a href="/financial-integrity">Financial integrity</a>.
+                  </p>
+                )}
+              </>
+            )}
           {admin && !detail.requiresReview && (
             <ReceiptAndAllocation
               key={detail.id}

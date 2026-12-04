@@ -33,7 +33,7 @@ export default function Home() {
       if (navigator.locks) await navigator.locks.request('strength-studio-session', operation);
       else await operation();
     } catch {
-      setMessage('Could not complete the request. Check the local services and try again.');
+      setMessage('Could not complete the request. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -93,7 +93,7 @@ export default function Home() {
         <a className="button secondary" href="/notifications">My notifications</a>
         <p className="muted">Signed in as {account.email} ({account.role}).
           {account.role !== 'COACH' && ' This account has no catalog management workspace.'}</p>
-        {account.role === 'CLIENT' && <a className="button secondary" href="/profile">My profile</a>}
+        {account.role === 'CLIENT' && <><a className="button secondary" href="/profile">My profile</a><a className="button secondary" href="/attendance">Attendance history and disputes</a></>}
         {account.role === 'CLIENT' && <><a className="button secondary" href="/booking-workflows">My bookings and requests</a><a className="button secondary" href="/entitlements">My memberships and sessions</a><a className="button secondary" href="/finance">My payments and installments</a><a className="button secondary" href="/financial-integrity">My credit and refunds</a></>}
         {account.role === 'COACH' && <a className="button secondary" href="/my-clients">My Clients</a>}
         {account.role === 'COACH' && <a className="button primary" href="/attendance">Attendance</a>}
@@ -103,9 +103,11 @@ export default function Home() {
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         <button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Sign in'}</button>
       </form>}
-      <button className="button quiet" type="button" disabled={busy} onClick={() => sessionAction('refresh')}>Restore existing session</button>
-      <a href="/register">Create a Client account</a>
-      <a href="/recover">Recover your account</a>
+      {!account && <>
+        <button className="button quiet" type="button" disabled={busy} onClick={() => sessionAction('refresh')}>Restore existing session</button>
+        <a href="/register">Create a Client account</a>
+        <a href="/recover">Recover your account</a>
+      </>}
       {message && <p className="muted" role="status">{message}</p>}
     </section>
   </main>;

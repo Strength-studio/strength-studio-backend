@@ -468,6 +468,60 @@ class RehearsalPolicyTests(unittest.TestCase):
                 actual_sha = hashlib.sha256(Path(res['archive']).read_bytes()).hexdigest()
                 self.assertEqual(manifest['sha256'], actual_sha)
 
+    def test_s18_production_scope_triple_gate_and_guardrails(self):
+        # Missing STUDIO_BACKUP_PRODUCTION_CONFIRMED=true is refused
+        with patch.dict(
+            os.environ,
+            {
+                'STUDIO_BACKUP_SCOPE': 'production',
+                'APP_ENV': 'production',
+                'STUDIO_BACKUP_PRODUCTION_CONFIRMED': '',
+                'STUDIO_BACKUP_EXPECTED_DB': 'strength_studio',
+                'STUDIO_BACKUP_DATABASE_URL': 'postgresql://u:p@172.29.0.2:5432/strength_studio',
+            },
+            clear=False,
+        ):
+            with self.assertRaises(ValueError):
+                source_env()
+
+        # Non-production DB names (staging/test) or mismatched DB names are refused in production scope
+        for bad_db, bad_url in [
+            ('strength_studio_staging', 'postgresql://u:p@172.29.0.2/strength_studio_staging'),
+            ('studio_test_1', 'postgresql://u:p@172.29.0.2/studio_test_1'),
+            ('strength_studio', 'postgresql://u:p@172.29.0.2/other_db'),
+            ('strength_studio', 'postgresql://u:p@db.remote.example/strength_studio'),
+        ]:
+            with patch.dict(
+                os.environ,
+                {
+                    'STUDIO_BACKUP_SCOPE': 'production',
+                    'APP_ENV': 'production',
+                    'STUDIO_BACKUP_PRODUCTION_CONFIRMED': 'true',
+                    'STUDIO_BACKUP_EXPECTED_DB': bad_db,
+                    'STUDIO_BACKUP_DATABASE_URL': bad_url,
+                },
+                clear=False,
+            ):
+                with self.assertRaises(ValueError):
+                    source_env()
+
+        # Triple-gated production scope on private Docker bridge succeeds
+        with patch.dict(
+            os.environ,
+            {
+                'STUDIO_BACKUP_SCOPE': 'production',
+                'APP_ENV': 'production',
+                'STUDIO_BACKUP_PRODUCTION_CONFIRMED': 'true',
+                'STUDIO_BACKUP_EXPECTED_DB': 'strength_studio',
+                'STUDIO_BACKUP_DATABASE_URL': 'postgresql://u:p@172.29.0.129:5432/strength_studio',
+            },
+            clear=False,
+        ):
+            env, name = source_env()
+            self.assertEqual(name, 'strength_studio')
+            self.assertEqual(env['PGDATABASE'], 'strength_studio')
+            self.assertEqual(env['PGAPPNAME'], 'studio-backup-production')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -73,6 +73,7 @@ async function setupCatalogAndClient({ sessions = 4, price = '200.00', complimen
   });
   assert.equal(stRes.status, 201, JSON.stringify(stRes.body));
   const sessionTypeId = stRes.body.sessionTypeId;
+  await configureAttendance(sessionTypeId);
 
   const setRes = await req(`/scheduling/settings/${sessionTypeId}`, {
     method: 'PATCH',
@@ -347,7 +348,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
         key: randomUUID(),
         body: {
           expectedScheduleRevision: 1,
-          entries: [{ bookingId: bookings[0], expectedRevision: 0, outcome: 'ATTENDED' }],
+          entries: [{ bookingId: bookings[0], expectedRevision: 0, ...(await completed(s1Id)) }],
         },
       })
     ).status,
@@ -361,7 +362,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
         key: randomUUID(),
         body: {
           expectedScheduleRevision: 1,
-          entries: [{ bookingId: bookings[1], expectedRevision: 0, outcome: 'NO_SHOW' }],
+          entries: [{ bookingId: bookings[1], expectedRevision: 0, outcome:'NO_SHOW',noShowConfirmed:true }],
         },
       })
     ).status,
@@ -375,7 +376,7 @@ test('F-06 & F-14 & F-21: NO_SHOW/RETRACTED outcomes (0-debit), verified booking
         key: randomUUID(),
         body: {
           expectedScheduleRevision: 1,
-          entries: [{ bookingId: bookings[2], expectedRevision: 0, outcome: 'ATTENDED' }],
+          entries: [{ bookingId: bookings[2], expectedRevision: 0, ...(await completed(s3Id)) }],
         },
       })
     ).status,
@@ -511,7 +512,7 @@ test('F-07: Day N+1 attendance verification succeeds after membership expiry and
         key: randomUUID(),
         body: {
           expectedScheduleRevision: 1,
-          entries: [{ bookingId: booking.id, expectedRevision: 0, outcome: 'ATTENDED' }],
+          entries: [{ bookingId: booking.id, expectedRevision: 0, ...(await completed(session.id)) }],
         },
       })
     ).status,
@@ -1047,3 +1048,9 @@ test('F-16: Database hardening enforces studio_api column UPDATE limits, staff_p
     /notification_outbox_lease_strict_check/i,
   );
 });
+
+async function configureAttendance(sessionTypeId){
+ const current=await req('/attendance-policy/configuration',{access:tokens.admin.accessToken});assert.equal(current.status,200);
+ const saved=await req('/attendance-policy/configuration',{method:'POST',access:tokens.admin.accessToken,key:randomUUID(),body:{policy:{...current.body.policy,minimumMinutes:{...current.body.policy.minimumMinutes,[sessionTypeId]:20}},reason:'Approved policy fixture'}});assert.equal(saved.status,201,JSON.stringify(saved.body));
+}
+async function completed(sessionId){const s=await db.scheduledSession.findUniqueOrThrow({where:{id:sessionId}});return {outcome:'COMPLETED',actualStart:s.startsAt.toISOString(),actualEnd:s.endsAt.toISOString()};}

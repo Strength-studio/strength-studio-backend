@@ -1,3 +1,5 @@
+import 'attendance_policy.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -73,6 +75,7 @@ class _CoachHomeState extends State<CoachHome> {
       if (mounted) setState(() => revision++);
     }
   }
+
   Future<void> command(String path, Json body) async {
     if (busy) return;
     setState(() {
@@ -333,8 +336,8 @@ class _CoachHomeState extends State<CoachHome> {
             ),
             Text(
               c.t(
-                'Email delivery is paused.',
-                'إرسال البريد الإلكتروني متوقف.',
+                'In-app inbox messages are always available; email notifications follow studio delivery settings.',
+                'إشعارات التطبيق متاحة دائماً؛ وتخضع إشعارات البريد لإعدادات الاستوديو.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -478,12 +481,13 @@ class _CoachRosterState extends State<CoachRoster> {
     }
   }
 
+  bool get approvedPolicy => data?['attendancePolicy'] == 'ABP-v1';
   bool get captureOpen {
     final session = data?['session'];
     final start = DateTime.tryParse(session?['startsAt']?.toString() ?? '');
     final now = DateTime.tryParse(data?['serverTime']?.toString() ?? '');
     return data?['submissionEnabled'] == true &&
-        session?['cancelledAt'] == null &&
+        (approvedPolicy || session?['cancelledAt'] == null) &&
         start != null &&
         now != null &&
         !now.isBefore(start);
@@ -576,6 +580,47 @@ class _CoachRosterState extends State<CoachRoster> {
     }
   }
 
+  Future<void> policyRecord(Json row, {String? returnId}) async {
+    final input = await showDialog<Json>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PolicyAttendanceForm(
+        copy: c,
+        scheduledStart: data!['session']['startsAt'],
+        scheduledEnd: data!['session']['endsAt'],
+        returned: returnId != null,
+      ),
+    );
+    if (input != null && mounted) {
+      await send('attendance-policy/submissions', {
+        'bookingId': row['bookingId'],
+        'expectedScheduleRevision': data!['session']['revision'],
+        'expectedRevision': row['revision'],
+        ...input,
+        'reviewedReturnId': ?returnId,
+      });
+    }
+  }
+
+  Future<void> policyWithdraw(Json row) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => PolicyExplanationForm(
+        copy: c,
+        title: c.t('Request withdrawal', 'طلب سحب السجل'),
+      ),
+    );
+    if (reason != null && mounted) {
+      await send('attendance-policy/reviews', {
+        'bookingId': row['bookingId'],
+        'expectedScheduleRevision': data!['session']['revision'],
+        'expectedRevision': row['revision'],
+        'action': 'WITHDRAWAL_REQUESTED',
+        'reason': reason,
+      });
+    }
+  }
+
   Future<void> history(Json row) async {
     if (loading || saving || historyLoading) return;
     setState(() => historyLoading = true);
@@ -590,8 +635,8 @@ class _CoachRosterState extends State<CoachRoster> {
       bool acknowledged = false, fetching = false;
       String selectedOutcome =
           const ['ATTENDED', 'NO_SHOW', 'RETRACTED'].contains(row['outcome'])
-              ? row['outcome'] as String
-              : 'ATTENDED';
+          ? row['outcome'] as String
+          : 'ATTENDED';
       Object? historyFailure;
       final latest = revisions.isEmpty ? null : revisions.first;
       final returned = latest?['reviewDecision'];
@@ -648,12 +693,15 @@ class _CoachRosterState extends State<CoachRoster> {
                       tone: StudioTone.warning,
                     ),
                   ],
-                  if (canReaffirm) ...[
+                  if (canReaffirm && !approvedPolicy) ...[
                     DropdownButtonFormField<String>(
                       initialValue: selectedOutcome,
                       isExpanded: true,
                       decoration: InputDecoration(
-                        labelText: c.t('Reaffirmed outcome', 'النتيجة المعاد تأكيدها'),
+                        labelText: c.t(
+                          'Reaffirmed outcome',
+                          'النتيجة المعاد تأكيدها',
+                        ),
                       ),
                       items: [
                         DropdownMenuItem(
@@ -703,6 +751,18 @@ class _CoachRosterState extends State<CoachRoster> {
                           : 'PENDING_REVIEW',
                       children: [
                         StudioDate(r['submittedAt'], copy: c),
+                        if (r['details']?['actualStart'] != null) ...[
+                          Text(c.t('Actual start', 'البداية الفعلية')),
+                          StudioDate(r['details']['actualStart'], copy: c),
+                        ],
+                        if (r['details']?['actualEnd'] != null) ...[
+                          Text(c.t('Actual end', 'النهاية الفعلية')),
+                          StudioDate(r['details']['actualEnd'], copy: c),
+                        ],
+                        if (r['details']?['durationMinutes'] != null)
+                          Text(
+                            '${c.t('Actual minutes', 'الدقائق الفعلية')}: ${r['details']['durationMinutes']}',
+                          ),
                         if (r['reviewDecision'] != null &&
                             r['id'] != latest?['id'])
                           Text(r['reviewDecision']['reason']),
@@ -736,7 +796,17 @@ class _CoachRosterState extends State<CoachRoster> {
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(c.t('Close', 'إغلاق')),
               ),
-              if (canReaffirm)
+              if (canReaffirm && approvedPolicy)
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, {
+                    'policyForm': true,
+                    'returnId': returned['id'],
+                  }),
+                  child: Text(
+                    c.t('Correct and resubmit', 'تصحيح وإعادة الإرسال'),
+                  ),
+                ),
+              if (canReaffirm && !approvedPolicy)
                 FilledButton(
                   onPressed: acknowledged && !saving && api.pending == null
                       ? () => Navigator.pop(ctx, {
@@ -760,6 +830,10 @@ class _CoachRosterState extends State<CoachRoster> {
         ),
       );
       if (body != null && mounted) {
+        if (body['policyForm'] == true) {
+          await policyRecord(row, returnId: body['returnId']);
+          return;
+        }
         final chosenOutcome = body['outcome']?.toString();
         final confirmTitle = chosenOutcome == 'NO_SHOW'
             ? c.t('Confirm NO_SHOW reaffirmation?', 'تأكيد عدم الحضور؟')
@@ -914,60 +988,102 @@ class _CoachRosterState extends State<CoachRoster> {
                               StudioStatus(value: r['outcome'], copy: c),
                           ],
                         ),
+                        if (approvedPolicy &&
+                            data?['submissionOverdue'] == true &&
+                            r['reviewStatus'] == 'UNSUBMITTED')
+                          Text(
+                            c.t(
+                              'Attendance overdue. Explain the delay; Admin must approve the late submission.',
+                              'تأخر تسجيل الحضور. وضّح السبب؛ يتطلب التسجيل المتأخر موافقة المسؤول.',
+                            ),
+                          ),
                         if (canSubmit &&
                             r['reviewStatus'] == 'UNSUBMITTED' &&
-                            r['bookingStatus'] == 'CONFIRMED')
+                            (r['bookingStatus'] == 'CONFIRMED' ||
+                                approvedPolicy &&
+                                    r['bookingStatus'] == 'CANCELLED'))
                           Wrap(
                             spacing: StudioTokens.sm,
                             runSpacing: StudioTokens.sm,
                             children: [
-                              FilledButton(
-                                onPressed: writeBlocked
-                                    ? null
-                                    : () async {
-                                        if (await confirm(
-                                          c.t('Submit ATTENDED?', 'تسجيل الحضور؟'),
-                                          r['clientDisplayName'],
-                                        )) {
-                                          await send('$path/submit', {
-                                            'expectedScheduleRevision':
-                                                session['revision'],
-                                            'entries': [
-                                              {
-                                                'bookingId': r['bookingId'],
-                                                'expectedRevision': r['revision'],
-                                                'outcome': 'ATTENDED',
-                                              },
-                                            ],
-                                          });
-                                        }
-                                      },
-                                child: Text(c.t('Submit ATTENDED', 'تسجيل الحضور')),
-                              ),
-                              OutlinedButton(
-                                onPressed: writeBlocked
-                                    ? null
-                                    : () async {
-                                        if (await confirm(
-                                          c.t('Submit NO_SHOW?', 'تسجيل عدم الحضور؟'),
-                                          r['clientDisplayName'],
-                                        )) {
-                                          await send('$path/submit', {
-                                            'expectedScheduleRevision':
-                                                session['revision'],
-                                            'entries': [
-                                              {
-                                                'bookingId': r['bookingId'],
-                                                'expectedRevision': r['revision'],
-                                                'outcome': 'NO_SHOW',
-                                              },
-                                            ],
-                                          });
-                                        }
-                                      },
-                                child: Text(c.t('Submit NO_SHOW', 'تسجيل عدم الحضور')),
-                              ),
+                              if (approvedPolicy)
+                                FilledButton(
+                                  onPressed: writeBlocked
+                                      ? null
+                                      : () => policyRecord(r),
+                                  child: Text(
+                                    c.t('Record attendance', 'تسجيل الحضور'),
+                                  ),
+                                ),
+                              if (!approvedPolicy)
+                                FilledButton(
+                                  onPressed: writeBlocked
+                                      ? null
+                                      : () async {
+                                          if (await confirm(
+                                            c.t(
+                                              'Submit ATTENDED?',
+                                              'تسجيل الحضور؟',
+                                            ),
+                                            r['clientDisplayName'],
+                                          )) {
+                                            await send('$path/submit', {
+                                              'expectedScheduleRevision':
+                                                  session['revision'],
+                                              'entries': [
+                                                {
+                                                  'bookingId': r['bookingId'],
+                                                  'expectedRevision':
+                                                      r['revision'],
+                                                  'outcome': 'ATTENDED',
+                                                },
+                                              ],
+                                            });
+                                          }
+                                        },
+                                  child: Text(
+                                    c.t('Submit ATTENDED', 'تسجيل الحضور'),
+                                  ),
+                                ),
+                              if (!approvedPolicy)
+                                OutlinedButton(
+                                  onPressed: writeBlocked
+                                      ? null
+                                      : () async {
+                                          if (await confirm(
+                                            c.t(
+                                              'Submit NO_SHOW?',
+                                              'تسجيل عدم الحضور؟',
+                                            ),
+                                            r['clientDisplayName'],
+                                          )) {
+                                            await send('$path/submit', {
+                                              'expectedScheduleRevision':
+                                                  session['revision'],
+                                              'entries': [
+                                                {
+                                                  'bookingId': r['bookingId'],
+                                                  'expectedRevision':
+                                                      r['revision'],
+                                                  'outcome': 'NO_SHOW',
+                                                },
+                                              ],
+                                            });
+                                          }
+                                        },
+                                  child: Text(
+                                    c.t('Submit NO_SHOW', 'تسجيل عدم الحضور'),
+                                  ),
+                                ),
                             ],
+                          ),
+                        if (approvedPolicy &&
+                            r['reviewStatus'] == 'PENDING_REVIEW')
+                          StudioButton(
+                            label: c.t('Request withdrawal', 'طلب سحب السجل'),
+                            onPressed: writeBlocked
+                                ? null
+                                : () => policyWithdraw(r),
                           ),
                         if (r['revision'] > 0)
                           TextButton(

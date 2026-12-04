@@ -1,3 +1,5 @@
+import {loadAttendancePolicy} from '../attendance-policy/repository';
+import {EXPECTED_MIGRATION} from '../platform/schema-version';
 import { Inject, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -7,6 +9,7 @@ import {
   Sessions,
 } from "../identity/session.service";
 import { Database, Transaction, databaseTime } from "../platform/database";
+import { DeliveryWorkerService } from "../platform/delivery-worker.service";
 import { Commands } from "../platform/commands";
 import { audit } from "../platform/audit";
 import { failure } from "../platform/http";
@@ -14,6 +17,7 @@ import {
   CONFIG,
   Config,
   isSandboxEmailEnabled,
+  isSmtpEmailEnabled,
 } from "../platform/config";
 import { riyadhDate } from "../platform/riyadh-calendar";
 import { OperationsQuery, ExportDto, queueKinds } from "./operations.dto";
@@ -26,6 +30,7 @@ export class OperationsCenter {
     private readonly db: Database,
     private readonly sessions: Sessions,
     private readonly commands: Commands,
+    private readonly worker: DeliveryWorkerService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
   private async authorize(tx: Transaction, a: AccessContext) {
@@ -99,7 +104,11 @@ export class OperationsCenter {
    'asOf',${now}::timestamptz,'businessDate',${today},'currency','SAR','scope','ALL_PERSISTED_RECORDS',
    'memberships',COALESCE((SELECT jsonb_object_agg(effective_status,n::text)FROM(SELECT effective_status,count(*)n FROM members GROUP BY effective_status)x),'{}'::jsonb),
    'bookings',COALESCE((SELECT jsonb_object_agg(status,n::text)FROM(SELECT status::text,count(*)n FROM booking GROUP BY status)x),'{}'::jsonb),
-   'attendance',jsonb_build_object('submittedRevisions',(SELECT count(*)::text FROM attendance_revision),'verifiedParticipants',(SELECT count(*)::text FROM attendance_verification)),
+   'attendance',jsonb_build_object('submittedRevisions',(SELECT count(*)::text FROM attendance_revision),'verifiedParticipants',(SELECT count(*)::text FROM booking WHERE current_verification_id IS NOT NULL),
+    'verificationEvents',(SELECT count(*)::text FROM attendance_verification),
+    'verifiedCompletedSessions',(SELECT count(*)::text FROM booking b JOIN attendance_verification v ON v.id=b.current_verification_id JOIN attendance_revision r ON r.id=v.revision_id WHERE r.outcome::text IN ('COMPLETED','ATTENDED')),
+    'verifiedActualDurationMinutes',(SELECT COALESCE(sum((r.details->>'durationMinutes')::numeric),0)::text FROM booking b JOIN attendance_verification v ON v.id=b.current_verification_id JOIN attendance_revision r ON r.id=v.revision_id WHERE r.outcome::text='COMPLETED'),
+    'legacyCompletionsWithoutActualTimes',(SELECT count(*)::text FROM booking b JOIN attendance_verification v ON v.id=b.current_verification_id JOIN attendance_revision r ON r.id=v.revision_id WHERE r.outcome::text='ATTENDED')),
    'entitlements',jsonb_build_object('ledgerUnitsAllStatuses',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),'grantCount',(SELECT count(*)::text FROM entitlement_entry WHERE kind='INITIAL_GRANT'),'consumptionCount',(SELECT count(*)::text FROM entitlement_entry WHERE kind='CONSUMPTION'),'note','Ledger units include expired/suspended Memberships; no TIME session units.'),
    'money',jsonb_build_object(
     'recordedReceipts',(SELECT COALESCE(sum(amount),0)::numeric(30,2)::text FROM payment),
@@ -158,27 +167,53 @@ export class OperationsCenter {
       const [row] = await tx.$queryRaw<
         { migration: Prisma.JsonObject; asOf: Date }[]
       >`SELECT studio_schema_readiness()AS migration,clock_timestamp()AS "asOf"`;
+      const policy=await loadAttendancePolicy(tx);
+      const missingMinimumTypes=await tx.sessionType.findMany({where:{archivedAt:null,...(Object.keys(policy.policy.minimumMinutes).length?{id:{notIn:Object.keys(policy.policy.minimumMinutes)}}:{})},select:{id:true,name:true},take:100});
       return {
+        attendancePolicy:{status:policy.id?'ADMIN_CONFIGURED':'DEFAULTS_ONLY',versionId:policy.id,missingMinimumTypes,evidence:'PERSISTED_CONFIGURATION_NOT_LIVE_ACCEPTANCE',push:'UNAVAILABLE',sms:'UNAVAILABLE'},
         application: "AVAILABLE",
-        database: "READY",
+        database: row.migration.expectedMigration===EXPECTED_MIGRATION && row.migration.expectedApplied && row.migration.requiredTablesPresent && String(row.migration.unfinishedMigrations) === "0" ? "READY" : "SCHEMA_NOT_READY",
+        worker: this.worker.snapshot(),
+        operationalEvidence: "Configuration and outbox acceptance do not prove SMTP recipient delivery, production restore, device validation or go-live approval.",
         migration: row.migration,
         notificationDispatch: this.config.notificationsForTesting
           ? "INTERNAL_TEST_ONLY"
           : this.config.appEnv === "staging" &&
               this.config.staging?.notificationsEnabled
             ? "STAGING_ENABLED"
+            : this.config.appEnv === "production" &&
+                this.config.production?.notificationsEnabled
+              ? "ENABLED"
+              : "PAUSED",
+        externalEmail: isSmtpEmailEnabled(this.config)
+          ? "SMTP_CONFIGURED"
+          : isSandboxEmailEnabled(this.config)
+            ? "SANDBOX_ONLY"
             : "PAUSED",
-        externalEmail: isSandboxEmailEnabled(this.config)
-          ? "SANDBOX_ONLY"
-          : "PAUSED",
         attendanceCapture: this.config.attendanceCaptureForTesting
           ? "INTERNAL_TEST_ONLY"
           : this.config.appEnv === "staging" &&
               this.config.staging?.attendanceEnabled
             ? "STAGING_ENABLED"
-            : "CLOSED",
-        backup: { status: "UNATTESTED", lastVerifiedProductionRestore: null },
-        deployment: "NOT_AUTHORIZED",
+            : this.config.appEnv === "production" &&
+                this.config.production?.attendanceEnabled
+              ? "ENABLED"
+              : "CLOSED",
+        backup:
+          this.config.appEnv === "production" &&
+          this.config.production?.backupVerifiedAt
+            ? {
+                status: "OPERATOR_REPORTED",
+                lastVerifiedProductionRestore: null,
+                operatorReportedRestoreAt: this.config.production.backupVerifiedAt,
+                evidence: "ENVIRONMENT_CLAIM_NOT_RUNTIME_VERIFICATION",
+              }
+            : { status: "UNATTESTED", lastVerifiedProductionRestore: null },
+        deployment:
+          this.config.appEnv === "production" &&
+          this.config.production?.deploymentAuthorized
+            ? "OPERATOR_AUTHORIZED"
+            : "NOT_AUTHORIZED",
         asOf: row.asOf.toISOString(),
       };
     });

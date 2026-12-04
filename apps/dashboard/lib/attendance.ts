@@ -26,6 +26,7 @@ export type AttendanceDetail = Page<AttendanceItem> & {
     cancelledAt: string | null;
     served: { coachId: string; coachDisplayName: string; startsAt: string; sessionTypeId: string; sessionTypeName: string } | null;
   };
+  submissionDeadline?:string;submissionOverdue?:boolean;
   serverTime: string;
   submissionEnabled: boolean;
   returnEnabled: boolean;
@@ -68,7 +69,7 @@ export function attendanceQuery(route: AttendanceRoute, input: URLSearchParams) 
 }
 
 export function attendanceResponse(body: unknown): AttendanceDetail {
-  const { session, items, nextCursor, serverTime, submissionEnabled, returnEnabled, verificationEnabled } = body as AttendanceDetail;
+  const { session, items, nextCursor, serverTime, submissionDeadline,submissionOverdue,submissionEnabled, returnEnabled, verificationEnabled } = body as AttendanceDetail;
   const { id, sessionTypeId, sessionTypeName, coach, startsAt, endsAt, revision, cancelledAt, served } = session;
   return {
     session: {
@@ -79,7 +80,7 @@ export function attendanceResponse(body: unknown): AttendanceDetail {
         sessionTypeId: served.sessionTypeId, sessionTypeName: served.sessionTypeName,
       } : null,
     },
-    serverTime, submissionEnabled, returnEnabled, verificationEnabled, nextCursor,
+    serverTime, submissionDeadline,submissionOverdue,submissionEnabled, returnEnabled, verificationEnabled, nextCursor,
     items: items.map(({ bookingId, clientDisplayName, bookingStatus, revision, outcome, reviewStatus, submittedAt }) =>
       ({ bookingId, clientDisplayName, bookingStatus, revision, outcome, reviewStatus, submittedAt })),
   };
