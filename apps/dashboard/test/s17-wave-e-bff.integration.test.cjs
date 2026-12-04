@@ -297,7 +297,7 @@ test('ADV-04, ADV-05 & ADV-14: BFF relays preserve queue outcome, client attenda
   const sub = await coachJar.req(`/api/studio/v1/attendance/sessions/${s1.id}/submit`, {
     method: 'POST', origin: dashboardOrigin, csrf: coachCsrf,
     headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.coach.id },
-    body: { expectedScheduleRevision: 1, entries: [{ bookingId: b1.id, expectedRevision: 0, outcome: 'NO_SHOW' }] },
+    body: { expectedScheduleRevision: 1, entries: [{ bookingId: b1.id, expectedRevision: 0, outcome:'NO_SHOW',noShowConfirmed:true }] },
   });
   assert.equal(sub.status, 204, JSON.stringify(sub.body));
 
@@ -636,75 +636,28 @@ test('RE-E-04 & RE-E-L05: Dashboard /attendance renders real NO_SHOW/RETRACTED o
     data: { clientId: users.client.id, scheduledSessionId: s2.id, membershipId, status: 'CONFIRMED' },
   });
 
-  // 1. Coach opens /attendance in Chrome, submits NO_SHOW via select, Admin returns, Coach reaffirms RETRACTED
-  await withChrome(dashboardOrigin, 'Wave E2 Attendance Session', async (browser) => {
-    const waitText = (text) =>
-      browser.until(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, text);
-    for (const [k, v] of coachJar.map.entries()) {
-      await browser.setCookie(dashboardOrigin, `${k}=${v}`);
-    }
-    await browser.go(`/attendance?scheduledSessionId=${s2.id}`);
-    await waitText('Wave E2 Attendance Session');
-    await browser.until(
-      `Boolean(document.querySelector('select[name="outcome-${b2.id}"]'))`,
-      'outcome selector hydrated',
-    );
-    await browser.evaluate(`(() => {
-      const sel = document.querySelector('select[name="outcome-${b2.id}"]');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'NO_SHOW');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      document.querySelector('input[type="checkbox"]').click();
-      return true;
-    })()`);
-    await browser.until(
-      `document.querySelector('select[name="outcome-${b2.id}"]')?.value === 'NO_SHOW' && !document.querySelector('form button.primary')?.disabled`,
-      'NO_SHOW selected',
-    );
-    await browser.evaluate(`(() => { document.querySelector('form button.primary').click(); return true; })()`);
-    await waitText('Pending review · No show');
-
-    // Admin returns revision 1 via BFF
-    const ret = await adminJar.req(`/api/studio/v1/attendance/sessions/${s2.id}/participants/${b2.id}/return`, {
-      method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
-      headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
-      body: { expectedScheduleRevision: 1, expectedRevision: 1, reason: 'Please retract accidental entry' },
-    });
-    assert.equal(ret.status, 204, JSON.stringify(ret.body));
-
-    // Coach refreshes roster, opens Review, verifies Revision 1 renders "Original submission · No show" (NOT Attended!)
-    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Refresh roster').click(); return true; })()`);
-    await waitText('Returned · No show');
-    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Review ')).click(); return true; })()`);
-    await waitText('Original submission · No show');
-
-    // Coach selects RETRACTED in reaffirmation dropdown, checks acknowledgment, clicks "Reaffirm Retracted"
-    await browser.evaluate(`(() => {
-      const sel = document.querySelector('select[name="reaffirmOutcome"]');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'RETRACTED');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
-    await waitText('Reaffirm Retracted');
-    await browser.evaluate(`(() => {
-      const cb = document.querySelector('section[aria-label^="Attendance record"] input[type="checkbox"]');
-      cb.click();
-      return true;
-    })()`);
-    await browser.until(
-      `![...document.querySelectorAll('button')].find((b) => b.textContent === 'Reaffirm Retracted')?.disabled`,
-      'Reaffirm Retracted enabled',
-    );
-    await browser.evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reaffirm Retracted').click(); return true; })()`);
-    await waitText('Coach reaffirmation · Retracted');
+  // Coach submits an approved no-show, reviews the exact return, and corrects to Coach absence.
+  await withChrome(dashboardOrigin,'Wave E2 Attendance Session',async browser=>{
+   const wait=text=>browser.until(`document.body?.textContent.includes(${JSON.stringify(text)})`,text);
+   for(const[k,v]of coachJar.map)await browser.setCookie(dashboardOrigin,`${k}=${v}`);
+   await browser.go(`/attendance?scheduledSessionId=${s2.id}`);await wait('Wave E2 Attendance Session');
+   await browser.until(`document.querySelector('select[name=outcome]')`,'approved outcome selector');
+   await browser.evaluate(`(()=>{const s=document.querySelector('select[name=outcome]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'NO_SHOW');s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+   await browser.until(`document.querySelector('input[name=noShowConfirmed]')`,'explicit no-show confirmation');await browser.evaluate(`document.querySelector('input[name=noShowConfirmed]').click();[...document.querySelectorAll('button')].find(b=>b.textContent==='Submit for review').click();true`);await wait('pending review');await wait('no show');
+   const ret=await adminJar.req(`/api/studio/v1/attendance/sessions/${s2.id}/participants/${b2.id}/return`,{method:'POST',origin:dashboardOrigin,csrf:adminCsrf,headers:{'idempotency-key':randomUUID(),'x-studio-actor':users.admin.id},body:{expectedScheduleRevision:1,expectedRevision:1,reason:'Please correct accidental entry'}});assert.equal(ret.status,204,JSON.stringify(ret.body));
+   await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Refresh attendance').click();true`);await wait('Please correct accidental entry');
+   await browser.evaluate(`(()=>{const s=document.querySelector('select[name=outcome]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'COACH_ABSENT');s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+   await browser.until(`document.querySelector('input[name=coachAbsenceReason]')`,'absence explanation');
+   await browser.evaluate(`(()=>{const s=document.querySelector('input[name=coachAbsenceReason]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(s,'Coach absent; verified by studio');s.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('input[name=reviewedReason]').click();[...document.querySelectorAll('button')].find(b=>b.textContent==='Correct and resubmit').click();return true;})()`);await wait('pending review');await wait('coach absent');
   });
 
   // Verify DB recorded exact RETRACTED outcome on revision 2
   const rev2 = await db.attendanceRevision.findFirstOrThrow({
     where: { bookingId: b2.id, revision: 2 },
   });
-  assert.equal(rev2.outcome, 'RETRACTED');
+  assert.equal(rev2.outcome, 'COACH_ABSENT');
 
-  // 2. Admin verifies RETRACTED -> Client opens /booking-workflows in Chrome -> sees "Attendance verified · Retracted"
+  // 2. Admin verifies RETRACTED -> Client opens /booking-workflows in Chrome -> sees "Attendance verified · Coach absent"
   const ver2 = await adminJar.req(`/api/studio/v1/attendance/sessions/${s2.id}/participants/${b2.id}/verify`, {
     method: 'POST', origin: dashboardOrigin, csrf: adminCsrf,
     headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
@@ -712,14 +665,14 @@ test('RE-E-04 & RE-E-L05: Dashboard /attendance renders real NO_SHOW/RETRACTED o
   });
   assert.equal(ver2.status, 204, JSON.stringify(ver2.body));
 
-  await withChrome(dashboardOrigin, 'Attendance verified · Retracted', async (browser) => {
+  await withChrome(dashboardOrigin, 'Attendance verified · Coach absent', async (browser) => {
     const waitText = (text) =>
       browser.until(`document.body && document.body.innerText.includes(${JSON.stringify(text)})`, text);
     for (const [k, v] of clientJar.map.entries()) {
       await browser.setCookie(dashboardOrigin, `${k}=${v}`);
     }
     await browser.go('/booking-workflows');
-    await waitText('Attendance verified · Retracted');
+    await waitText('Attendance verified · Coach absent');
   });
 });
 

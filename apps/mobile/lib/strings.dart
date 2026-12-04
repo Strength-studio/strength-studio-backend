@@ -77,10 +77,7 @@ class Copy {
         'Enter a valid email address.',
         'أدخل بريداً إلكترونياً صحيحاً.',
       ],
-      'PASSWORD_REQUIRED': [
-        'Enter your password.',
-        'أدخل كلمة المرور.',
-      ],
+      'PASSWORD_REQUIRED': ['Enter your password.', 'أدخل كلمة المرور.'],
       'CLIENT_NOT_ACTIVE': [
         'Your account is not active for booking actions. Contact the studio.',
         'حسابك غير نشط لإجراءات الحجز. تواصل مع الاستوديو.',
@@ -170,6 +167,8 @@ class Copy {
       'ATTENDED': ['Attended', 'حاضر'],
       'NO_SHOW': ['No show', 'لم يحضر'],
       'RETRACTED': ['Retracted', 'تم التراجع'],
+      'COMPLETED': ['Completed', 'مكتملة'],
+      'COACH_ABSENT': ['Coach absent', 'غياب المدرب'],
       'UNSUBMITTED': ['Not submitted', 'لم يسجل'],
       'PENDING_REVIEW': ['Pending review', 'بانتظار المراجعة'],
       'RETURNED': ['Returned for review', 'معاد للمراجعة'],

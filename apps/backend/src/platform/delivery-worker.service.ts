@@ -1,4 +1,5 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { AttendancePolicyService } from '../attendance-policy/policy.service';
+import { Optional, Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { RecoveryDeliveryService } from '../accounts/recovery-delivery.service';
 import { Notifications } from '../notifications/notification.service';
 import { OnboardingDeliveryService } from '../onboarding/delivery.service';
@@ -79,6 +80,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
     private readonly recoveryDelivery: RecoveryDeliveryService,
     private readonly sandboxEmail: SandboxEmailTransport,
     private readonly smtpEmail: SmtpEmailTransport,
+    @Optional() private readonly attendancePolicy?:AttendancePolicyService,
   ) {}
 
   isEnabled(): boolean {
@@ -181,6 +183,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
 
     if (!this.stopping && notificationsActive) {
       try {
+        await this.attendancePolicy?.sweep(batchSize,()=>!this.stopping);
         const transport = smtpActive
           ? this.smtpEmail.notificationTransport()
           : sandboxActive

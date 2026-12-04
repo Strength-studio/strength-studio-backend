@@ -1348,7 +1348,7 @@ test('Booking management in Chrome protects history after switching to a Staff a
 const attendancePage = '/attendance';
 const attendanceDetail = id => 'attendance/sessions/' + id;
 const attendanceLink = id => attendancePage + bookingQuery(id);
-const attendanceVisible = text => `document.querySelector('[aria-label="Session attendance"]')?.textContent.includes(${JSON.stringify(text)})`;
+const attendanceVisible = text => `document.querySelector('[aria-label="Attendance policy workspace"]')?.textContent.includes(${JSON.stringify(text)})`;
 
 async function dashboardAttendanceFixture(minutesAgo, adminSession) {
   const { admin, session, clientId, otherClient, membership, otherMembership } = await dashboardBookingFixture(adminSession);
@@ -1422,7 +1422,7 @@ test('Attendance relay enforces exact scope, methods, projection and write prote
 });
 
 test('Attendance in Chrome supports Coach submission and Admin read-only review, including account switch', browserTest, async t => {
-  const { admin, coach, own, foreign, confirmed } = await dashboardAttendanceFixture(30, await login('admin'));
+  const { admin, coach, own, foreign, confirmed } = await dashboardAttendanceFixture(90, await login('admin'));
   const staff = await signIn('noGrant');
   await withChrome(origin, clientName('client'), async browser => {
     async function useSession(actor) {
@@ -1438,17 +1438,14 @@ test('Attendance in Chrome supports Coach submission and Admin read-only review,
     await browser.evaluate(ownLink + '.click(); true');
     await browser.until(attendanceVisible(clientName('client')), 'confirmed attendance roster');
     assert.equal(await browser.evaluate(`!!(${attendanceVisible(clientName('clientSecond'))})`), false);
-    await browser.until(`document.querySelector('[aria-label="Session attendance"] input[type=checkbox]')`, 'attendance selection');
-    await browser.evaluate(`document.querySelector('[aria-label="Session attendance"] input[type=checkbox]').click(); true`);
-    await browser.until(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Submit attendance' && !b.disabled)`,
-      'submit enabled after selection');
-    await browser.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Submit attendance').click(); true`);
-    await browser.until(attendanceVisible('Pending review'), 'pending attendance after submission refresh');
+    await browser.until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Submit for review'&&!b.disabled)`,'approved attendance form');
+    await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Submit for review').click();true`);
+    await browser.until(attendanceVisible('pending review'),'pending attendance after submission refresh');
     assert.equal(await fixture.attendanceRevision.count({ where: { bookingId: confirmed.id } }), 1);
 
     await browser.go(attendanceLink(foreign.id));
     await browser.until(alertIs('This scheduled session or participant could not be found.'), 'cross-Coach direct URL denial');
-    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Session attendance"] table') === null`), true);
+    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Attendance policy workspace"] table') === null`), true);
 
     await useSession(admin);
     await browser.go(schedulingPage);
@@ -1463,14 +1460,14 @@ test('Attendance in Chrome supports Coach submission and Admin read-only review,
     })()`);
     await browser.until(reviewLink, 'Admin review attendance link');
     await browser.evaluate(reviewLink + '.click(); true');
-    await browser.until(`(${attendanceVisible(clientName('client'))}) && (${attendanceVisible('Pending review')})`, 'Admin pending review');
-    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Session attendance"] input[type=checkbox]') === null`), true);
+    await browser.until(`(${attendanceVisible(clientName('client'))}) && (${attendanceVisible('pending review')})`, 'Admin pending review');
+    assert.equal(await browser.evaluate(`document.querySelector('input[name=actualStart]')===null`),true);
     await browser.evaluate(`document.querySelector('nav a[href="/"]').click(); true`);
     await browser.until('location.pathname === "/" && document.readyState === "complete"', 'returned to dashboard');
     await useSession(staff);
     await traverseHistory(t, browser, 'Back', attendancePage, alertIs('Your account does not have access to Attendance.'),
       { denied: true, fresh: true });
-    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Session attendance"]') === null`), true);
+    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Attendance policy workspace"]') === null`), true);
   });
 });
 
@@ -1555,64 +1552,28 @@ test('Attendance return and reaffirmation relay preserves participant history an
   await relay(coach, 409, record + '/reaffirm', { ...reaffirm, key: randomUUID(), payload: { ...reaffirm.payload, expectedRevision: 2 } });
 });
 
-test('Attendance in Chrome returns one participant and requires reviewing the reason before Coach reaffirmation', browserTest, async () => {
-  const { admin, coach, own, confirmed } = await dashboardAttendanceFixture(300, await login('admin'));
-  const path = attendanceDetail(own.id);
-  await withChrome(origin, clientName('client'), async browser => {
-    async function useSession(actor) {
-      for (const pair of actor.cookie.split('; ')) await browser.setCookie(origin, pair);
-      await browser.go(attendanceLink(own.id));
-      await browser.until(attendanceVisible(clientName('client')), 'attendance roster');
-    }
-    const button = label => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
-    const open = button('Review ' + clientName('client'));
-    const returnButton = button('Return to Coach');
-    const reaffirmButton = button('Reaffirm Attended');
-    await useSession(coach);
-    assert.equal(await browser.evaluate(`!!(${open}) || !!(${reaffirmButton})`), false);
-    await relay(coach, 204, path + '/submit', { method: 'POST', payload: { expectedScheduleRevision: own.revision,
-      entries: [{ bookingId: confirmed.id, expectedRevision: 0, outcome: 'ATTENDED' }] } });
-    await useSession(coach);
-    await browser.until(open, 'participant review control');
-    await browser.evaluate(open + '.click(); true');
-    await browser.until(`document.querySelector('[aria-label="Attendance history"]')`, 'original attendance history');
-    assert.equal(await browser.evaluate(`!!(${reaffirmButton})`), false);
-
-    await useSession(admin);
-    await browser.until(open, 'Admin participant review');
-    await browser.evaluate(open + '.click(); true');
-    await browser.until(returnButton, 'mandatory reason form');
-    assert.equal(await browser.evaluate(returnButton + '.disabled'), true);
-    assert.equal(await browser.evaluate(`document.querySelector('textarea').required`), true);
-    await browser.evaluate(`(() => {
-      const input = document.querySelector('textarea');
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Please review the participant completion.');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
-    })()`);
-    await browser.until(`!(${returnButton}).disabled`, 'return enabled with reason');
-    await browser.evaluate(returnButton + '.click(); true');
-    await browser.until(attendanceVisible('Attendance returned to the Coach.'), 'Admin returned status');
-    await browser.until(`document.querySelector('[aria-label="Attendance history"]')?.textContent.includes('Please review the participant completion.')`, 'return history');
-    assert.equal(await browser.evaluate(`!!(${returnButton})`), false);
-
-    await useSession(coach);
-    await browser.until(attendanceVisible('Returned'), 'Coach returned status');
-    await browser.evaluate(open + '.click(); true');
-    await browser.until(reaffirmButton, 'Coach reaffirmation control');
-    assert.equal(await browser.evaluate(reaffirmButton + '.disabled'), true);
-    assert.equal(await browser.evaluate(`document.querySelector('[aria-label="Attendance history"]').textContent.includes('Please review the participant completion.')`), true);
-    await browser.evaluate(`document.querySelector('section[aria-label^="Attendance record for"] input[type=checkbox]').click(); true`);
-    await browser.until(`!(${reaffirmButton}).disabled`, 'reaffirm enabled after reason acknowledgment');
-    await browser.evaluate(reaffirmButton + '.click(); true');
-    await browser.until(attendanceVisible('Attendance reaffirmed and submitted for review.'), 'reaffirmation success');
-    await browser.until(`document.querySelector('[aria-label="Attendance history"]')?.textContent.includes('Coach reaffirmation')`, 'new immutable revision');
-    assert.equal(await browser.evaluate(`!!(${reaffirmButton})`), false);
-    const history = await relay(admin, 200, path + '/participants/' + confirmed.id);
-    assert.equal(history.items.length, 2);
-    assert.equal(history.items[0].reviewDecision, null);
-    assert.equal(history.items[1].reviewDecision.reason, 'Please review the participant completion.');
-  });
+test('Attendance in Chrome requires the exact return reason before approved correction and preserves original history',browserTest,async()=>{
+ const {admin,coach,own,confirmed}=await dashboardAttendanceFixture(300,await login('admin'));
+ const path=attendanceDetail(own.id);
+ await relay(coach,204,path+'/submit',{method:'POST',payload:{expectedScheduleRevision:own.revision,entries:[{bookingId:confirmed.id,expectedRevision:0,outcome:'ATTENDED'}]}}); // Historical source retained for correction.
+ await withChrome(origin,clientName('client'),async browser=>{
+  const button=label=>`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
+  async function use(actor){for(const pair of actor.cookie.split('; '))await browser.setCookie(origin,pair);await browser.go(attendanceLink(own.id));await browser.until(attendanceVisible(clientName('client')),'scoped roster');}
+  await use(admin);await browser.until(button('Return for correction'),'review form');
+  const reason=`[...document.querySelectorAll('input[name=reason]')].find(x=>x.closest('form').textContent.includes('Return for correction'))`;
+  assert.equal(await browser.evaluate(reason+'.required'),true);
+  await browser.evaluate(`(${button('Return for correction')}).click();true`);assert.equal(await fixture.attendanceReviewDecision.count({where:{revision:{bookingId:confirmed.id}}}),0);
+  await browser.evaluate(`(()=>{const x=${reason};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(x,'Please review the participant completion.');x.dispatchEvent(new Event('input',{bubbles:true}));(${button('Return for correction')}).click();return true;})()`);
+  await browser.until(attendanceVisible('returned'),'returned status');
+  await use(coach);await browser.until(attendanceVisible('Please review the participant completion.'),'exact return explanation');
+  await browser.until(`document.querySelector('input[name=reviewedReason]')`,'return acknowledgement');
+  assert.equal(await browser.evaluate(`document.querySelector('input[name=reviewedReason]').required`),true);
+  await browser.evaluate(`(${button('Correct and resubmit')}).click();true`);assert.equal(await fixture.attendanceRevision.count({where:{bookingId:confirmed.id}}),1);
+  await browser.evaluate(`document.querySelector('input[name=reviewedReason]').click();(${button('Correct and resubmit')}).click();true`);
+  await browser.until(attendanceVisible('pending review'),'resubmission');
+  await browser.evaluate(`(${button('Attendance history')}).click();true`);await browser.until(`document.querySelector('[aria-label="Attendance history"]')?.textContent.includes('Revision 2')`,'append-only history');
+  const h=await relay(admin,200,path+'/participants/'+confirmed.id);assert.equal(h.items.length,2);assert.equal(h.items[0].outcome,'COMPLETED');assert.equal(h.items[1].outcome,'ATTENDED');assert.equal(h.items[1].reviewDecision.reason,'Please review the participant completion.');
+ });
 });
 
 
@@ -2365,22 +2326,20 @@ test('S5 relay enforces exact paths, actor/CSRF, Admin verification and Client l
  await relay(other,404,'entitlements/memberships/'+m.id);await relay(client,403,'attendance/verification-queue');
 });
 test('S5 in Chrome verifies with explicit confirmation, recovers a lost response and shows own Client balance/history',browserTest,async()=>{
- const f=await dashboardAttendanceFixture(30),m=await fixture.membership.findUniqueOrThrow({where:{id:f.confirmed.membershipId}});
- await relay(f.coach,204,attendanceDetail(f.own.id)+'/submit',{method:'POST',payload:{expectedScheduleRevision:f.own.revision,entries:[{bookingId:f.confirmed.id,expectedRevision:0,outcome:'ATTENDED'}]}});
+ const f=await dashboardAttendanceFixture(90),m=await fixture.membership.findUniqueOrThrow({where:{id:f.confirmed.membershipId}});
+ const config=await relay(f.admin,200,'attendance-policy/configuration');await relay(f.admin,201,'attendance-policy/configuration',{method:'POST',payload:{policy:{...config.policy,minimumMinutes:{...config.policy.minimumMinutes,[f.own.sessionTypeId]:20}},reason:'Approved duration fixture'}});
+ await relay(f.coach,201,'attendance-policy/submissions',{method:'POST',payload:{bookingId:f.confirmed.id,expectedScheduleRevision:f.own.revision,expectedRevision:0,outcome:'COMPLETED',actualStart:f.own.startsAt.toISOString(),actualEnd:f.own.endsAt.toISOString()}});
  await withChrome(origin,clientName('client'),async browser=>{
   for(const pair of f.admin.cookie.split('; '))await browser.setCookie(origin,pair);
-  await browser.go('/attendance');const row=`document.querySelector('[data-booking-id="${f.confirmed.id}"]')`;
-  await browser.until(`${row} && ${row}.textContent.includes('Balance 2')`,'pending exact-Membership review');
-  await browser.evaluate(`window.s5Fetch=window.fetch;window.s5Attempts=[];window.s5Lost=false;window.fetch=async (input,options)=>{const result=await window.s5Fetch(input,options);if(String(input).endsWith('/verify')){window.s5Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(result.ok&&!window.s5Lost){window.s5Lost=true;throw new TypeError('Synthetic lost result');}}return result;};true`);
-  browser.answerNextDialog(false);await browser.evaluate(`${row}.querySelector('button').click();true`);
-  assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),0);
-  await browser.until(`${row}?.querySelector('button:not(:disabled)')`,'review restored after cancelled confirmation');
-  browser.answerNextDialog(true);await browser.evaluate(`${row}.querySelector('button').click();true`);
-  await browser.until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry the same verification'&&!b.disabled)`,'same request recovery');
-  assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),1);
-  await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry the same verification').click();true`);
-  await browser.until(`document.body.textContent.includes('Attendance verified.')&&!${row}`,'verified row leaves pending queue');
-  const attempts=await browser.evaluate('window.s5Attempts');assert.equal(attempts.length,2);assert.equal(attempts[0].key,attempts[1].key);assert.equal(attempts[0].body,attempts[1].body);
+  await browser.go('/attendance?scheduledSessionId='+f.own.id);const row=`document.querySelector('[data-booking-id="${f.confirmed.id}"]')`;
+  await browser.until(`${row}?.textContent.includes('Remaining sessions: 2')`,'pending exact-Membership review');
+  await browser.evaluate(`window.s5Fetch=window.fetch;window.s5Attempts=[];window.s5Lost=false;window.fetch=async(input,options)=>{const result=await window.s5Fetch(input,options);if(String(input).endsWith('/verifications')){window.s5Attempts.push({key:options.headers['Idempotency-Key'],body:options.body});if(result.ok&&!window.s5Lost){window.s5Lost=true;throw new TypeError('Synthetic lost result');}}return result;};true`);
+  const verify=`[...${row}.querySelectorAll('button')].find(b=>b.textContent.trim()==='Verify this record')`;
+  await browser.evaluate(`(${verify}).click();true`);assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),0);
+  await browser.evaluate(`${row}.querySelector('input[name=confirmVerification]').click();(${verify}).click();true`);
+  await browser.until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry original request'&&!b.disabled)`,'same request recovery');assert.equal(await fixture.attendanceVerification.count({where:{bookingId:f.confirmed.id}}),1);
+  await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry original request').click();true`);await browser.until(`${row}?.textContent.includes('verified')&&!${row}.querySelector('input[name=confirmVerification]')`,'verified latest record');
+  const attempts=await browser.evaluate('window.s5Attempts');assert.equal(attempts.length,2);assert.deepEqual(attempts[0],attempts[1]);
   const client=await signIn('client');for(const pair of client.cookie.split('; '))await browser.setCookie(origin,pair);
   await browser.go('/entitlements');const member=`document.querySelector('[data-membership-id="${m.id}"]')`;
   await browser.until(`${member}?.textContent.includes('ledger balance 1')`,'Client own remaining units');
@@ -2632,4 +2591,28 @@ test('E3 finance BFF projects nonempty settlement adjustments with explicit rece
   assert.equal(detail.settledAmount, '1.00');
   assert.deepEqual(detail.settlementAdjustments.map(({id, kind, amount}) => ({id, kind, amount})), [{id: entryId, kind: 'CREDIT_APPLY', amount: '1.00'}]);
   assert.equal(detail.settlementAdjustmentsHasMore, false);
+});
+
+test('Attendance policy BFF enforces CSRF, actor and reviewer boundaries and relays private dispute evidence without exposing internal notes',async()=>{
+ const f=await dashboardAttendanceFixture(120),client=await signIn('client'),other=await signIn('clientSecond'),staff=await signIn('noGrant'),root='attendance-policy/';
+ const selection={bookingId:f.confirmed.id,expectedRevision:1,expectedScheduleRevision:f.own.revision};
+ await relay(f.coach,404,root+'history/not-a-uuid');await relay(f.admin,400,root+'queue?upstream=https://invalid.example');await relay(f.admin,400,root+'configuration?extra=1');
+ await relay(f.coach,403,root+'submissions',{method:'POST',source:'https://invalid.example',payload:{}});
+ await relay(f.coach,403,root+'submissions',{method:'POST',headers:{'x-studio-actor':f.admin.id},payload:{}});
+ await relay(f.coach,400,root+'submissions',{method:'POST',payload:{...selection,outcome:'NO_SHOW',noShowConfirmed:true,role:'ADMIN'}});
+ await relay(staff,403,root+'queue');await relay(client,403,root+'verifications',{method:'POST',payload:selection});
+ const submission={...selection,expectedRevision:0,outcome:'COACH_ABSENT',coachAbsenceReason:'Coach unavailable',notes:''};const key=randomUUID();const capture=await relay(f.coach,201,root+'submissions',{method:'POST',payload:submission,key});assert.deepEqual(await relay(f.coach,201,root+'submissions',{method:'POST',payload:submission,key}),capture);
+ await fixture.staffGrant.create({data:{staffUserId:staff.id,permission:'ATTENDANCE_VERIFY',changedById:f.admin.id}});
+ const staffPage=await fetch(origin+'/attendance',{headers:{cookie:staff.cookie}});const staffHtml=await staffPage.text();assert(staffHtml.includes('Attendance review'));assert(!staffHtml.includes('Your account does not have access'));
+ const verified=await relay(staff,201,root+'verifications',{method:'POST',payload:selection});const original=(await relay(client,200,root+'history/'+f.confirmed.id)).items[0];assert.equal(original.currentVerificationId,verified.reference);assert(!JSON.stringify(original).includes('Coach unavailable'));
+ const d=await relay(client,201,root+'disputes',{method:'POST',payload:{bookingId:f.confirmed.id,verificationId:verified.reference,reason:'OTHER',explanation:'Please check this session'}});let dispute=(await relay(client,200,root+'disputes')).items.find(x=>x.id===d.reference);
+ await relay(staff,201,root+'disputes/'+d.reference+'/actions',{method:'POST',payload:{action:'MORE_INFORMATION_REQUIRED',explanation:'Please attach evidence of the session.',internalNotes:'PRIVATE POLICY REVIEW NOTE',expectedEventId:dispute.events.at(-1).id}});
+ dispute=(await relay(client,200,root+'disputes')).items.find(x=>x.id===d.reference);assert.equal(dispute.state,'MORE_INFORMATION_REQUIRED');assert(!JSON.stringify(dispute).includes('PRIVATE POLICY REVIEW NOTE'));
+ const pdf=Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),uploadPath=origin+'/api/studio/v1/'+root+'disputes/'+d.reference+'/evidence',uploadKey=randomUUID();
+ async function upload(actor,extra={}){return fetch(uploadPath,{method:'POST',headers:{cookie:actor.cookie,origin,'x-csrf-token':actor.csrf,'x-studio-actor':actor.id,'idempotency-key':uploadKey,'content-type':'application/pdf',...extra},body:pdf});}
+ assert.equal((await upload(client,{'x-studio-actor':other.id})).status,403);assert.equal((await upload(client,{'x-csrf-token':'wrong'})).status,403);const first=await upload(client);assert.equal(first.status,201);const evidence=await first.json();assert.deepEqual(await(await upload(client)).json(),evidence);assert.equal(await fixture.attendanceEvidence.count({where:{disputeId:d.reference}}),1);
+ const fileUrl=origin+'/api/studio/v1/'+root+'evidence/'+evidence.reference;
+ assert.equal((await fetch(fileUrl,{headers:{cookie:other.cookie}})).status,404);assert.equal((await fetch(fileUrl,{headers:{cookie:f.coach.cookie}})).status,404);
+ for(const actor of [client,staff]){const r=await fetch(fileUrl,{headers:{cookie:actor.cookie}});assert.equal(r.status,200);assert.match(r.headers.get('content-disposition'),/^attachment/);assert.equal(r.headers.get('x-content-type-options'),'nosniff');assert.equal(r.headers.get('cache-control'),'private, no-store');assert.deepEqual(Buffer.from(await r.arrayBuffer()),pdf);}
+ await fixture.staffGrant.update({where:{staffUserId_permission:{staffUserId:staff.id,permission:'ATTENDANCE_VERIFY'}},data:{revokedAt:new Date()}});await relay(staff,403,root+'queue');const denied=await(await fetch(origin+'/attendance',{headers:{cookie:staff.cookie}})).text();assert(denied.includes('Your account does not have access to Attendance.'));
 });

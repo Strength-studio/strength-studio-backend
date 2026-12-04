@@ -24,3 +24,12 @@ The build check is `flutter build ios --release --no-codesign` with the real API
 ## Release acceptance gate
 
 Record exact source SHA, Flutter/dependency lockfile, build number, API origin, artifact hash, signing identity (never private key), device/OS results and owner acceptance. Email proof links currently open the HTTPS dashboard verification/recovery flow; native universal/app links are not configured or claimed. Do not call a browser verification page a native deep-link acceptance test. Admins use the dashboard; mobile login remains Client/Coach scoped.
+
+
+## Attendance policy v1 additions
+
+- [ ] Review file/image/document collection and private dispute evidence in privacy/store disclosures; no audio/video is supported.
+- [ ] Verify actual start/end inputs, mandatory reasons, optional notes, exact-return correction and withdrawal on physical Android/iPhone in EN/AR/RTL.
+- [ ] Verify private PNG/JPEG/PDF file selection, five-file/5 MiB limits, authenticated download and user-initiated PDF open/save on physical devices. File-picker/share-sheet package compilation does not prove this acceptance.
+- [ ] Select and commission Push/SMS providers and native configuration/consent/token lifecycle before enabling delivery. Current preferences/jobs remain visibly paused; in-app/SMTP are the implemented channels.
+- [ ] Confirm Client full history, independent disputes, public explanations and absence of internal reviewer notes under account switching/offline/background conditions.

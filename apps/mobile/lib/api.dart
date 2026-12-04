@@ -55,9 +55,19 @@ String formatApiInstant(DateTime value) {
 class PendingCommand {
   PendingCommand(this.path, Map<String, dynamic> body)
     : body = jsonEncode(body),
+      rawBody = null,
+      contentType = null,
       key = base64Url.encode(
         List<int>.generate(24, (_) => Random.secure().nextInt(256)),
       );
+  PendingCommand.binary(this.path, Uint8List bytes, this.contentType)
+    : body = '',
+      rawBody = Uint8List.fromList(bytes).asUnmodifiableView(),
+      key = base64Url.encode(
+        List<int>.generate(24, (_) => Random.secure().nextInt(256)),
+      );
+  final Uint8List? rawBody;
+  final String? contentType;
   final String path, body, key;
 }
 
@@ -114,6 +124,8 @@ class StudioApi extends ChangeNotifier {
     String? body,
     String? token,
     String? key,
+    Uint8List? rawBody,
+    String? contentType,
   }) => client
       .send(
         http.Request(method, uri(path))
@@ -121,11 +133,14 @@ class StudioApi extends ChangeNotifier {
           ..maxRedirects = 0
           ..headers.addAll({
             'Accept': 'application/json',
-            if (body != null) 'Content-Type': 'application/json',
+            if (rawBody != null)
+              'Content-Type': contentType!
+            else if (body != null)
+              'Content-Type': 'application/json',
             if (token != null) 'Authorization': 'Bearer $token',
             'Idempotency-Key': ?key,
           })
-          ..body = body ?? '',
+          ..bodyBytes = rawBody ?? utf8.encode(body ?? ''),
       )
       .then(http.Response.fromStream)
       .timeout(const Duration(seconds: 15));
@@ -394,6 +409,9 @@ class StudioApi extends ChangeNotifier {
     String method = 'GET',
     String? body,
     String? key,
+    Uint8List? rawBody,
+    String? contentType,
+    bool binary = false,
   }) async {
     final epoch = _epoch, sent = _access;
     if (sent == null) throw const ApiFailure('SESSION_EXPIRED');
@@ -403,6 +421,8 @@ class StudioApi extends ChangeNotifier {
       body: body,
       token: sent,
       key: key,
+      rawBody: rawBody,
+      contentType: contentType,
     );
     if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
     if (r.statusCode == 401) {
@@ -416,6 +436,8 @@ class StudioApi extends ChangeNotifier {
         body: body,
         token: _access,
         key: key,
+        rawBody: rawBody,
+        contentType: contentType,
       );
     }
     if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
@@ -429,6 +451,7 @@ class StudioApi extends ChangeNotifier {
       throw const ApiFailure('SERVER_UNAVAILABLE');
     }
     if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+    if (binary && r.statusCode >= 200 && r.statusCode < 300) return r.bodyBytes;
     final data = decode(r);
     if (r.statusCode >= 400) {
       throw ApiFailure(
@@ -448,6 +471,37 @@ class StudioApi extends ChangeNotifier {
     return retry();
   }
 
+  Future<dynamic> uploadEvidence(
+    String disputeId,
+    Uint8List bytes,
+    String mediaType,
+  ) async {
+    if (pending != null) throw const ApiFailure('PENDING_COMMAND');
+    if (bytes.isEmpty ||
+        bytes.length > 5242880 ||
+        !['image/png', 'image/jpeg', 'application/pdf'].contains(mediaType)) {
+      throw const ApiFailure('INVALID_DISPUTE_EVIDENCE');
+    }
+    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(disputeId)) {
+      throw const ApiFailure('INVALID_PATH');
+    }
+    pending = PendingCommand.binary(
+      'attendance-policy/disputes/$disputeId/evidence',
+      bytes,
+      mediaType,
+    );
+    notifyListeners();
+    return retry();
+  }
+
+  Future<Uint8List> evidence(String id) async {
+    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id)) {
+      throw const ApiFailure('INVALID_PATH');
+    }
+    return await _request('attendance-policy/evidence/$id', binary: true)
+        as Uint8List;
+  }
+
   bool _sending = false;
   Future<dynamic> retry() async {
     if (_sending) throw const ApiFailure('REQUEST_BUSY');
@@ -460,6 +514,8 @@ class StudioApi extends ChangeNotifier {
         method: 'POST',
         body: intent.body,
         key: intent.key,
+        rawBody: intent.rawBody,
+        contentType: intent.contentType,
       );
       if (identical(pending, intent)) pending = null;
       return result;

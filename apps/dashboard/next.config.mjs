@@ -49,6 +49,7 @@ const nextConfig = {
         source: '/api/:path*',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
+      {source:'/api/studio/v1/attendance-policy/evidence/:id',headers:[{key:'Cache-Control',value:'private, no-store'},{key:'Content-Security-Policy',value:"sandbox; default-src 'none'"}]},
     ];
   },
 };

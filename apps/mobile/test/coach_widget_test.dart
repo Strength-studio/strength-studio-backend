@@ -11,7 +11,7 @@ import 'api_test.dart' show MemoryCredentials, jsonResponse, pair, actor;
 
 class CoachFixture {
   final paths = <String>[], writes = <Map<String, dynamic>>[];
-  bool returned = false, submitted = false;
+  bool returned = false, submitted = false, approved = false;
   late final StudioApi api = StudioApi(
     base: Uri.parse('https://studio.example.invalid/api/v1/'),
     credentials: MemoryCredentials(),
@@ -76,11 +76,13 @@ class CoachFixture {
             'id': 'assigned-session',
             'sessionTypeName': 'Assigned strength session',
             'startsAt': '2026-12-01T09:00:00Z',
+            'endsAt': '2026-12-01T10:00:00Z',
             'revision': 3,
             'cancelledAt': null,
             'served': null,
           },
           'serverTime': '2026-12-01T12:00:00Z',
+          if (approved) 'attendancePolicy': 'ABP-v1',
           'submissionEnabled': true,
           'verificationEnabled': false,
           'items': [

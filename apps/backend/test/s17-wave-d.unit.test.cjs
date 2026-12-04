@@ -8,7 +8,7 @@ const { staffPermissions, hasAction } = require('../dist/identity/permissions.js
 const { NotificationReplayDto } = require('../dist/notifications/notification.dto.js');
 const { SubmitAttendanceDto, ReaffirmAttendanceDto } = require('../dist/attendance/attendance.dto.js');
 
-test('F-17: staffPermissions exposes only the 6 effective Staff actions and rejects all dormant grants', () => {
+test('F-17: staffPermissions exposes only the 7 effective Staff actions and rejects all dormant grants', () => {
   const effective = new Set([
     'payment.correction.request',
     'client.manage',
@@ -16,6 +16,7 @@ test('F-17: staffPermissions exposes only the 6 effective Staff actions and reje
     'catalog.manage',
     'audit.read',
     'payment.record',
+    'attendance.verify',
   ]);
   assert.deepEqual(new Set(staffPermissions.keys()), effective);
 

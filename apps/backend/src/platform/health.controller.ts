@@ -1,3 +1,4 @@
+import { EXPECTED_MIGRATION } from './schema-version';
 import { Controller, Get } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
@@ -17,8 +18,8 @@ export class HealthController {
   @Get('ready') @Public() @SkipThrottle()
   async readiness() {
     try {
-      const [row] = await this.db.command(tx => tx.$queryRaw<{ schema: { expectedApplied: boolean; requiredTablesPresent: boolean; unfinishedMigrations: string } }[]>`SELECT studio_schema_readiness() AS schema`);
-      if (!row.schema.expectedApplied || !row.schema.requiredTablesPresent || row.schema.unfinishedMigrations !== '0')
+      const [row] = await this.db.command(tx => tx.$queryRaw<{ schema: { expectedMigration:string; expectedApplied: boolean; requiredTablesPresent: boolean; unfinishedMigrations: string } }[]>`SELECT studio_schema_readiness() AS schema`);
+      if (row.schema.expectedMigration!==EXPECTED_MIGRATION || !row.schema.expectedApplied || !row.schema.requiredTablesPresent || row.schema.unfinishedMigrations !== '0')
         throw new Error('Schema is not ready');
       return { status: 'ready' };
     } catch {

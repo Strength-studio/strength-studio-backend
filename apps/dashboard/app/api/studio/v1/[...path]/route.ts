@@ -1,3 +1,4 @@
+import {attendancePolicyRelay} from '../../../../../lib/attendance-policy-relay';
 import {operationsCenterRelay} from '../../../../../lib/operations-center-relay';
 import {clientWorkflowRelay} from '../../../../../lib/client-workflow-relay';
 import {notificationRelay} from '../../../../../lib/notification-relay';
@@ -50,6 +51,7 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (parts[0]==='attendance-policy')return attendancePolicyRelay(request,parts);
   if (parts[0]==='operations') return operationsCenterRelay(request,parts);
   if (parts[0]==='client-workflows') return clientWorkflowRelay(request,parts);
   if (parts[0]==='notifications') return notificationRelay(request,parts);
@@ -142,6 +144,7 @@ export function HEAD(request: NextRequest, route: Route) {
 
 export async function OPTIONS(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'attendance-policy') return attendancePolicyRelay(request,path);
   if (path[0] === 'operations') return operationsCenterRelay(request, path);
   if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
   if (path[0] === 'notifications') return notificationRelay(request, path);
@@ -168,6 +171,7 @@ export function PATCH(request: NextRequest, route: Route) {
 
 export async function PUT(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'attendance-policy') return attendancePolicyRelay(request,path);
   if (path[0] === 'operations') return operationsCenterRelay(request, path);
   if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
   if (path[0] === 'notifications') return notificationRelay(request, path);

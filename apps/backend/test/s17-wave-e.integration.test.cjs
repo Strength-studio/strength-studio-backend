@@ -66,6 +66,7 @@ async function setupCatalog({ sessions = 2, price = '0.00', complimentary = true
   });
   assert.equal(stRes.status, 201, JSON.stringify(stRes.body));
   const sessionTypeId = stRes.body.sessionTypeId;
+  await configureAttendance(sessionTypeId);
 
   const setRes = await req(`/scheduling/settings/${sessionTypeId}`, {
     method: 'PATCH',
@@ -455,7 +456,7 @@ test('ADV-03: Pre-termination and boundary-served attendance verify cleanly afte
       key: randomUUID(),
       body: {
         expectedScheduleRevision: 1,
-        entries: [{ bookingId: s.booking.id, expectedRevision: 0, outcome: 'ATTENDED' }],
+        entries: [{ bookingId: s.booking.id, expectedRevision: 0, ...(await completed(s.session.id)) }],
       },
     });
     assert.equal(sub.status, 204, JSON.stringify(sub.body));
@@ -493,7 +494,7 @@ test('ADV-03: Pre-termination and boundary-served attendance verify cleanly afte
     body: { membershipId, expectedScheduleRevision: 1, expectedRevision: 1 },
   });
   assert.equal(vAfter.status, 409, JSON.stringify(vAfter.body));
-  assert.equal(vAfter.body.code, 'MEMBERSHIP_TERMINATED');
+  assert.equal(vAfter.body.code, 'ADMIN_EXCEPTION_REQUIRED');
 
   // Verify exact entitlement balance: 5 initial - 2 verified = 3
   const ent = await req(`/entitlements/memberships/${membershipId}`, { access: tokens.admin.accessToken });
@@ -529,7 +530,7 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   // Consume the single session unit on sAttended so balance drops to 0
   await req(`/attendance/sessions/${sAttended.session.id}/submit`, {
     method: 'POST', access: tokens.coach.accessToken, key: randomUUID(),
-    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sAttended.booking.id, expectedRevision: 0, outcome: 'ATTENDED' }] },
+    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sAttended.booking.id, expectedRevision: 0, ...(await completed(sAttended.session.id)) }] },
   });
   const v1 = await req(`/attendance/sessions/${sAttended.session.id}/participants/${sAttended.booking.id}/verify`, {
     method: 'POST', access: tokens.admin.accessToken, key: randomUUID(),
@@ -540,13 +541,13 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   // Submit NO_SHOW on sNoShow while balance == 0
   await req(`/attendance/sessions/${sNoShow.session.id}/submit`, {
     method: 'POST', access: tokens.coach.accessToken, key: randomUUID(),
-    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sNoShow.booking.id, expectedRevision: 0, outcome: 'NO_SHOW' }] },
+    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sNoShow.booking.id, expectedRevision: 0, outcome:'NO_SHOW',noShowConfirmed:true }] },
   });
 
   // Submit ATTENDED -> return -> reaffirm RETRACTED on sRetracted while balance == 0
   await req(`/attendance/sessions/${sRetracted.session.id}/submit`, {
     method: 'POST', access: tokens.coach.accessToken, key: randomUUID(),
-    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sRetracted.booking.id, expectedRevision: 0, outcome: 'ATTENDED' }] },
+    body: { expectedScheduleRevision: 1, entries: [{ bookingId: sRetracted.booking.id, expectedRevision: 0, ...(await completed(sRetracted.session.id)) }] },
   });
   await req(`/attendance/sessions/${sRetracted.session.id}/participants/${sRetracted.booking.id}/return`, {
     method: 'POST', access: tokens.admin.accessToken, key: randomUUID(),
@@ -558,7 +559,7 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   const returnId = hist.body.items[0].reviewDecision.id;
   const reaf = await req(`/attendance/sessions/${sRetracted.session.id}/participants/${sRetracted.booking.id}/reaffirm`, {
     method: 'POST', access: tokens.coach.accessToken, key: randomUUID(),
-    body: { expectedScheduleRevision: 1, expectedRevision: 1, reviewedReturnId: returnId, outcome: 'RETRACTED' },
+    body: { expectedScheduleRevision: 1, expectedRevision: 1, reviewedReturnId: returnId, outcome:'COACH_ABSENT',coachAbsenceReason:'Coach unavailable; earlier entry incorrect' },
   });
   assert.equal(reaf.status, 204, JSON.stringify(reaf.body));
 
@@ -571,7 +572,7 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   assert.equal(byBooking.get(sNoShow.booking.id).outcome, 'NO_SHOW');
   assert.equal(byBooking.get(sNoShow.booking.id).balance, 0);
   assert.equal(byBooking.get(sNoShow.booking.id).ineligibleReason, null);
-  assert.equal(byBooking.get(sRetracted.booking.id).outcome, 'RETRACTED');
+  assert.equal(byBooking.get(sRetracted.booking.id).outcome, 'COACH_ABSENT');
   assert.equal(byBooking.get(sRetracted.booking.id).ineligibleReason, null);
 
   // Verify both NO_SHOW and RETRACTED at 0 balance
@@ -589,11 +590,11 @@ test('ADV-04 & ADV-05: Verification queue exposes outcome and unblocks 0-balance
   assert.equal(own.status, 200, JSON.stringify(own.body));
   const ownById = new Map(own.body.items.map((b) => [b.id, b]));
   assert.equal(ownById.get(sAttended.booking.id).attendanceStatus, 'VERIFIED');
-  assert.equal(ownById.get(sAttended.booking.id).attendanceOutcome, 'ATTENDED');
+  assert.equal(ownById.get(sAttended.booking.id).attendanceOutcome, 'COMPLETED');
   assert.equal(ownById.get(sNoShow.booking.id).attendanceStatus, 'VERIFIED');
   assert.equal(ownById.get(sNoShow.booking.id).attendanceOutcome, 'NO_SHOW');
   assert.equal(ownById.get(sRetracted.booking.id).attendanceStatus, 'VERIFIED');
-  assert.equal(ownById.get(sRetracted.booking.id).attendanceOutcome, 'RETRACTED');
+  assert.equal(ownById.get(sRetracted.booking.id).attendanceOutcome, 'COACH_ABSENT');
 });
 
 test('ADV-06 & ADV-14: Cancelling reschedule target session emits exactly 1 client notification; dismiss emits NOTIFICATION_DISMISSED audit', async () => {
@@ -963,3 +964,9 @@ test('RE-E-L02: Post-renewal extend/adjust/reverse cannot re-animate superseded 
   });
   assert.equal(suspAdj.status, 201, JSON.stringify(suspAdj.body));
 });
+
+async function configureAttendance(sessionTypeId){
+ const current=await req('/attendance-policy/configuration',{access:tokens.admin.accessToken});assert.equal(current.status,200);
+ const saved=await req('/attendance-policy/configuration',{method:'POST',access:tokens.admin.accessToken,key:randomUUID(),body:{policy:{...current.body.policy,minimumMinutes:{...current.body.policy.minimumMinutes,[sessionTypeId]:20}},reason:'Approved policy fixture'}});assert.equal(saved.status,201,JSON.stringify(saved.body));
+}
+async function completed(sessionId){const s=await db.scheduledSession.findUniqueOrThrow({where:{id:sessionId}});return {outcome:'COMPLETED',actualStart:s.startsAt.toISOString(),actualEnd:s.endsAt.toISOString()};}

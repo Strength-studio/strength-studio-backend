@@ -96,6 +96,8 @@ export async function api(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT'
   body?: object;
   query?: URLSearchParams;
   idempotencyKey?: string;
+  rawBody?: ArrayBuffer;
+  contentType?: string;
   forwardedFor?: string;
 } = {}) {
   const base = new URL(process.env.API_BASE_URL ?? '');
@@ -111,10 +113,11 @@ export async function api(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT'
     headers: {
       ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.rawBody ? {'Content-Type':options.contentType??'application/octet-stream'}:{}),
       ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
       ...(options.forwardedFor ? { 'X-Forwarded-For': options.forwardedFor } : {}),
     },
-    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    ...(options.rawBody ? {body:options.rawBody} : options.body ? { body: JSON.stringify(options.body) } : {}),
   });
 }
 

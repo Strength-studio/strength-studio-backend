@@ -4,6 +4,8 @@ Date: 2026-12-04 (Africa/Cairo). Repository `Strength-studio/strength-studio-bac
 
 **Verdict: CONDITIONAL PASS as an engineering launch candidate, only after exact-head CI is green. Live deployment remains blocked by the owner/infrastructure/provider gates below.** No VPS, DNS, firewall, production environment/data, store or physical device was accessed. PRs16–19 and the E3 worktree/baseline remain unchanged. No merges occurred. Local databases and Docker qualification projects contain synthetic data only.
 
+> Policy continuation: the owner subsequently supplied approved Attendance & Booking Policy v1. The O-09 decision blocker below is historical and is superseded by the [policy acceptance register](ATTENDANCE-BOOKING-POLICY-V1-ACCEPTANCE.md). Its configuration, provider and live acceptance gates remain explicit. Earlier test totals describe the pre-policy S18 base; final PR20 attestation records the updated candidate.
+
 ## Root cause and fix
 
 The failed Foundation run `47327753828` (`verify` job145023197444) stopped at `Expected verification token in SMTP email body`. This was an implementation defect, not an incorrect requirement in `tokenFromSmtpBody()`.

@@ -21,6 +21,9 @@ export class InboxReadDto {
 export class PreferenceDto {
   @ApiProperty({ enum: ['ar', 'en'] }) @IsIn(['ar', 'en']) locale!: 'ar' | 'en';
   @ApiProperty() @IsBoolean() emailEnabled!: boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsBoolean() inAppEnabled?:boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsBoolean() pushEnabled?:boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsBoolean() smsEnabled?:boolean;
 }
 export class NotificationReplayDto {
   @ApiProperty({ maxLength: 500 })
