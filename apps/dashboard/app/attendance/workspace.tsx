@@ -17,6 +17,7 @@ function outcomeLabel(outcome: AttendanceOutcome | null | undefined) {
 
 function requestError(error: unknown) {
   if (error instanceof CatalogError) {
+    if (error.code === 'ACTOR_CHANGED') return 'Your signed-in account changed. Reload this page before continuing.';
     if (error.status === 401) window.location.replace('/?session=expired');
     if (error.status === 403) return 'Your account does not have access to Attendance.';
     if (error.status === 404) return 'This scheduled session or participant could not be found.';
@@ -74,7 +75,7 @@ export function CoachSessions() {
   </section>;
 }
 
-export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; coach: boolean }) {
+export function AttendanceWorkspace({ sessionId, coach, actorId }: { sessionId: string; coach: boolean; actorId: string }) {
   const path = attendancePath + sessionId;
   const [detail, setDetail] = useState<AttendanceDetail>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -113,7 +114,7 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
     setError('');
     setNotice('');
     try {
-      await write(intent);
+      await write(intent, undefined, { 'X-Studio-Actor': actorId });
       setRetry(undefined);
       setNotice('Attendance submitted for review.');
       await load();
@@ -207,7 +208,7 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
       {detail.nextCursor && <button className="button secondary" disabled={busy}
         onClick={() => void load(detail.nextCursor!)}>Load more participants</button>}
       {detail.items.filter(row => row.bookingId === recordId).map(row => <ParticipantReview key={row.bookingId}
-        sessionPath={path} item={row} coach={coach} scheduleRevision={session.revision}
+        sessionPath={path} actorId={actorId} item={row} coach={coach} scheduleRevision={session.revision}
         enabled={!session.cancelledAt && row.bookingStatus === 'CONFIRMED' && started
           && (coach ? detail.submissionEnabled : detail.returnEnabled)}
         onChanged={async message => { setNotice(message); await load(); }} />)}
@@ -215,8 +216,8 @@ export function AttendanceWorkspace({ sessionId, coach }: { sessionId: string; c
   </section>;
 }
 
-function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled, onChanged }: {
-  sessionPath: string; item: AttendanceItem; coach: boolean; scheduleRevision: number; enabled: boolean;
+function ParticipantReview({ actorId, sessionPath, item, coach, scheduleRevision, enabled, onChanged }: {
+  actorId: string; sessionPath: string; item: AttendanceItem; coach: boolean; scheduleRevision: number; enabled: boolean;
   onChanged: (message: string) => Promise<void>;
 }) {
   const path = sessionPath + '/participants/' + item.bookingId;
@@ -254,7 +255,7 @@ function ParticipantReview({ sessionPath, item, coach, scheduleRevision, enabled
     setSaving(true);
     setError('');
     try {
-      await write(intent);
+      await write(intent, undefined, { 'X-Studio-Actor': actorId });
       setRetry(undefined);
       setReason('');
       await load();

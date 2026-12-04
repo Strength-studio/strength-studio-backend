@@ -38,6 +38,7 @@ class CookieJar {
         ...(origin ? { origin } : {}),
         ...(csrf ? { 'x-csrf-token': csrf } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(method !== 'GET' && path.startsWith('/api/studio/v1/') && this.actorId ? {'x-studio-actor': this.actorId} : {}),
         ...headers,
         ...(this.map.size
           ? {
@@ -76,6 +77,7 @@ class CookieJar {
       headers: xff ? { 'x-forwarded-for': xff } : {},
     });
     assert.equal(res.status, 200, JSON.stringify(res.body));
+    this.actorId = Object.values(users).find(user => user.normalizedEmail === email)?.id;
     const csrfRes = await this.req('/api/session/csrf');
     assert.equal(csrfRes.status, 200);
     return csrfRes.body.csrfToken;

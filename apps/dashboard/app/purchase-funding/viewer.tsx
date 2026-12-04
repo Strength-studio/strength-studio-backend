@@ -28,7 +28,7 @@ type Lookup =
   | { state: 'loaded'; funding: PurchaseFunding; membership: MembershipState | null }
   | { state: 'error'; status: number; retry?: () => void };
 
-export function FundingViewer({initialPurchaseId=''}:{initialPurchaseId?:string}={}) {
+export function FundingViewer({actorId,initialPurchaseId=''}:{actorId:string;initialPurchaseId?:string}) {
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const [ready, setReady] = useState(false);
   const [activating, setActivating] = useState(false);
@@ -96,7 +96,7 @@ export function FundingViewer({initialPurchaseId=''}:{initialPurchaseId?:string}
           {fundingLabels[funding.fundingStatus][0]}</span></dd></div>
       </dl>
     </section>}
-    {lookup.state === 'loaded' && <MembershipActivation key={lookup.funding.purchaseId}
+    {lookup.state === 'loaded' && <MembershipActivation actorId={actorId} key={lookup.funding.purchaseId}
       funding={lookup.funding} membership={lookup.membership} onBusy={setActivating}
       onReload={() => void load(lookup.funding.purchaseId)} />}
   </>;

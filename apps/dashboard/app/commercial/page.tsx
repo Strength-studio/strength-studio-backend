@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { accessCookie, api, refreshCookie } from '../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { CommercialWorkspace } from './workspace';
 import { StaffPaymentRecorder } from './staff-payment-recorder';
@@ -11,7 +11,7 @@ export default async function CommercialPage() {
   const session = await cookies();
   const token = session.get(accessCookie)?.value;
   if (!token && session.has(refreshCookie)) redirect('/?session=expired');
-  const response = token ? await api('me', 'GET', { token }).catch(() => null) : null;
+  const response = token ? await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null) : null;
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   const staffCanRecordPayment =
@@ -28,7 +28,7 @@ export default async function CommercialPage() {
       {account.role === 'ADMIN' ? <><a href="/purchase-funding">Purchase funding</a><a href="/bookings">Bookings</a><a href="/attendance">Attendance</a></> : null}
     </nav></aside><main className="workspace-main"><div className="workspace-content">
       <header className="section-heading"><div><h1>{account.role === 'ADMIN' ? 'Purchase operations' : 'Record payment'}</h1><p>{account.role === 'ADMIN' ? 'Existing-Client purchase or SAR 0 issuance, funding review and explicit activation.' : 'Delegated Staff receipt recording only.'}</p></div></header>
-      {account.role === 'ADMIN' ? <CommercialWorkspace /> : <StaffPaymentRecorder actorId={account.id} />}
+      {account.role === 'ADMIN' ? <CommercialWorkspace key={account.id} actorId={account.id} /> : <StaffPaymentRecorder key={account.id} actorId={account.id} />}
     </div></main>
   </ClientHistoryBoundary>;
 }

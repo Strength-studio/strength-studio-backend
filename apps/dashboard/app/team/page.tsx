@@ -1,5 +1,5 @@
-import { cookies } from 'next/headers';
-import { accessCookie, api } from '../../lib/session';
+import { cookies, headers } from 'next/headers';
+import { accessCookie, api, forwardedClientIp } from '../../lib/session';
 import { TeamWorkspace } from './workspace';
 export const metadata = {
   title: 'Team | Strength Studio',
@@ -8,7 +8,7 @@ export const metadata = {
 export default async function Team() {
   const token = (await cookies()).get(accessCookie)?.value;
   const response = token
-    ? await api('me', 'GET', { token }).catch(() => null)
+    ? await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null)
     : null;
   if (!response?.ok)
     return (

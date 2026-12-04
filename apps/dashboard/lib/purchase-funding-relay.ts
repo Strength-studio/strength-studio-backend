@@ -72,17 +72,15 @@ export async function purchaseMembershipRelay(request: NextRequest, parts: strin
     if (activating) {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
-      if (request.headers.has('x-studio-actor')) {
-        const suppliedActor = request.headers.get('x-studio-actor') ?? '';
-        if (!purchaseUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
-        const identity = await resolveIdentity(token, forwardedFor);
-        if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
-        if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
-      }
+      const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+      if (!purchaseUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request);
       if ('status' in payload) return reply({ code: payload.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT' }, payload.status);
+      const identity = await resolveIdentity(token, forwardedFor);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
       options = { token, body: payload.body, idempotencyKey: key, forwardedFor };
     }
     const response = await api(`purchases/${id}/${parts[2]}`, method, options);

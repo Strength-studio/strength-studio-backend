@@ -5721,7 +5721,7 @@
     },
     "/api/v1/attendance/sessions/{sessionId}/participants/{bookingId}/reaffirm": {
       "post": {
-        "description": "Appends an immutable revision; no editable attendance details or alternative outcomes. Production capture remains gated.",
+        "description": "Appends an immutable revision with the selected attendance outcome. Production capture remains gated.",
         "operationId": "AttendanceController_reaffirm",
         "parameters": [
           {
@@ -5786,7 +5786,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reaffirm ATTENDED after reviewing the latest return reason (assigned Coach only)",
+        "summary": "Reaffirm ATTENDED, NO_SHOW, or RETRACTED after reviewing the latest return reason (assigned Coach only)",
         "tags": [
           "Attendance"
         ]
@@ -5858,7 +5858,7 @@
             "bearer": []
           }
         ],
-        "summary": "Verify the latest ATTENDED revision and debit its exact Membership atomically (Admin, test capture only)",
+        "summary": "Verify the latest attendance revision; debit its exact Membership only for ATTENDED (Admin, test capture only)",
         "tags": [
           "Attendance"
         ]
@@ -7529,6 +7529,41 @@
           "createdAt"
         ]
       },
+      "FinanceSettlementAdjustmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "installmentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "UNALLOCATION",
+              "CREDIT_APPLY",
+              "REVERSAL"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "installmentId",
+          "createdAt",
+          "kind"
+        ]
+      },
       "FinancePurchaseDetailView": {
         "type": "object",
         "properties": {
@@ -7591,6 +7626,16 @@
               "$ref": "#/components/schemas/FinanceAllocationView"
             }
           },
+          "settlementAdjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceSettlementAdjustmentView"
+            }
+          },
+          "settlementAdjustmentsHasMore": {
+            "type": "boolean",
+            "description": "True when the latest 100 settlement adjustments are a partial history. Purchase settled totals always include all entries."
+          },
           "nextCursor": {
             "type": "string",
             "nullable": true
@@ -7610,6 +7655,8 @@
           "planId",
           "installments",
           "allocations",
+          "settlementAdjustments",
+          "settlementAdjustmentsHasMore",
           "nextCursor"
         ]
       },

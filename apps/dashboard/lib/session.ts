@@ -68,7 +68,7 @@ export function clearSession(status = 200) {
   return response;
 }
 
-export function forwardedClientIp(request: NextRequest): string | undefined {
+export function forwardedClientIp(request: Pick<NextRequest, 'headers'>): string | undefined {
   const xff = request.headers.get('x-forwarded-for');
   if (xff) {
     const parts = xff.split(',').map((entry) => entry.trim()).filter(Boolean);

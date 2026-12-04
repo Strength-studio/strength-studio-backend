@@ -11,7 +11,7 @@ import 'package:strength_studio/client_views.dart';
 import 'package:strength_studio/coach.dart';
 import 'package:strength_studio/strings.dart';
 
-import 'api_test.dart' show MemoryCredentials;
+import 'api_test.dart' show MemoryCredentials, apiFor, jsonResponse, pair;
 
 void main() {
   testWidgets(
@@ -333,6 +333,7 @@ void main() {
             'overdueAmount': '0.00',
             'installments': [],
             'allocations': [],
+            'settlementAdjustmentsHasMore': true,
             'settlementAdjustments': [
               {
                 'id': 'adj1',
@@ -361,7 +362,48 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Settlement adjustments'), findsOneWidget);
+    expect(find.text('Showing the latest 100 adjustments. The settled total includes all adjustments.'), findsOneWidget);
     expect(find.text('Credit applied'), findsOneWidget);
+  });
+  testWidgets('RE-E-I02: roster cards show each submitted outcome in English and Arabic before opening history', (tester) async {
+    for (final ar in [false, true]) {
+      var historyReads = 0;
+      final api = apiFor(MemoryCredentials(), (request) {
+        if (request.url.path.endsWith('auth/login')) return jsonResponse(pair());
+        if (request.url.path.endsWith('/me')) {
+          return jsonResponse({'id': 'coach1', 'email': 'coach@example.invalid', 'role': 'COACH'});
+        }
+        if (request.url.path.contains('/participants/')) historyReads++;
+        return jsonResponse({
+          'session': {'id': 's1', 'sessionTypeName': 'Strength', 'startsAt': '2026-12-01T07:00:00.000Z', 'endsAt': '2026-12-01T08:00:00.000Z', 'revision': 1},
+          'serverTime': '2026-12-01T08:30:00.000Z',
+          'submissionEnabled': true,
+          'items': [for (final outcome in ['ATTENDED', 'NO_SHOW', 'RETRACTED']) {
+            'bookingId': outcome, 'clientDisplayName': 'Client $outcome', 'bookingStatus': 'CONFIRMED',
+            'revision': 1, 'outcome': outcome, 'reviewStatus': 'PENDING_REVIEW',
+          }],
+          'nextCursor': null,
+        });
+      });
+      await api.login('coach@example.invalid', 'password');
+      await tester.pumpWidget(MaterialApp(
+        key: ValueKey('roster-outcomes-$ar'), locale: Locale(ar ? 'ar' : 'en'),
+        supportedLocales: const [Locale('en'), Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CoachRoster(api: api, copy: Copy(ar), sessionId: 's1'),
+      ));
+      await tester.pumpAndSettle();
+      for (final outcome in ['ATTENDED', 'NO_SHOW', 'RETRACTED']) {
+        final label = find.text(Copy(ar).status(outcome));
+        if (label.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(label, 150, scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+        }
+        expect(label, findsOneWidget);
+      }
+      expect(historyReads, 0);
+      expect(Directionality.of(tester.element(find.byType(CoachRoster))), ar ? TextDirection.rtl : TextDirection.ltr);
+    }
   });
   testWidgets(
     'RE-E-07 & RE-E-L06: CoachRoster reaffirms RETURNED booking as RETRACTED in EN and AR with accurate confirmation title',

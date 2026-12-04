@@ -89,8 +89,8 @@ function termChanges(terms: Terms, original: DraftVersion) {
   return changes;
 }
 
-export function CatalogDialog({ action, types, onClose, onComplete, onExpired }: {
-  action: Action; types: SessionType[] | null; onClose: (refresh: boolean) => void;
+export function CatalogDialog({ actorId, action, types, onClose, onComplete, onExpired }: {
+  actorId: string; action: Action; types: SessionType[] | null; onClose: (refresh: boolean) => void;
   onComplete: (notice: string, packageId?: string) => void; onExpired: () => void;
 }) {
   const pending = useRef(false);
@@ -114,7 +114,7 @@ export function CatalogDialog({ action, types, onClose, onComplete, onExpired }:
     setError('');
     setRetry(undefined);
     try {
-      const result = await write(intent);
+      const result = await write(intent, undefined, { 'X-Studio-Actor': actorId });
       onComplete(done[action.kind], result.packageId);
     } catch (failure) {
       setError(errorText(failure));

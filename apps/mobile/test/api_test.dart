@@ -499,6 +499,32 @@ void main() {
     expect(store.value, null);
     expect(api.signedIn, false);
     expect(revoked.any((b) => b.contains('refreshlate')), true);
+    expect(api.loginInFlight, false, reason: 'Cancelled login no longer owns the session');
+  });
+  test('E3-M01: rejected actor hydration releases login ownership and permits future restore', () async {
+    for (final role in ['ADMIN', 'UNAVAILABLE']) {
+      final store = MemoryCredentials();
+      var reads = 0;
+      final api = apiFor(store, (r) {
+        if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
+        if (r.url.path.endsWith('auth/logout')) return http.Response('', 204);
+        if (r.url.path.endsWith('/health')) return jsonResponse({'status': 'ok'});
+        if (r.url.path.endsWith('auth/refresh')) return jsonResponse(pair('restored'));
+        reads++;
+        if (reads > 1) return jsonResponse(actor);
+        return role == 'ADMIN'
+            ? jsonResponse({...actor, 'role': role})
+            : jsonResponse({'code': 'SERVER_UNAVAILABLE'}, 503);
+      });
+      await expectLater(api.login('e', 'p'), throwsA(isA<ApiFailure>()));
+      expect(api.signedIn, false);
+      expect(api.loginInFlight, false, reason: '$role login has settled');
+      // Synthetic secure storage represents authority independently provisioned later.
+      store.value = 'later-refresh';
+      await api.restore();
+      expect(api.signedIn, true);
+      expect(store.value, 'refreshrestored');
+    }
   });
   test('F-19: slow restore read completing after explicit login does not overwrite newer account refresh token', () async {
     final readStarted = Completer<void>();

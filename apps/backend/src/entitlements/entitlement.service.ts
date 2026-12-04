@@ -401,7 +401,8 @@ export class EntitlementService {
           throw failure(409, 'ENTITLEMENT_ALREADY_REVERSED');
         const currentBalance = await unitBalance(tx, id);
         const nextBalance = currentBalance - original.units;
-        if (nextBalance < 0) throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
+        if (nextBalance < 0 || nextBalance > 2147483647)
+          throw failure(409, 'INSUFFICIENT_ENTITLEMENT');
         if (original.units < 0 && m) {
           const now = await databaseTime(tx);
           const status = effectiveStatus(m, now);

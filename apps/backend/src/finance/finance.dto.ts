@@ -122,9 +122,17 @@ export class FinanceAllocationView {
   @ApiProperty({ type: String, nullable: true }) installmentId!: string | null;
   @ApiProperty({ format: "date-time" }) createdAt!: Date;
 }
+export class FinanceSettlementAdjustmentView extends FinanceAllocationView {
+  @ApiProperty({ enum: ["UNALLOCATION", "CREDIT_APPLY", "REVERSAL"] })
+  kind!: string;
+}
 export class FinancePurchaseDetailView extends FinancePurchaseView {
   @ApiProperty({ type: [FinanceAllocationView] })
   allocations!: FinanceAllocationView[];
+  @ApiProperty({ type: [FinanceSettlementAdjustmentView] })
+  settlementAdjustments!: FinanceSettlementAdjustmentView[];
+  @ApiProperty({ description: 'True when the latest 100 settlement adjustments are a partial history. Purchase settled totals always include all entries.' })
+  settlementAdjustmentsHasMore!: boolean;
   @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
 }
 export class FinanceReferenceView {

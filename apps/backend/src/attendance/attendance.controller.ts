@@ -51,8 +51,8 @@ export class AttendanceController {
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
   @ApiParam({ name: 'bookingId', schema: { type: 'string', format: 'uuid' } })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
-  @ApiOperation({ summary: 'Reaffirm ATTENDED after reviewing the latest return reason (assigned Coach only)',
-    description: 'Appends an immutable revision; no editable attendance details or alternative outcomes. Production capture remains gated.' })
+  @ApiOperation({ summary: 'Reaffirm ATTENDED, NO_SHOW, or RETRACTED after reviewing the latest return reason (assigned Coach only)',
+    description: 'Appends an immutable revision with the selected attendance outcome. Production capture remains gated.' })
   @ApiNoContentResponse() @ApiBadRequestResponse() @ApiConflictResponse()
   async reaffirm(@Param('sessionId', ParseUUIDPipe) id: string, @Param('bookingId', ParseUUIDPipe) bookingId: string,
     @Body() dto: ReaffirmAttendanceDto, @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
@@ -62,7 +62,7 @@ export class AttendanceController {
 
   @Post(':sessionId/participants/:bookingId/verify') @RequireAction('attendance.verify') @HttpCode(204)
   @ApiParam({name:'sessionId',schema:{type:'string',format:'uuid'}}) @ApiParam({name:'bookingId',schema:{type:'string',format:'uuid'}})
-  @ApiHeader({name:'Idempotency-Key',required:true}) @ApiOperation({summary:'Verify the latest ATTENDED revision and debit its exact Membership atomically (Admin, test capture only)'})
+  @ApiHeader({name:'Idempotency-Key',required:true}) @ApiOperation({summary:'Verify the latest attendance revision; debit its exact Membership only for ATTENDED (Admin, test capture only)'})
   @ApiNoContentResponse() @ApiBadRequestResponse() @ApiConflictResponse()
   async verify(@Param('sessionId',ParseUUIDPipe)id:string,@Param('bookingId',ParseUUIDPipe)bookingId:string,@Body()dto:VerifyAttendanceDto,@Headers('idempotency-key')key:string|undefined,@Req()req:StudioRequest){
     if(!req.is('application/json')||Object.keys(req.query).length)throw failure(400,'INVALID_INPUT');

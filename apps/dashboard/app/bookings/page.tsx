@@ -1,6 +1,6 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { accessCookie, api, refreshCookie } from '../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
 import { bookingId } from '../../lib/bookings';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { Icon } from '../catalog/ui';
@@ -22,7 +22,7 @@ export default async function BookingPage({ searchParams }: {
   const token = session.get(accessCookie)?.value;
   if (!token && session.has(refreshCookie)) redirect('/?session=expired');
   if (!token) return entry('Sign in to continue.');
-  const response = await api('me', 'GET', { token }).catch(() => null);
+  const response = await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null);
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return entry('Booking management is temporarily unavailable.');
@@ -48,7 +48,7 @@ export default async function BookingPage({ searchParams }: {
       <div className="topbar"><span className="breadcrumb">Studio <span>/</span> Booking management</span></div>
       <div className="workspace-content">
         <header className="section-heading"><h1>Booking management</h1></header>
-        <BookingWorkspace initialSession={initialSession} />
+        <BookingWorkspace actorId={account.id} initialSession={initialSession} />
       </div>
     </main>
   </ClientHistoryBoundary>;

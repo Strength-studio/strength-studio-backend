@@ -273,14 +273,20 @@ export class FinanceService {
           createdAt: true,
         },
       });
-      // F-20.1: Also surface UNALLOCATION / CREDIT_APPLY settlement adjustments so detail reconciles with settledAmount.
+      // Include exact inverse entries as well as the original settlement adjustments.
       const settlementEntries = await tx.financeEntry.findMany({
         where: {
           purchaseId: id,
-          kind: { in: ["UNALLOCATION", "CREDIT_APPLY"] },
+          OR: [
+            { kind: { in: ["UNALLOCATION", "CREDIT_APPLY"] } },
+            {
+              kind: "REVERSAL",
+              original: { kind: { in: ["UNALLOCATION", "CREDIT_APPLY"] } },
+            },
+          ],
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 100,
+        take: 101,
         select: {
           id: true,
           kind: true,
@@ -299,7 +305,8 @@ export class FinanceService {
         allocations: rows
           .slice(0, q.limit ?? 50)
           .map((a) => ({ ...a, amount: a.amount.toFixed(2) })),
-        settlementAdjustments: settlementEntries.map((e) => ({
+        settlementAdjustmentsHasMore: settlementEntries.length > 100,
+        settlementAdjustments: settlementEntries.slice(0, 100).map((e) => ({
           id: e.id,
           kind: e.kind,
           amount: e.amount.toFixed(2),

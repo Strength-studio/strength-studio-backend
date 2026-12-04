@@ -1,8 +1,8 @@
 import { VerificationQueue } from './verification-queue';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { bookingId } from '../../lib/bookings';
-import { accessCookie, api, refreshCookie } from '../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { AttendanceWorkspace, CoachSessions } from './workspace';
 
@@ -22,7 +22,7 @@ export default async function AttendancePage({ searchParams }: {
   const token = session.get(accessCookie)?.value;
   if (!token && session.has(refreshCookie)) redirect('/?session=expired');
   if (!token) return entry('Sign in to continue.');
-  const response = await api('me', 'GET', { token }).catch(() => null);
+  const response = await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null);
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return entry('Attendance is temporarily unavailable.');
@@ -46,7 +46,7 @@ export default async function AttendancePage({ searchParams }: {
       <div className="workspace-content">
         <header className="section-heading"><h1>{coach ? 'Attendance' : 'Attendance review'}</h1></header>
         {scheduledSessionId
-          ? <AttendanceWorkspace key={scheduledSessionId} sessionId={scheduledSessionId} coach={coach} />
+          ? <AttendanceWorkspace key={scheduledSessionId} sessionId={scheduledSessionId} coach={coach} actorId={account.id} />
           : coach ? <CoachSessions /> : <VerificationQueue actor={account} />}
       </div>
     </main>

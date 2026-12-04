@@ -1,4 +1,5 @@
 import datetime, hashlib, json, os, secrets, tempfile, unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 from cryptography.exceptions import InvalidTag
@@ -411,6 +412,30 @@ class RehearsalPolicyTests(unittest.TestCase):
             self.assertLess(peak_mem, int(payload_size * 1.5), f'Peak restore memory {peak_mem} exceeded 1.5x of {payload_size}')
             self.assertLess(cur_mem, 512 * 1024, f'Retained memory {cur_mem} was not freed after restore')
 
+    def test_e3_snapshot_transaction_closes_on_failed_backup_and_rejects_invalid_snapshot(self):
+        import io
+        from studio_backup import exported_snapshot
+
+        for snapshot in ('00000003-00000001-1', 'not-a-postgres-snapshot'):
+            class SnapshotProcess:
+                def __init__(self):
+                    self.stdin = io.StringIO()
+                    self.stdout = io.StringIO(snapshot + '\n')
+                    self.waited = False
+                def wait(self, timeout=None):
+                    self.waited = True
+                    return 0
+
+            process = SnapshotProcess()
+            with patch('studio_backup.subprocess.Popen', return_value=process):
+                with self.assertRaises(RuntimeError):
+                    with exported_snapshot({}) as exported:
+                        self.assertEqual(exported, snapshot)
+                        raise RuntimeError('synthetic failed backup')
+            self.assertTrue(process.waited)
+            self.assertTrue(process.stdin.closed)
+            self.assertTrue(process.stdout.closed)
+
     def test_adv15_backup_streams_sha256_without_reading_archive_back(self):
         import io
         from studio_backup import backup
@@ -435,6 +460,7 @@ class RehearsalPolicyTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False), \
                  patch('studio_backup.verify_live_database_identity', return_value='studio_stream_test_1'), \
                  patch('studio_backup.subprocess.Popen', return_value=FakeProc()), \
+                 patch('studio_backup.exported_snapshot', return_value=nullcontext('00000003-00000001-1')), \
                  patch('studio_backup.counts', return_value={'users': 1}), \
                  patch('studio_backup.totals', return_value={'ledgerUnits': '0'}):
                 res = backup(str(out_dir))
