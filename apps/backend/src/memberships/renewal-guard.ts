@@ -65,7 +65,7 @@ export async function hasCompetingRenewal(
                 SELECT 1
                 FROM public.booking b
                 JOIN public.scheduled_session s ON s.id = b.scheduled_session_id
-                LEFT JOIN public.attendance_verification v ON v.booking_id = b.id
+                LEFT JOIN public.attendance_verification v ON v.id = b.current_verification_id
                 WHERE b.membership_id = m.id
                   AND b.status = 'CONFIRMED'
                   AND s.cancelled_at IS NULL

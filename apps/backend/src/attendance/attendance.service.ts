@@ -1,3 +1,5 @@
+import { AttendancePolicyService } from '../attendance-policy/policy.service';
+import { Submission } from '../attendance-policy/rules';
 import {
   entitlementMembershipFields,
   entitlementPolicy,
@@ -75,6 +77,7 @@ const latestRevision = {
     revision: true,
     outcome: true,
     submittedAt: true,
+    details:true,
     reviewDecision: { select: decisionFields },
     verification: {
       select: {
@@ -94,6 +97,7 @@ type WriteContext = { access: AccessContext; requestId: string; key?: string };
 export class AttendanceService {
   constructor(
     private readonly db: Database,
+    private readonly policy: AttendancePolicyService,
     private readonly commands: Commands,
     private readonly sessions: Sessions,
     @Inject(CONFIG) private readonly config: Config,
@@ -122,7 +126,7 @@ export class AttendanceService {
         scheduledSessionId: sessionId,
         OR: [
           ...(!session.cancelledAt
-            ? [{ status: BookingStatus.CONFIRMED }]
+            ? [{ status: BookingStatus.CONFIRMED },...(this.config.attendanceCaptureForTesting!==true?[{status:BookingStatus.CANCELLED}]:[])]
             : []),
           { attendanceParticipants: { some: {} } },
         ],
@@ -148,7 +152,11 @@ export class AttendanceService {
         },
       });
       const served = session.attendance;
+      const now=await databaseTime(tx),policy=await this.policy.currentPolicy(tx);
+      const submissionDeadline=new Date(session.startsAt.valueOf()+policy.policy.submissionHours*3600000);
       return {
+        attendancePolicy:"ABP-v1",
+        submissionDeadline,submissionOverdue:now>submissionDeadline,
         session: {
           id: session.id,
           sessionTypeId: session.sessionTypeId,
@@ -268,6 +276,7 @@ export class AttendanceService {
     participantId: string,
     dto: ReturnAttendanceDto,
   ) {
+    if(this.config.attendanceCaptureForTesting!==true || await this.db.attendanceRevision.findFirst({where:{bookingId:participantId.toLowerCase(),details:{not:Prisma.DbNull}}})) {await this.policy.returnRecord(ctx,{bookingId:participantId.toLowerCase(),expectedRevision:dto.expectedRevision,expectedScheduleRevision:dto.expectedScheduleRevision},dto.reason);return;}
     const sessionId = id.toLowerCase();
     const bookingId = participantId.toLowerCase();
     await this.commands.run({
@@ -328,6 +337,7 @@ export class AttendanceService {
     participantId: string,
     dto: ReaffirmAttendanceDto,
   ) {
+    if(this.config.attendanceCaptureForTesting!==true || await this.db.attendanceRevision.findFirst({where:{bookingId:participantId.toLowerCase(),details:{not:Prisma.DbNull}}})) {await this.policy.submit(ctx,{...dto,bookingId:participantId.toLowerCase(),outcome:dto.outcome as Submission['outcome']});return;}
     const sessionId = id.toLowerCase();
     const bookingId = participantId.toLowerCase();
     const reviewedReturnId = dto.reviewedReturnId.toLowerCase();
@@ -426,6 +436,9 @@ export class AttendanceService {
 
   async submit(ctx: WriteContext, id: string, dto: SubmitAttendanceDto) {
     const sessionId = id.toLowerCase();
+    if(this.config.attendanceCaptureForTesting!==true || dto.entries.some(e=>e.outcome!=='ATTENDED' && (e.outcome!=='NO_SHOW'||e.noShowConfirmed!==undefined))) {
+     await this.policy.captureRoster(ctx,sessionId,dto.expectedScheduleRevision,dto.entries as (Submission&{bookingId:string;expectedRevision:number})[]);return;
+    }
     const { expectedScheduleRevision } = dto;
     const entries = dto.entries
       .map(({ bookingId, expectedRevision, outcome }) => ({
@@ -532,6 +545,7 @@ export class AttendanceService {
     participantId: string,
     dto: VerifyAttendanceDto,
   ) {
+    if(this.config.attendanceCaptureForTesting!==true || await this.db.attendanceRevision.findFirst({where:{bookingId:participantId.toLowerCase(),details:{not:Prisma.DbNull}}})) {const b=await this.db.booking.findFirst({where:{id:participantId.toLowerCase(),scheduledSessionId:id.toLowerCase(),membershipId:dto.membershipId.toLowerCase()},select:{id:true}});if(!b)throw failure(404,'BOOKING_NOT_FOUND');await this.policy.verify(ctx,{...dto,bookingId:b.id});return;}
     const sessionId = id.toLowerCase(),
       bookingId = participantId.toLowerCase(),
       membershipId = dto.membershipId.toLowerCase();
@@ -666,7 +680,7 @@ export class AttendanceService {
        AND (v.id IS NOT NULL OR b.status::text='CONFIRMED')`;
       const select = Prisma.sql`FROM booking b JOIN scheduled_session s ON s.id=b.scheduled_session_id
        JOIN LATERAL(SELECT * FROM attendance_revision r0 WHERE r0.booking_id=b.id ORDER BY r0.revision DESC LIMIT 1) r ON true
-       LEFT JOIN attendance_review_decision d ON d.revision_id=r.id LEFT JOIN attendance_verification v ON v.booking_id=b.id WHERE true ${condition}`;
+       LEFT JOIN attendance_review_decision d ON d.revision_id=r.id LEFT JOIN attendance_verification v ON v.id=b.current_verification_id WHERE true ${condition}`;
       let anchor: { id: string; submittedAt: Date } | undefined;
       if (q.after) {
         const rowsAnchor = await tx.$queryRaw<

@@ -261,7 +261,8 @@ async function createAttendanceFixture(
       endsAt: new Date(startedAt.valueOf() + 1800_000),
     },
   });
-  return { membership, session, bookingId: booking.bookingId };
+  await ok(201,base,'/attendance-policy/configuration',{token:adminToken,key:randomUUID(),body:{policy:{...require('../dist/attendance-policy/rules.js').defaultPolicy,minimumMinutes:{[type.id]:20}},reason:'Approved attendance policy fixture'}});
+  return { membership, session:{...session,startsAt:startedAt,endsAt:new Date(startedAt.valueOf()+1800_000)}, bookingId: booking.bookingId };
 }
 
 test('default startup keeps attendance and notification workflows safely closed', async () => {
@@ -300,7 +301,7 @@ test('default startup keeps attendance and notification workflows safely closed'
       body: {
         expectedScheduleRevision: session.revision,
         entries: [
-          { bookingId, expectedRevision: 0, outcome: 'ATTENDED' },
+          { bookingId, expectedRevision: 0, outcome:'COMPLETED',actualStart:session.startsAt.toISOString(),actualEnd:session.endsAt.toISOString() },
         ],
       },
     },
@@ -507,7 +508,7 @@ test('staging attendance E2E enforces role separation, atomic entitlement deduct
         key: randomUUID(),
         body: {
           expectedScheduleRevision: session.revision,
-          entries: [{ bookingId, expectedRevision: 0, outcome: 'ATTENDED' }],
+          entries: [{ bookingId, expectedRevision: 0, outcome:'COMPLETED',actualStart:session.startsAt.toISOString(),actualEnd:session.endsAt.toISOString() }],
         },
       })
     ).status,
@@ -518,7 +519,7 @@ test('staging attendance E2E enforces role separation, atomic entitlement deduct
   const submitKey = randomUUID();
   const submitBody = {
     expectedScheduleRevision: session.revision,
-    entries: [{ bookingId, expectedRevision: 0, outcome: 'ATTENDED' }],
+    entries: [{ bookingId, expectedRevision: 0, outcome:'COMPLETED',actualStart:session.startsAt.toISOString(),actualEnd:session.endsAt.toISOString() }],
   };
   await ok(204, base, `/attendance/sessions/${session.id}/submit`, {
     token: tokens.COACH,
@@ -605,7 +606,7 @@ test('staging attendance E2E enforces role separation, atomic entitlement deduct
         expectedScheduleRevision: session.revision,
         expectedRevision: 1,
         reviewedReturnId,
-        outcome: 'ATTENDED',
+        outcome:'COMPLETED',actualStart:session.startsAt.toISOString(),actualEnd:session.endsAt.toISOString(),
       },
     },
   );

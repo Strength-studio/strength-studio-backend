@@ -50,6 +50,7 @@ export type Action = "operations.read" | "operations.export" | "booking.request"
   | "attendance.reaffirm";
 
 const staffActions = new Set<Action>([
+  "attendance.verify",
   "payment.correction.request",
   "client.manage",
   "catalog.read",
@@ -148,6 +149,7 @@ export function hasAction(
       action === "finance.read" ||
       action === "refund.request"
     );
+  if (role === Role.STAFF && ["attendance.read", "attendance.return"].includes(action)) return grants.includes(StaffPermission.ATTENDANCE_VERIFY);
   if (role !== Role.STAFF || !staffActions.has(action)) return false;
   const permission = staffPermissions.get(action);
   return permission !== undefined && grants.includes(permission);

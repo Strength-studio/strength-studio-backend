@@ -1,3 +1,4 @@
+import {loadAttendancePolicy} from '../attendance-policy/repository';
 import { Injectable } from '@nestjs/common';
 import { AccountState, AuditAction, AuditTarget, Prisma, Role, ScheduledSession, SessionTypeMode } from '@prisma/client';
 import { AccessContext, Sessions } from '../identity/session.service';
@@ -191,7 +192,7 @@ export class SchedulingService {
             },
           });
         }
-        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId }, dto.reason);
+        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId,actorRole:'ADMIN',permission:'schedule.manage',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
         return { status: 204 };
       },
     });

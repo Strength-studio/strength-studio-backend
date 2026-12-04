@@ -111,6 +111,8 @@ export class Notifications {
       return {
         locale: p?.locale ?? 'en',
         emailEnabled: p?.emailEnabled ?? false,
+        inAppEnabled:p?.inAppEnabled??true,pushEnabled:p?.pushEnabled??false,smsEnabled:p?.smsEnabled??false,
+        pushDelivery:'UNAVAILABLE',smsDelivery:'UNAVAILABLE',
         emailDelivery: isSmtpEmailEnabled(this.config)
           ? 'SMTP'
           : isSandboxEmailEnabled(this.config)
@@ -357,9 +359,11 @@ export class Notifications {
       !user ||
       user.accountState !== 'ACTIVE' ||
       !user.emailVerifiedAt ||
-      (job.channel === 'EMAIL' && !preference?.emailEnabled);
+      (job.channel === 'EMAIL' && !preference?.emailEnabled) ||
+      (['ATTENDANCE','ATTENDANCE_CORRECTED','ENTITLEMENT','DISPUTE'].includes(job.category) && job.channel==='IN_APP' && preference?.inAppEnabled===false) ||
+      (job.channel==='PUSH'&&!preference?.pushEnabled)||(job.channel==='SMS'&&!preference?.smsEnabled);
     let success = false,
-      paused = false;
+      paused = !['IN_APP','EMAIL'].includes(job.channel);
     if (!suppressed && job.channel === 'EMAIL') {
       if (!effectiveTransport) paused = true;
       else {

@@ -104,12 +104,12 @@ test('booking actions remain Admin-only even with stored Staff grants', () => {
   }
 });
 
-test('attendance return and reaffirmation have separate role boundaries and ignore legacy Staff grants', () => {
+test('attendance reads and returns use the dedicated Staff verification grant; reaffirmation remains Coach scoped', () => {
   for (const role of Object.values(Role)) {
     const grants = Object.values(StaffPermission);
-    assert.equal(hasAction(role, grants, 'attendance.return'), role === Role.ADMIN);
+    assert.equal(hasAction(role, grants, 'attendance.return'), role === Role.ADMIN||role===Role.STAFF);
     assert.equal(hasAction(role, grants, 'attendance.reaffirm'), role === Role.COACH);
-    assert.equal(hasAction(role, grants, 'attendance.read'), role === Role.ADMIN || role === Role.COACH);
+    assert.equal(hasAction(role, grants, 'attendance.read'), role === Role.ADMIN || role === Role.COACH||role===Role.STAFF);
   }
   assert.equal(staffPermissions.has('attendance.read'), false);
   assert.equal(staffPermissions.has('attendance.return'), false);

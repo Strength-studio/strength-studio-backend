@@ -1,3 +1,4 @@
+import { AttendancePolicyService } from '../attendance-policy/policy.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +27,7 @@ export class ClientWorkflows {
     private readonly sessions: Sessions,
     private readonly commands: Commands,
     private readonly bookings: BookingService,
+    private readonly attendancePolicy:AttendancePolicyService,
   ) {}
   private async authorize(tx: Transaction, a: AccessContext, admin = false) {
     await lockIdentity(tx, a.userId, a.sessionId);
@@ -247,6 +249,7 @@ export class ClientWorkflows {
           if (targetSession.startsAt <= now)
             throw failure(409, 'SCHEDULE_START_IN_PAST');
         }
+        const policySnapshot=await this.attendancePolicy.currentPolicy(tx);
         const changeId = randomUUID(),
           event = await audit(tx, {
             actorId: ctx.access.userId,
@@ -266,12 +269,19 @@ export class ClientWorkflows {
             targetSessionId: target,
             reason: d.reason,
             auditId: event.id,
+            policySnapshot:JSON.parse(JSON.stringify(policySnapshot)),
           },
         });
+        if(d.kind==='CANCEL' && policySnapshot.policy.clientCancellation==='DIRECT'){
+         await tx.booking.update({where:{id},data:{status:'CANCELLED',updatedAt:now}});
+         const decision=await audit(tx,{actorId:ctx.access.userId,action:'BOOKING_CHANGE_DECIDED',targetType:'BOOKING_CHANGE_REQUEST',targetId:changeId,requestId:ctx.requestId,reason:d.reason,redactedDetails:{decision:'APPROVED',bookingId:id,actorRole:'CLIENT',permission:'booking.request',directCancellation:true,policyVersionId:policySnapshot.id,oldStatus:row.status,newStatus:'CANCELLED',entitlementTreatment:'REQUIRES_ATTENDANCE_VERIFICATION'}});
+         await tx.bookingChangeDecision.create({data:{requestId:changeId,decision:'APPROVED',actorId:ctx.access.userId,reason:d.reason,auditId:decision.id}});
+        }
         return { status: 201, reference: changeId };
       },
     });
-    return { requestId: result.reference!, status: 'PENDING' };
+    const decision=await this.db.bookingChangeDecision.findUnique({where:{requestId:result.reference!}});
+    return { requestId: result.reference!, status: decision?.decision??'PENDING' };
   }
   async decide(ctx: Context, id: string, d: BookingChangeDecisionDto) {
     const result = await this.commands.run({
@@ -299,7 +309,14 @@ export class ClientWorkflows {
         let replacementBookingId: string | undefined;
         if (d.decision === 'APPROVED') {
           const now = await databaseTime(tx);
-          this.assertChangeable(row, now);
+          if(request.kind==='CANCEL'){
+           if(!['PENDING','CONFIRMED'].includes(row.status)||row.verification)throw failure(409,'BOOKING_CHANGE_CONFLICT');
+           const pending=await tx.attendanceRevision.findFirst({where:{bookingId:row.id},orderBy:{revision:'desc'},include:{reviewDecision:true,verification:true}});
+           if(pending&&!pending.verification&&!pending.reviewDecision){
+            await tx.attendanceReviewDecision.create({data:{revisionId:pending.id,adminId:ctx.access.userId,decision:'RETURNED',reason:d.reason,decidedAt:now}});
+            await this.attendancePolicy.event(tx,ctx,'RETURNED',{reason:d.reason,sourceChangeId:id,old:'PENDING_REVIEW',new:'RETURNED',requiredOutcome:'CANCELLED'},row.id,pending.id);
+           }
+          }else this.assertChangeable(row, now);
           await tx.booking.update({
             where: { id: row.id },
             data: { status: 'CANCELLED', updatedAt: now },
@@ -386,6 +403,7 @@ export class ClientWorkflows {
           reason: d.reason,
           redactedDetails: {
             decision: d.decision,
+            actorRole:'ADMIN',permission:'booking.approve',bookingId:row.id,oldStatus:row.status,newStatus:d.decision==='APPROVED'?'CANCELLED':row.status,policySnapshot:request.policySnapshot??null,entitlementTreatment:'REQUIRES_ATTENDANCE_VERIFICATION',
             ...(replacementBookingId ? { replacementBookingId } : {}),
           },
         });

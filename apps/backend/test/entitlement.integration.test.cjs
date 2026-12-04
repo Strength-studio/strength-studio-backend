@@ -183,6 +183,7 @@ async function fixture(
     },
   });
   const booking = await db.booking.create({
+    select:{id:true},
     data: {
       clientId,
       membershipId: membership.id,
@@ -280,7 +281,7 @@ test('verification + debit + audit is atomic, exact Membership scoped and retrie
   await ok(409, f.verifyPath, f.verifyBody);
   assert.equal(await balance(f.membership.id), 1);
   assert.equal(await balance(other.membership.id), before);
-  const v = await db.attendanceVerification.findUniqueOrThrow({
+  const v = await db.attendanceVerification.findFirstOrThrow({
     where: { bookingId: f.booking.id },
   });
   assert.equal(v.membershipId, f.membership.id);

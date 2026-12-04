@@ -535,14 +535,15 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
     },
   });
 
-  // Coach submits ATTENDED in APP_ENV=production
+  await ok(201,base,'/attendance-policy/configuration',{token:tokens.ADMIN,key:randomUUID(),body:{policy:{...require('../dist/attendance-policy/rules.js').defaultPolicy,minimumMinutes:{[sessionType.id]:20}},reason:'Approved attendance policy'}});
+  // Coach submits the approved completed outcome in APP_ENV=production
   await ok(204, base, `/attendance/sessions/${scheduled.id}/submit`, {
     token: tokens.COACH,
     key: randomUUID(),
     body: {
       expectedScheduleRevision: scheduled.revision,
       entries: [
-        { bookingId: booking.bookingId, expectedRevision: 0, outcome: 'ATTENDED' },
+        { bookingId: booking.bookingId, expectedRevision: 0, outcome:'COMPLETED',actualStart:pastStart.toISOString(),actualEnd:new Date(pastStart.valueOf()+1800_000).toISOString() },
       ],
     },
   });

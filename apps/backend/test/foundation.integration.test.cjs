@@ -2608,7 +2608,7 @@ test('PostgreSQL enforces active booking uniqueness, restrictive references and 
     VALUES (${clientId}::uuid, ${sessionId}::uuid, ${membershipId}::uuid) RETURNING id`;
   const indexes = await migrator.$queryRaw`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'booking'`;
   assert.deepEqual(indexes.map(index => index.indexname).sort(), [
-    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_membership_key', 'booking_pkey',
+    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_current_verification_id_key', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_membership_key', 'booking_pkey',
     'booking_scheduled_session_id_created_at_id_idx', 'booking_scheduled_session_id_status_idx',
   ]);
   assert.match(indexes.find(index => index.indexname === 'booking_active_client_session_key').indexdef,
@@ -3387,14 +3387,14 @@ test('return migration upgrades the merged attendance baseline without changing 
     const session = await db.scheduledSession.create({ data: {
       sessionTypeId: type.id, coachId: coach.userId, startsAt, endsAt: new Date(+startsAt + 1800_000), bufferMinutes: 0, capacity: 2,
     } });
-    const booking = await db.booking.create({ data: {
+    const booking = await db.booking.create({ select:{id:true,clientId:true,membershipId:true,scheduledSessionId:true,status:true,createdAt:true,updatedAt:true}, data: {
       clientId: client.userId, membershipId: membership.id, scheduledSessionId: session.id, status: 'CONFIRMED',
     } });
-    const attendance = await db.sessionAttendance.create({ data: {
+    const attendance = await db.sessionAttendance.create({ select:{scheduledSessionId:true,servedCoachId:true,servedStartsAt:true,servedSessionTypeId:true}, data: {
       scheduledSessionId: session.id, servedCoachId: coach.userId, servedStartsAt: startsAt, servedSessionTypeId: type.id,
     } });
     const participant = await db.attendanceParticipant.create({ data: { bookingId: booking.id, scheduledSessionId: session.id } });
-    const revision = await db.attendanceRevision.create({ data: {
+    const revision = await db.attendanceRevision.create({ select:{id:true,bookingId:true,revision:true,outcome:true,submittedById:true,submittedAt:true}, data: {
       bookingId: booking.id, revision: 1, outcome: 'ATTENDED', submittedById: coach.userId, submittedAt: startsAt,
     } });
     const [baseline] = await db.$queryRaw`SELECT to_regclass('public.attendance_review_decision')::text AS review`;
@@ -3402,11 +3402,11 @@ test('return migration upgrades the merged attendance baseline without changing 
     copy('20261123000100_attendance_return_reaffirmation');
     deployMigrations(api, migration, schema);
     deployMigrations(api, migration, schema);
-    assert.deepEqual(await db.attendanceRevision.findUniqueOrThrow({ where: { id: revision.id } }), revision);
+    assert.deepEqual(await db.attendanceRevision.findUniqueOrThrow({ select:{id:true,bookingId:true,revision:true,outcome:true,submittedById:true,submittedAt:true},where: { id: revision.id } }), revision);
     assert.deepEqual(await db.attendanceParticipant.findUniqueOrThrow({ where: { bookingId: booking.id } }), participant);
-    assert.deepEqual(await db.sessionAttendance.findUniqueOrThrow({ where: { scheduledSessionId: session.id } }), attendance);
+    assert.deepEqual(await db.sessionAttendance.findUniqueOrThrow({ select:{scheduledSessionId:true,servedCoachId:true,servedStartsAt:true,servedSessionTypeId:true},where: { scheduledSessionId: session.id } }), attendance);
     assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id }, select:legacyMembershipFields }), membership);
-    assert.deepEqual(await db.booking.findUniqueOrThrow({ where: { id: booking.id } }), booking);
+    assert.deepEqual(await db.booking.findUniqueOrThrow({ select:{id:true,clientId:true,membershipId:true,scheduledSessionId:true,status:true,createdAt:true,updatedAt:true},where: { id: booking.id } }), booking);
     assert.equal(await db.attendanceReviewDecision.count(), 0);
     const [{ canInsert, canUpdate, canDelete }] = await db.$queryRaw`SELECT
       has_table_privilege('studio_api', 'attendance_review_decision', 'INSERT') AS "canInsert",

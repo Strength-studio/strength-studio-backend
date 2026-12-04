@@ -238,6 +238,15 @@ def counts(env, snapshot=None):
         "SELECT 'allocations' name,count(*) total FROM payment_allocation UNION ALL "
         "SELECT 'memberships' name,count(*) total FROM membership UNION ALL "
         "SELECT 'bookings' name,count(*) total FROM booking UNION ALL "
+        "SELECT 'attendance_revisions' name,count(*) total FROM attendance_revision UNION ALL "
+        "SELECT 'attendance_disputes' name,count(*) total FROM attendance_dispute UNION ALL "
+        "SELECT 'attendance_policy_versions' name,count(*) total FROM attendance_policy_version UNION ALL "
+        "SELECT 'attendance_batches' name,count(*) total FROM attendance_batch UNION ALL "
+        "SELECT 'attendance_batch_results' name,count(*) total FROM attendance_batch_result UNION ALL "
+        "SELECT 'attendance_reminders' name,count(*) total FROM attendance_reminder UNION ALL "
+        "SELECT 'attendance_policy_events' name,count(*) total FROM attendance_policy_event UNION ALL "
+        "SELECT 'attendance_evidence' name,count(*) total FROM attendance_evidence UNION ALL "
+        "SELECT 'attendance_evidence_bytes' name,COALESCE(sum(octet_length(content)),0) total FROM attendance_evidence UNION ALL "
         "SELECT 'attendance_verifications' name,count(*) total FROM attendance_verification UNION ALL "
         "SELECT 'entitlement_entries' name,count(*) total FROM entitlement_entry UNION ALL "
         "SELECT 'finance_entries' name,count(*) total FROM finance_entry UNION ALL "
@@ -255,6 +264,7 @@ def counts(env, snapshot=None):
 def totals(env, snapshot=None):
     sql = (
         "SELECT jsonb_build_object("
+        "'evidenceContentHashesValid',(SELECT COALESCE(bool_and(encode(sha256(content),'hex')=content_hash),true) FROM attendance_evidence),"
         "'ledgerUnits',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),"
         "'netSettlement',(SELECT COALESCE(sum(settlement_delta),0)::text FROM financial_posting),"
         "'receivable',(SELECT COALESCE(sum(outstanding_amount),0)::text FROM purchase_position),"
@@ -518,7 +528,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
                     '-v',
                     'ON_ERROR_STOP=1',
                     '-c',
-                    "SELECT bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'))x(name)",
+                    "SELECT bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
                 ],
                 restored,
                 stdout=subprocess.PIPE,

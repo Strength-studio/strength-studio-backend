@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -46,7 +47,19 @@ export class AttendanceQuery {
   after?: string;
 }
 
-class SubmissionEntryDto {
+export class PolicyFieldsDto {
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(100) actualStart?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(100) actualEnd?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) notes?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) earlyCompletionReason?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) lateStartReason?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) lateSubmissionReason?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsBoolean() noShowConfirmed?:boolean;
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) cancellationReason?:string;
+  @ValidateIf((_,v)=>v!==undefined) @IsIn(['CLIENT','COACH','ADMIN','STUDIO']) cancellationInitiator?:'CLIENT'|'COACH'|'ADMIN'|'STUDIO';
+  @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) coachAbsenceReason?:string;
+}
+class SubmissionEntryDto extends PolicyFieldsDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   bookingId!: string;
@@ -62,8 +75,8 @@ class SubmissionEntryDto {
   @Max(maxInt)
   expectedRevision!: number;
 
-  @ApiProperty({ enum: [AttendanceOutcome.ATTENDED, AttendanceOutcome.NO_SHOW] })
-  @IsIn([AttendanceOutcome.ATTENDED, AttendanceOutcome.NO_SHOW])
+  @ApiProperty({ enum: [AttendanceOutcome.COMPLETED,AttendanceOutcome.NO_SHOW,AttendanceOutcome.CANCELLED,AttendanceOutcome.COACH_ABSENT] })
+  @IsIn([AttendanceOutcome.ATTENDED, AttendanceOutcome.NO_SHOW,AttendanceOutcome.COMPLETED,AttendanceOutcome.CANCELLED,AttendanceOutcome.COACH_ABSENT])
   outcome!: AttendanceOutcome;
 }
 
@@ -84,7 +97,7 @@ export class SubmitAttendanceDto {
   entries!: SubmissionEntryDto[];
 }
 
-class AttendanceRevisionCommandDto {
+class AttendanceRevisionCommandDto extends PolicyFieldsDto {
   @ApiProperty({ type: 'integer', minimum: 1, maximum: maxInt })
   @IsInt()
   @Min(1)
@@ -124,7 +137,7 @@ export class ReaffirmAttendanceDto extends AttendanceRevisionCommandDto {
   @IsIn([
     AttendanceOutcome.ATTENDED,
     AttendanceOutcome.NO_SHOW,
-    AttendanceOutcome.RETRACTED,
+    AttendanceOutcome.RETRACTED,AttendanceOutcome.COMPLETED,AttendanceOutcome.CANCELLED,AttendanceOutcome.COACH_ABSENT,
   ])
   outcome!: AttendanceOutcome;
 }
@@ -138,6 +151,7 @@ export class AttendanceReturnDto {
 }
 
 export class AttendanceHistoryItemDto {
+ @ApiPropertyOptional() details?:unknown;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() revision!: number;
   @ApiProperty({ enum: AttendanceOutcome }) outcome!: AttendanceOutcome;
@@ -202,6 +216,9 @@ class AttendanceItemDto {
 }
 
 export class AttendanceDetailDto {
+ @ApiProperty({format:"date-time"}) submissionDeadline!:Date;
+ @ApiProperty() submissionOverdue!:boolean;
+ @ApiProperty({enum:["ABP-v1"]}) attendancePolicy!:string;
   @ApiProperty({ type: AttendanceSessionDto }) session!: AttendanceSessionDto;
   @ApiProperty({ type: String, format: 'date-time' }) serverTime!: Date;
   @ApiProperty() submissionEnabled!: boolean;
@@ -214,6 +231,11 @@ export class AttendanceDetailDto {
 }
 
 export class VerifyAttendanceDto extends AttendanceRevisionCommandDto {
+ @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) exceptionReason?:string;
+ @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) overrideReason?:string;
+ @ValidateIf((_,v)=>v!==undefined) @IsIn(['CHARGE_ONE','NO_CHARGE']) treatment?:'CHARGE_ONE'|'NO_CHARGE';
+ @ValidateIf((_,v)=>v!==undefined) @IsBoolean() selfVerification?:boolean;
+ @ValidateIf((_,v)=>v!==undefined) @IsString() @MaxLength(1000) selfReason?:string;
   @ApiProperty({ format: 'uuid' }) @IsUUID() membershipId!: string;
 }
 export class AttendanceQueueQuery extends AttendanceQuery {

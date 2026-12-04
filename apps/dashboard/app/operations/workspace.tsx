@@ -15,6 +15,22 @@ export function useOperations(actor: Actor) {
     [pending, setPending] = useState(false);
   function setMessage(value: string) {
     const errors: Record<string, string> = {
+      SCHEDULED_SESSION_NOT_FOUND:'This scheduled session or participant could not be found.',
+      BOOKING_NOT_FOUND:'This scheduled session or participant could not be found.',
+
+      ADMIN_EXCEPTION_REQUIRED:'Validation failed. Review each failure and record an Admin reason with an explicit entitlement treatment.',
+      LATE_APPROVAL_PENDING:'An Admin must approve this late submission before it can be verified.',
+      WITHDRAWAL_PENDING:'Decide the Coach withdrawal request before verification.',
+      SELF_VERIFICATION_PROHIBITED:'Staff cannot verify their own submissions. Another authorized reviewer must decide.',
+      SELF_VERIFICATION_REASON_REQUIRED:'Admin self-verification requires an explicit flag and a reason.',
+      DISPUTE_FIFO_PENDING:'An earlier dispute on this record must be resolved first.',
+      DISPUTE_ASSIGNED_TO_ANOTHER_REVIEWER:'This dispute remains with its original reviewer.',
+      DISPUTE_DEADLINE_EXPIRED:'The 14-day window has ended. A late dispute requires an Admin exception.',
+      ATTENDANCE_REASON_REQUIRED:'Provide the explanation required for this outcome or deadline.',
+      INVALID_ACTUAL_SESSION_TIME:'The actual end must follow the start and cannot be in the future.',
+      ENTITLEMENT_TREATMENT_REQUIRED:'Choose an explicit whole-session charge or no-charge treatment.',
+      INSUFFICIENT_ENTITLEMENT_NO_NEGATIVE_EXCEPTION:'The balance cannot become negative. Resolve entitlement or explicitly waive the charge.',
+
       INSTALLMENT_TOTAL_MISMATCH:
         "The installment amounts must exactly match the agreed purchase amount.",
       INSTALLMENT_SCHEDULE_EXISTS:

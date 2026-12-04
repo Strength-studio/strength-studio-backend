@@ -1,3 +1,4 @@
+import {loadAttendancePolicy} from '../attendance-policy/repository';
 import { unitBalance } from '../entitlements/entitlement.service';
 import { effectiveThrough,lifecycleCovers,projectionFields } from '../memberships/state';
 import { Injectable } from '@nestjs/common';
@@ -232,7 +233,7 @@ export class BookingService {
         }
         await audit(tx, {
           actorId: ctx.access.userId, requestId: ctx.requestId, action: event,
-          targetType: AuditTarget.BOOKING, targetId: bookingId, reason, redactedDetails: { previousStatus, status },
+          targetType: AuditTarget.BOOKING, targetId: bookingId, reason, redactedDetails: { previousStatus, status,...(decision==='cancel'?{actorRole:'ADMIN',permission:'booking.cancel.decide',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx)))}:{}) },
         });
         return { status: 204 };
       },

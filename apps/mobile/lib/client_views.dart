@@ -300,15 +300,18 @@ class _ClientDetailPageState extends State<ClientDetailPage> {
                         ],
                       ),
                     ),
-                    if (items({'items': r['settlementAdjustments']}).isNotEmpty) ...[
+                    if (items({'items': r['settlementAdjustments']})
+                        .isNotEmpty) ...[
                       StudioSection(
                         c.t('Settlement adjustments', 'تعديلات التسوية'),
                       ),
                       if (r['settlementAdjustmentsHasMore'] == true)
-                        Text(c.t(
-                          'Showing the latest 100 adjustments. The settled total includes all adjustments.',
-                          'تظهر آخر 100 تعديل. يشمل إجمالي التسوية جميع التعديلات.',
-                        )),
+                        Text(
+                          c.t(
+                            'Showing the latest 100 adjustments. The settled total includes all adjustments.',
+                            'تظهر آخر 100 تعديل. يشمل إجمالي التسوية جميع التعديلات.',
+                          ),
+                        ),
                       ...items({'items': r['settlementAdjustments']}).map(
                         (e) => StudioSummary(
                           title: c.status(e['kind']),
@@ -495,10 +498,12 @@ class ClientChangeForm extends StatefulWidget {
     required this.api,
     required this.copy,
     required this.booking,
+    this.directCancellation = false,
   });
   final StudioApi api;
   final Copy copy;
   final Json booking;
+  final bool directCancellation;
   @override
   State<ClientChangeForm> createState() => _ClientChangeFormState();
 }
