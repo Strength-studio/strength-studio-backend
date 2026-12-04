@@ -10,7 +10,7 @@ name: strength-studio-production
 #
 # Network & Security Isolation:
 #   - PostgreSQL and Dashboard attach ONLY to `prod_internal` (internal: true). Zero DB ports published.
-#   - Backend attaches to `prod_internal` (DB + internal HTTP) and `prod_egress` (outbound TLS SMTP only).
+#   - Backend attaches to `prod_internal` and `prod_egress`; egress is not a destination firewall.
 #   - Nginx bridges `prod_edge` (public :80/:443) and `prod_internal` at static IP 172.29.0.10.
 #   - Dashboard sits at static IP 172.29.0.20; Backend TRUSTED_PROXIES trusts ONLY 172.29.0.10/32,172.29.0.20/32.
 #   - Container logs are bounded (10m x 5 files = 50 MB/service, 200 MB total) to protect 50 GB NVMe.
@@ -68,11 +68,37 @@ services:
       timeout: 5s
       retries: 20
 
-  backend:
+  migrate:
+    profiles: [maintenance]
     build:
       context: .
       dockerfile: infra/docker/backend.Dockerfile
-    image: strength-studio/backend:production
+      target: migrator
+    image: strength-studio/migrator:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
+    restart: "no"
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://studio_api:${STUDIO_API_PASSWORD:?Set STUDIO_API_PASSWORD}@postgres:5432/${PROD_POSTGRES_DB:-strength_studio}?schema=public&connection_limit=4
+      MIGRATION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${PROD_POSTGRES_DB:-strength_studio}?schema=public
+    networks: [prod_internal]
+
+  backend:
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    build:
+      context: .
+      dockerfile: infra/docker/backend.Dockerfile
+    image: strength-studio/backend:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID to the immutable release SHA}
     restart: unless-stopped
     logging: *default-logging
     security_opt:
@@ -93,9 +119,9 @@ services:
       ONBOARDING_DELIVERY_KEY: ${ONBOARDING_DELIVERY_KEY:?Set ONBOARDING_DELIVERY_KEY}
       DASHBOARD_ORIGIN: ${DASHBOARD_ORIGIN:?Set DASHBOARD_ORIGIN}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.29.0.10/32,172.29.0.20/32}
-      PRODUCTION_ATTENDANCE_ENABLED: ${PRODUCTION_ATTENDANCE_ENABLED:-true}
-      PRODUCTION_NOTIFICATIONS_ENABLED: ${PRODUCTION_NOTIFICATIONS_ENABLED:-true}
-      PRODUCTION_WORKERS_ENABLED: ${PRODUCTION_WORKERS_ENABLED:-true}
+      PRODUCTION_ATTENDANCE_ENABLED: ${PRODUCTION_ATTENDANCE_ENABLED:-false}
+      PRODUCTION_NOTIFICATIONS_ENABLED: ${PRODUCTION_NOTIFICATIONS_ENABLED:-false}
+      PRODUCTION_WORKERS_ENABLED: ${PRODUCTION_WORKERS_ENABLED:-false}
       PRODUCTION_WORKER_INTERVAL_MS: ${PRODUCTION_WORKER_INTERVAL_MS:-5000}
       PRODUCTION_WORKER_BATCH_SIZE: ${PRODUCTION_WORKER_BATCH_SIZE:-25}
       PRODUCTION_WORKER_CONCURRENCY: ${PRODUCTION_WORKER_CONCURRENCY:-2}
@@ -119,7 +145,7 @@ services:
     build:
       context: .
       dockerfile: infra/docker/dashboard.Dockerfile
-    image: strength-studio/dashboard:production
+    image: strength-studio/dashboard:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID to the immutable release SHA}
     restart: unless-stopped
     logging: *default-logging
     security_opt:
@@ -163,7 +189,7 @@ services:
       - "${PROD_BIND_IP:-0.0.0.0}:443:443"
     volumes:
       - ./infra/nginx/production.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ${PROD_TLS_CERT_DIR:-/etc/letsencrypt/live/studio}:/etc/nginx/certs:ro
+      - ${PROD_LETSENCRYPT_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
       - ${PROD_ACME_WEBROOT:-/var/www/certbot}:/var/www/certbot:ro
     networks:
       prod_internal:

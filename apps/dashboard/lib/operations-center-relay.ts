@@ -133,6 +133,7 @@ function projection(type: string, v: any): any {
         "externalEmail",
         "attendanceCapture",
         "deployment",
+        "operationalEvidence",
         "asOf",
       ]),
       migration: pick(v.migration, [
@@ -141,7 +142,8 @@ function projection(type: string, v: any): any {
         "unfinishedMigrations",
         "requiredTablesPresent",
       ]),
-      backup: pick(v.backup, ["status", "lastVerifiedProductionRestore"]),
+      backup: pick(v.backup, ["status", "lastVerifiedProductionRestore", "operatorReportedRestoreAt", "evidence"]),
+      worker: pick(v.worker, ["running", "stopping", "ticks", "lastTickAt", "errors"]),
     };
   return {
     ...pick(v, ["nextCursor", "asOf", "businessDate"]),

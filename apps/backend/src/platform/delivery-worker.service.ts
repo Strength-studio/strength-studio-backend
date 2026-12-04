@@ -190,6 +190,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
           batchSize,
           transport,
           concurrency,
+          () => !this.stopping,
         );
         notificationsProcessed = result.processed;
       } catch (error) {
@@ -210,6 +211,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
         onboardingProcessed = await this.onboardingDelivery.dispatch(
           verificationTransport,
           batchSize,
+          () => !this.stopping,
         );
       } catch (error) {
         tickErrors++;
@@ -229,6 +231,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
         recoveryProcessed = await this.recoveryDelivery.dispatch(
           recoveryTransport,
           batchSize,
+          () => !this.stopping,
         );
       } catch (error) {
         tickErrors++;

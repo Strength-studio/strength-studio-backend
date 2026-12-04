@@ -7,6 +7,7 @@ import {
   Sessions,
 } from "../identity/session.service";
 import { Database, Transaction, databaseTime } from "../platform/database";
+import { DeliveryWorkerService } from "../platform/delivery-worker.service";
 import { Commands } from "../platform/commands";
 import { audit } from "../platform/audit";
 import { failure } from "../platform/http";
@@ -27,6 +28,7 @@ export class OperationsCenter {
     private readonly db: Database,
     private readonly sessions: Sessions,
     private readonly commands: Commands,
+    private readonly worker: DeliveryWorkerService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
   private async authorize(tx: Transaction, a: AccessContext) {
@@ -161,7 +163,9 @@ export class OperationsCenter {
       >`SELECT studio_schema_readiness()AS migration,clock_timestamp()AS "asOf"`;
       return {
         application: "AVAILABLE",
-        database: "READY",
+        database: row.migration.expectedApplied && row.migration.requiredTablesPresent && String(row.migration.unfinishedMigrations) === "0" ? "READY" : "SCHEMA_NOT_READY",
+        worker: this.worker.snapshot(),
+        operationalEvidence: "Configuration and outbox acceptance do not prove SMTP recipient delivery, production restore, device validation or go-live approval.",
         migration: row.migration,
         notificationDispatch: this.config.notificationsForTesting
           ? "INTERNAL_TEST_ONLY"
@@ -173,7 +177,7 @@ export class OperationsCenter {
               ? "ENABLED"
               : "PAUSED",
         externalEmail: isSmtpEmailEnabled(this.config)
-          ? "SMTP_ENABLED"
+          ? "SMTP_CONFIGURED"
           : isSandboxEmailEnabled(this.config)
             ? "SANDBOX_ONLY"
             : "PAUSED",
@@ -190,15 +194,16 @@ export class OperationsCenter {
           this.config.appEnv === "production" &&
           this.config.production?.backupVerifiedAt
             ? {
-                status: "VERIFIED",
-                lastVerifiedProductionRestore:
-                  this.config.production.backupVerifiedAt,
+                status: "OPERATOR_REPORTED",
+                lastVerifiedProductionRestore: null,
+                operatorReportedRestoreAt: this.config.production.backupVerifiedAt,
+                evidence: "ENVIRONMENT_CLAIM_NOT_RUNTIME_VERIFICATION",
               }
             : { status: "UNATTESTED", lastVerifiedProductionRestore: null },
         deployment:
           this.config.appEnv === "production" &&
           this.config.production?.deploymentAuthorized
-            ? "AUTHORIZED"
+            ? "OPERATOR_AUTHORIZED"
             : "NOT_AUTHORIZED",
         asOf: row.asOf.toISOString(),
       };

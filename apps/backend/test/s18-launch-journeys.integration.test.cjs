@@ -1,6 +1,7 @@
 const { before, after, afterEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
+const { smtpText } = require('./smtp-message.cjs');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
 const { startApp } = require('../dist/app.js');
@@ -20,6 +21,7 @@ let owner, db, urls, users, activeApp, smtpServer;
 
 function startMockSmtpServer() {
   const received = [];
+  const faults = { recipient: null, rejectData: 0, dropAck: 0, holdData: false, release: null, held: false };
   const server = net.createServer((socket) => {
     socket.setEncoding('utf8');
     let buffer = '';
@@ -37,9 +39,15 @@ function startMockSmtpServer() {
           current.data = buffer.slice(0, endIdx);
           buffer = buffer.slice(endIdx + 5);
           inData = false;
-          received.push(current);
+          if (faults.rejectData > 0 && current.to.includes(`<${faults.recipient}>`)) {
+            faults.rejectData--; socket.write('451 4.3.0 Retry later\r\n');
+          } else {
+            received.push(current);
+            if (faults.dropAck > 0 && current.to.includes(`<${faults.recipient}>`)) { faults.dropAck--; socket.destroy(); }
+            else if (faults.holdData) { faults.held = true; faults.release = () => socket.write('250 2.0.0 OK queued\r\n'); }
+            else socket.write('250 2.0.0 OK queued\r\n');
+          }
           current = { from: null, to: [], data: '' };
-          socket.write('250 2.0.0 OK queued\r\n');
           continue;
         }
         const lineEnd = buffer.indexOf('\r\n');
@@ -75,7 +83,7 @@ function startMockSmtpServer() {
     server.listen(0, '127.0.0.1', () => {
       resolve({
         port: server.address().port,
-        received,
+        received, faults,
         close: () => new Promise((done) => server.close(() => done())),
       });
     });
@@ -83,7 +91,7 @@ function startMockSmtpServer() {
 }
 
 function tokenFromSmtpBody(data) {
-  const match = data.match(/https:\/\/[^\s]+#token=([A-Za-z0-9._~-]+)/);
+  const match = smtpText(data).match(/https:\/\/[^\s]+#token=([A-Za-z0-9._~-]+)/);
   return match ? match[1] : null;
 }
 
@@ -192,7 +200,7 @@ after(async () => {
   await owner?.$disconnect();
 });
 
-async function bootProduction() {
+async function bootProduction({ workers = true } = {}) {
   const cfg = {
     ...loadConfig({
       ...process.env,
@@ -204,7 +212,7 @@ async function bootProduction() {
       TRUSTED_PROXIES: '172.29.0.10/32,172.29.0.20/32',
       PRODUCTION_ATTENDANCE_ENABLED: 'true',
       PRODUCTION_NOTIFICATIONS_ENABLED: 'true',
-      PRODUCTION_WORKERS_ENABLED: 'true',
+      PRODUCTION_WORKERS_ENABLED: String(workers),
       PRODUCTION_WORKER_INTERVAL_MS: '100',
       PRODUCTION_WORKER_BATCH_SIZE: '25',
       PRODUCTION_WORKER_CONCURRENCY: '2',
@@ -246,10 +254,13 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   });
   assert.equal(readiness.attendanceCapture, 'ENABLED');
   assert.equal(readiness.notificationDispatch, 'ENABLED');
-  assert.equal(readiness.externalEmail, 'SMTP_ENABLED');
-  assert.equal(readiness.backup.status, 'VERIFIED');
-  assert.equal(readiness.backup.lastVerifiedProductionRestore, '2026-12-04T08:00:00.000Z');
-  assert.equal(readiness.deployment, 'AUTHORIZED');
+  assert.equal(readiness.externalEmail, 'SMTP_CONFIGURED');
+  assert.equal(readiness.backup.status, 'OPERATOR_REPORTED');
+  assert.equal(readiness.backup.operatorReportedRestoreAt, '2026-12-04T08:00:00.000Z');
+  assert.equal(readiness.deployment, 'OPERATOR_AUTHORIZED');
+  assert.equal(readiness.backup.lastVerifiedProductionRestore, null);
+  assert.equal(readiness.worker.running, true);
+  assert.match(readiness.operationalEvidence, /do not prove/);
 
   // --- Journey 1 & 2: Self-Registration, Email Verification & Account Recovery via Live SMTP ---
   const policy = await ok(200, base, '/studio-settings/onboarding', {
@@ -312,72 +323,42 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   assert(recoveredLogin.accessToken);
 
   // --- Journey 3 & 4: Session & Time Packages, Installments, Payments & Admin-Only Activation ---
-  const sessionType = await db.sessionType.create({
-    data: {
-      code: 'S18-PT-' + randomUUID().slice(0, 8).toUpperCase(),
-      name: 'Personal Training',
-      mode: 'ONE_TO_ONE',
+  const { sessionTypeId } = await ok(201, base, '/session-types', {
+    token: tokens.ADMIN, key: randomUUID(), body: {
+      code: 'S18-PT-' + randomUUID().slice(0, 8).toUpperCase(), name: 'Personal Training', mode: 'INDIVIDUAL',
     },
   });
-  const sessionPkg = await db.package.create({
-    data: { code: 'S18-PACK-' + randomUUID().slice(0, 8).toUpperCase() },
-  });
-  const sessionVersion = await db.packageVersion.create({
-    data: {
-      packageId: sessionPkg.id,
-      version: 1,
-      name: '3-Session Strength Pack',
-      description: 'Three 1-on-1 training sessions',
-      price: '1500.00',
-      kind: 'SESSION',
-      validityDays: 30,
-      sessionAllowance: 3,
-      publishedAt: new Date(Date.now() - 86400_000),
-      eligibility: { create: { sessionTypeId: sessionType.id } },
-    },
-  });
-  const timePkg = await db.package.create({
-    data: { code: 'S18-TIME-' + randomUUID().slice(0, 8).toUpperCase() },
-  });
-  const timeVersion = await db.packageVersion.create({
-    data: {
-      packageId: timePkg.id,
-      version: 1,
-      name: '30-Day Unlimited Access',
-      description: 'Time-based membership',
-      price: '1200.00',
-      kind: 'TIME',
-      validityDays: 30,
-      sessionAllowance: null,
-      publishedAt: new Date(Date.now() - 86400_000),
-      eligibility: { create: { sessionTypeId: sessionType.id } },
-    },
-  });
-
-  const [{ terms: sessionTerms }] =
-    await db.$queryRaw`SELECT purchase_terms_for_version(${sessionVersion.id}::uuid) AS terms`;
-  const sessionPurchase = await db.purchase.create({
-    data: {
-      clientId: users.CLIENT.id,
-      packageVersionId: sessionVersion.id,
-      type: 'POSITIVE_PRICE',
-      acceptedById: users.ADMIN.id,
-      acceptedAt: new Date(Date.now() - 86400_000),
-      terms: sessionTerms,
-      acceptance: {
-        create: {
-          agreementMethod: 'VERBAL_AGREEMENT',
-          agreementEvidence: 'Signed studio agreement #S18-001',
-          purpose: 'S18 E2E session package purchase',
-        },
-      },
-    },
-  });
+  const sessionType = { id: sessionTypeId };
+  async function publish(kind, price, allowance) {
+    const { packageId } = await ok(201, base, '/packages', { token: tokens.ADMIN, key: randomUUID(), body: {
+      code: 'S18-' + randomUUID().slice(0, 8).toUpperCase(), name: 'Launch ' + kind,
+      description: 'Synthetic launch package', price, kind, validityDays: 30,
+      sessionAllowance: allowance, sessionTypeIds: [sessionType.id],
+    } });
+    const { items: [draft] } = await ok(200, base, `/packages/${packageId}/management`, { token: tokens.ADMIN });
+    await ok(204, base, `/packages/${packageId}/versions/${draft.id}/publish`, {
+      token: tokens.ADMIN, key: randomUUID(), body: { expectedDraftRevision: draft.draftRevision, expectedCurrentVersionId: null },
+    });
+    return { id: draft.id, packageId };
+  }
+  const sessionVersion = await publish('SESSION', '1500.00', 3);
+  const timeVersion = await publish('TIME', '1200.00', null);
+  async function purchase(clientId, version) {
+    const intent = { token: tokens.ADMIN, key: randomUUID(), body: {
+      clientId, packageId: version.packageId, packageVersionId: version.id, agreementMethod: 'SIGNED_AGREEMENT',
+      agreementEvidence: 'Synthetic signed agreement S18', purpose: 'Launch journey acceptance',
+    } };
+    const result = await ok(201, base, '/purchases/positive-price', intent);
+    assert.deepEqual(await ok(201, base, '/purchases/positive-price', intent), result);
+    assert.equal(await db.purchase.count({ where: { id: result.purchaseId } }), 1);
+    return { id: result.purchaseId };
+  }
+  const sessionPurchase = await purchase(users.CLIENT.id, sessionVersion);
 
   // Record 2-installment schedule (750.00 + 750.00)
   const today = riyadhDate(new Date());
   const nextMonth = riyadhDate(new Date(Date.now() + 20 * 86400_000));
-  const plan = await ok(
+  const createdPlan = await ok(
     201,
     base,
     `/finance/purchases/${sessionPurchase.id}/installments`,
@@ -393,7 +374,10 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
       },
     },
   );
+  const plan = await ok(200, base, `/finance/purchases/${sessionPurchase.id}`, { token: tokens.ADMIN });
   assert.equal(plan.installments.length, 2);
+  assert(createdPlan.id);
+  assert.deepEqual(plan.installments.map(i => i.scheduledAmount), ['750.00','750.00']);
 
   // Journey 9: Staff with PAYMENT_RECORD can record payment, but CANNOT verify/allocate/activate
   const pay1 = await ok(201, base, '/payments', {
@@ -459,25 +443,7 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   });
 
   // Journey 4: Time-based package activation has no session ledger balance
-  const [{ terms: timeTerms }] =
-    await db.$queryRaw`SELECT purchase_terms_for_version(${timeVersion.id}::uuid) AS terms`;
-  const timePurchase = await db.purchase.create({
-    data: {
-      clientId: users.CLIENT2.id,
-      packageVersionId: timeVersion.id,
-      type: 'POSITIVE_PRICE',
-      acceptedById: users.ADMIN.id,
-      acceptedAt: new Date(Date.now() - 86400_000),
-      terms: timeTerms,
-      acceptance: {
-        create: {
-          agreementMethod: 'VERBAL_AGREEMENT',
-          agreementEvidence: 'Signed time package #S18-002',
-          purpose: 'S18 E2E time package purchase',
-        },
-      },
-    },
-  });
+  const timePurchase = await purchase(users.CLIENT2.id, timeVersion);
   await ok(200, base, `/purchases/${timePurchase.id}/activate-membership`, {
     token: tokens.ADMIN,
     key: randomUUID(),
@@ -504,18 +470,18 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
       reason: 'Primary strength coach',
     },
   });
-  const coach1Clients = await ok(200, base, '/coach/clients', {
+  const coach1Clients = await ok(200, base, '/coach-assignments', {
     token: tokens.COACH,
   });
-  const coach2Clients = await ok(200, base, '/coach/clients', {
+  const coach2Clients = await ok(200, base, '/coach-assignments', {
     token: tokens.COACH2,
   });
-  assert(coach1Clients.items.some((c) => c.id === users.CLIENT.id));
-  assert(!coach2Clients.items.some((c) => c.id === users.CLIENT.id));
+  assert(coach1Clients.items.some((c) => c.clientId === users.CLIENT.id));
+  assert(!coach2Clients.items.some((c) => c.clientId === users.CLIENT.id));
 
   // --- Journey 12b (setup): Enable SMTP notifications for CLIENT before booking approval ---
   await ok(204, base, '/notifications/preferences', {
-    method: 'PUT',
+    method: 'POST',
     token: tokens.CLIENT,
     key: randomUUID(),
     body: { locale: 'en', emailEnabled: true },
@@ -528,16 +494,14 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
 
   // --- Journey 6: Booking, Attendance Submission, Admin Verification & Entitlement Deduction ---
   const futureStart = new Date(Date.now() + 3600_000);
-  const scheduled = await db.scheduledSession.create({
-    data: {
-      sessionTypeId: sessionType.id,
-      coachId: users.COACH.id,
-      startsAt: futureStart,
-      endsAt: new Date(futureStart.valueOf() + 3600_000),
-      capacity: 1,
-      bufferMinutes: 0,
-    },
+  await ok(204, base, `/scheduling/settings/${sessionType.id}`, {
+    token: tokens.ADMIN, key: randomUUID(), method: 'PATCH',
+    body: { durationMinutes: 30, bufferMinutes: 0, groupCapacity: null },
   });
+  const { sessionId } = await ok(201, base, '/scheduling/sessions', {
+    token: tokens.ADMIN, key: randomUUID(), body: { sessionTypeId: sessionType.id, coachId: users.COACH.id, startsAt: futureStart.toISOString() },
+  });
+  const scheduled = await db.scheduledSession.findUniqueOrThrow({ where: { id: sessionId } });
   const booking = await ok(201, base, '/bookings', {
     token: tokens.ADMIN,
     key: randomUUID(),
@@ -572,7 +536,7 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   });
 
   // Coach submits ATTENDED in APP_ENV=production
-  await ok(200, base, `/attendance/sessions/${scheduled.id}/submit`, {
+  await ok(204, base, `/attendance/sessions/${scheduled.id}/submit`, {
     token: tokens.COACH,
     key: randomUUID(),
     body: {
@@ -610,7 +574,7 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   );
 
   // Admin verifies attendance -> entitlement deducts 3 -> 2
-  await ok(200, base, verifyPath, {
+  await ok(204, base, verifyPath, {
     token: tokens.ADMIN,
     key: randomUUID(),
     body: {
@@ -627,12 +591,14 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   );
   assert.equal(entAfter.balance, 2);
 
+  const { membership: lifecycle } = await ok(200, base, `/memberships/${membership.id}`, { token: tokens.ADMIN });
+
   // --- Journey 7: Membership Lifecycle (Suspend -> Resume -> Extend -> Terminate) ---
   await ok(200, base, `/memberships/${membership.id}/lifecycle/suspend`, {
     token: tokens.ADMIN,
     key: randomUUID(),
     body: {
-      expectedRevision: 1,
+      expectedRevision: lifecycle.revision + 0,
       startsOn: today,
       resumeOn: null,
       reason: 'Client travel pause',
@@ -641,14 +607,14 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   await ok(200, base, `/memberships/${membership.id}/lifecycle/resume`, {
     token: tokens.ADMIN,
     key: randomUUID(),
-    body: { expectedRevision: 2, reason: 'Client returned' },
+    body: { expectedRevision: lifecycle.revision + 1, reason: 'Client returned' },
   });
   const extendedDate = riyadhDate(new Date(Date.now() + 45 * 86400_000));
   await ok(200, base, `/memberships/${membership.id}/lifecycle/extend`, {
     token: tokens.ADMIN,
     key: randomUUID(),
     body: {
-      expectedRevision: 3,
+      expectedRevision: lifecycle.revision + 2,
       validThrough: extendedDate,
       reason: 'Courtesy extension',
     },
@@ -656,7 +622,7 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   await ok(200, base, `/memberships/${membership.id}/lifecycle/terminate`, {
     token: tokens.ADMIN,
     key: randomUUID(),
-    body: { expectedRevision: 4, reason: 'Client relocated' },
+    body: { expectedRevision: lifecycle.revision + 3, reason: 'Client relocated' },
   });
 
   // --- Journey 8: Financial Integrity (Unapplied Credit Conversion & Refund Decision) ---
@@ -685,6 +651,20 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
       reason: 'Approved overpayment refund',
     },
   });
+
+  const terminated = await db.membership.findUniqueOrThrow({ where: { id: membership.id } });
+  const terminatedView = await ok(200, base, `/memberships/${membership.id}`, { token: tokens.ADMIN });
+  assert.equal(terminatedView.membership.status, 'TERMINATED');
+  assert(terminated.terminatedAt);
+  // Approval creates a hold; a separate execution claim and evidence-backed resolution record payout.
+  await ok(201, base, `/finance/refunds/${refundReq.refundId}/execution`, { token: tokens.ADMIN, key: randomUUID(), body: { method: 'BANK_TRANSFER', reason: 'Synthetic external payout claim' } });
+  const resolution = { token: tokens.ADMIN, key: randomUUID(), body: { state: 'PAID', actualAmount: '100.00', payoutAt: new Date().toISOString(), evidenceExceptionReason: 'Synthetic provider receipt reviewed', reason: 'Synthetic payout reconciled' } };
+  await ok(201, base, `/finance/refunds/${refundReq.refundId}/resolution`, resolution);
+  await ok(201, base, `/finance/refunds/${refundReq.refundId}/resolution`, resolution);
+  const payouts = await db.financeEntry.findMany({ where: { refundId: refundReq.refundId, kind: 'REFUND_PAID' } });
+  assert.equal(payouts.length, 1);assert.equal(payouts[0].amount.toFixed(2), '100.00');
+  const funding = await ok(200, base, `/purchases/${sessionPurchase.id}/funding`, { token: tokens.ADMIN });
+  assert.equal(funding.allocatedAmount, '750.00');assert.equal(funding.remainingAmount, '750.00');
 
   // --- Journey 10: Coach Financial & Commission Isolation + Deferred Admin Commissions ---
   for (const path of ['/finance/purchases', '/admin/commissions', '/operations/report']) {
@@ -757,4 +737,33 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   );
   assert.equal(downloaded.kind, 'REPORT');
   assert.equal(downloaded.content.currency, 'SAR');
+});
+
+test('S18 SMTP retries rejected and ambiguous deliveries with stable identity, consumes a proof once, and never reclaims accepted work',async()=>{
+ const {app,base}=await bootProduction({workers:false});const worker=app.get(DeliveryWorkerService);
+ for (const fault of ['rejectData','dropAck']) {
+  const email='retry-'+randomUUID()+'@client.example';const before=smtpServer.received.length;smtpServer.faults[fault]=1;smtpServer.faults.recipient=email;
+  await ok(202,base,'/auth/register',{body:{email,displayName:'Synthetic retry member'}});
+  await worker.runOnce();
+  const source=await db.onboardingDelivery.findFirstOrThrow({where:{challenge:{onboarding:{user:{normalizedEmail:email}}}}});
+  assert.equal(source.acceptedAt,null);assert.equal(source.attempts,1);assert(source.ciphertext);assert(source.availableAt>new Date());
+  await worker.runOnce();assert.equal((await db.onboardingDelivery.findUniqueOrThrow({where:{id:source.id}})).attempts,1);
+  await db.onboardingDelivery.update({where:{id:source.id},data:{availableAt:new Date(Date.now()-1000)}});
+  await worker.runOnce();const accepted=await db.onboardingDelivery.findUniqueOrThrow({where:{id:source.id}});assert(accepted.acceptedAt);assert.equal(accepted.ciphertext,null);assert.equal(accepted.attempts,2);
+  const mails=smtpServer.received.slice(before).filter(m=>m.to.includes(`<${email}>`));assert.equal(mails.length,fault==='dropAck'?2:1);
+  const ids=mails.map(m=>m.data.match(/Message-ID: <([^>]+)>/)[1]);assert(ids.every(id=>id===`${source.id}@studio.example.com`));
+  const tokens=mails.map(m=>tokenFromSmtpBody(m.data));assert(tokens[0]);assert(tokens.every(t=>t===tokens[0]));
+  await ok(200,base,'/auth/verify-email',{body:{token:tokens[0]}});await ok(400,base,'/auth/verify-email',{body:{token:tokens[0]}});
+  await worker.runOnce();assert.equal(smtpServer.received.slice(before).filter(m=>m.to.includes(`<${email}>`)).length,mails.length);
+ }
+});
+
+test('S18 shutdown drains accepted SMTP work and leaves the next unclaimed email for restart',async()=>{
+ const {app,base}=await bootProduction({workers:false});const worker=app.get(DeliveryWorkerService);
+ for (let n=0;n<2;n++)await ok(202,base,'/auth/register',{body:{email:'shutdown-'+randomUUID()+'@client.example',displayName:'Shutdown member'}});
+ smtpServer.faults.holdData=true;smtpServer.faults.held=false;
+ const tick=worker.runOnce();assert(await waitFor(()=>smtpServer.faults.held));let stopped=false;const stopping=worker.stop().then(()=>{stopped=true;});
+ await new Promise(r=>setTimeout(r,30));assert.equal(stopped,false);
+ smtpServer.faults.release();smtpServer.faults.holdData=false;await Promise.all([tick,stopping]);assert.equal(stopped,true);
+ const remaining=await db.onboardingDelivery.count({where:{acceptedAt:null,failedAt:null,attempts:0}});assert(remaining>=1);assert.equal(worker.snapshot().stopping,true);
 });

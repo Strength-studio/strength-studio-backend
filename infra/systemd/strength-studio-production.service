@@ -8,11 +8,11 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/strength-studio
-ExecStart=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env up -d --remove-orphans
+ExecStartPre=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env run --rm migrate
+ExecStart=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env up -d --wait --wait-timeout 180 --remove-orphans
 ExecStop=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env down
-ExecReload=/usr/bin/docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env up -d --remove-orphans
-TimeoutStartSec=300
-TimeoutStopSec=120
+TimeoutStartSec=600
+TimeoutStopSec=180
 
 [Install]
 WantedBy=multi-user.target

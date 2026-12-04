@@ -18,11 +18,11 @@ export class RecoveryDeliveryService {
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
-  async dispatch(transport: VerificationTransport, limit = 10) {
+  async dispatch(transport: VerificationTransport, limit = 10, shouldContinue: () => boolean = () => true) {
     if (!this.config.onboardingKey)
       throw new Error('Onboarding delivery key unavailable');
     let processed = 0;
-    for (let i = 0; i < Math.min(limit, 100); i++) {
+    for (let i = 0; i < Math.min(limit, 100) && shouldContinue(); i++) {
       const now = await databaseTime(this.db);
       const candidate = await this.db.recoveryDelivery.findFirst({
         where: {
@@ -95,7 +95,7 @@ export class RecoveryDeliveryService {
           claimed.tokenId,
           claimed.ciphertext!,
         );
-        await transport.send(message);
+        await transport.send({ ...message, deliveryId: claimed.id });
         success = true;
       } catch {
         /* Provider exceptions and their potentially secret-bearing text never enter logs. */

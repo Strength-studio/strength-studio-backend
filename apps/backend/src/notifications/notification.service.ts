@@ -442,6 +442,7 @@ export class Notifications {
     limit = 25,
     transport?: TestNotificationTransport,
     concurrency = 1,
+    shouldContinue: () => boolean = () => true,
   ) {
     if (!isNotificationDispatchEnabled(this.config))
       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
@@ -451,7 +452,7 @@ export class Notifications {
     let remaining = maxJobs;
     let processed = 0;
     const worker = async () => {
-      while (remaining > 0) {
+      while (remaining > 0 && shouldContinue()) {
         remaining--;
         const job = await this.claim();
         if (!job) break;

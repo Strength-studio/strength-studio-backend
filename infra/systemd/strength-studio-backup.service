@@ -7,6 +7,6 @@ After=strength-studio-production.service
 Type=oneshot
 WorkingDirectory=/opt/strength-studio
 EnvironmentFile=/etc/strength-studio/production.env
-ExecStart=/bin/bash -euo pipefail -c 'mkdir -p "${STUDIO_BACKUP_DIR:-/var/backups/strength-studio}" && chmod 0700 "${STUDIO_BACKUP_DIR:-/var/backups/strength-studio}" && PG_CID="$(docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env ps -q postgres)" && test -n "$PG_CID" && PG_IP="$(docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" "$PG_CID")" && test -n "$PG_IP" && docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env exec -T postgres pg_isready -U postgres -d "${PROD_POSTGRES_DB:-strength_studio}" && APP_ENV=production STUDIO_BACKUP_SCOPE=production STUDIO_BACKUP_PRODUCTION_CONFIRMED=true STUDIO_BACKUP_EXPECTED_DB="${PROD_POSTGRES_DB:-strength_studio}" STUDIO_BACKUP_DATABASE_URL="postgresql://postgres:${POSTGRES_PASSWORD}@${PG_IP}:5432/${PROD_POSTGRES_DB:-strength_studio}" /opt/strength-studio/.venv-backup/bin/python /opt/strength-studio/infra/backup/studio_backup.py backup --directory "${STUDIO_BACKUP_DIR:-/var/backups/strength-studio}"'
+ExecStart=/opt/strength-studio/.venv-backup/bin/python /opt/strength-studio/scripts/ops/production-backup.py
 PrivateTmp=true
 NoNewPrivileges=true

@@ -1,3 +1,4 @@
+const { smtpText } = require('./smtp-message.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
@@ -213,7 +214,7 @@ test('S18: production config rejects unsafe SMTP and cross-environment flags', (
   );
 });
 
-test('S18: SmtpEmailTransport delivers over loopback SMTP with AUTH PLAIN, dot-stuffing, and redacted logs', async () => {
+test('S18: SmtpEmailTransport delivers over loopback SMTP with AUTH PLAIN, safe MIME body/link encoding, and redacted logs', async () => {
   const mock = await startMockSmtpServer();
   const capturedLogs = [];
   const origWrite = process.stdout.write.bind(process.stdout);
@@ -239,8 +240,8 @@ test('S18: SmtpEmailTransport delivers over loopback SMTP with AUTH PLAIN, dot-s
     await transport.transport('ONBOARDING_VERIFICATION').send({
       to: 'member@client.example',
       subject: 'Verify your account',
-      text: 'Hello!\n.Dot-prefixed line\nToken: VERY_SECRET_TOKEN_XYZ',
-      url: 'https://studio.example.com/verify?token=VERY_SECRET_TOKEN_XYZ',
+      text: 'Hello!\n.Dot-prefixed line',
+      url: 'https://studio.example.com/verify-email#token=VERY_SECRET_TOKEN_XYZ',
     });
 
     assert.equal(mock.received.length, 1);
@@ -248,7 +249,8 @@ test('S18: SmtpEmailTransport delivers over loopback SMTP with AUTH PLAIN, dot-s
     assert.deepEqual(mock.received[0].to, ['<member@client.example>']);
     assert.equal(mock.received[0].auth, '\u0000smtp-user\u0000smtp-secret-token-999');
     assert.match(mock.received[0].data, /Subject: Verify your account/);
-    assert.match(mock.received[0].data, /\r\n\.\.Dot-prefixed line\r\n/);
+    assert.match(smtpText(mock.received[0].data), /https:\/\/studio\.example\.com\/verify-email#token=VERY_SECRET_TOKEN_XYZ/);
+    assert.match(smtpText(mock.received[0].data), /\n\.Dot-prefixed line\n/);
 
     const joinedLogs = capturedLogs.join('');
     assert.match(joinedLogs, /"event":"smtp_email_sent"/);
@@ -318,4 +320,22 @@ test('S18: SmtpEmailTransport fails closed when STARTTLS is required but not adv
   } finally {
     await mock.close();
   }
+});
+
+test('S18 SMTP whole-message deadline bounds a trickling peer below the outbox lease', async () => {
+  const sockets = new Set(), timers = new Set();
+  const server = net.createServer(socket => {
+    sockets.add(socket);socket.on('error',()=>{});socket.write('220 deadline fixture\r\n');
+    socket.on('data',()=>{
+      if(timers.size)return;
+      const timer=setInterval(()=>socket.write('250-still waiting\r\n'),40);timers.add(timer);
+      socket.on('close',()=>{clearInterval(timer);timers.delete(timer);sockets.delete(socket);});
+    });
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try {
+    const cfg=loadConfig({...BASE_PROD_ENV,EMAIL_TRANSPORT:'smtp',SMTP_HOST:'127.0.0.1',SMTP_PORT:String(server.address().port),SMTP_ALLOW_INSECURE_LOCAL:'true',SMTP_TIMEOUT_MS:'1000',EMAIL_FROM:'mail@studio.example.com',SMTP_LOG_EVENTS:'false'});
+    const start=Date.now();await assert.rejects(()=>new SmtpEmailTransport(cfg).notificationTransport().send({deduplicationKey:'deadline-test',to:'member@client.example',subject:'Notice',text:'Synthetic'}));
+    assert(Date.now()-start<2500,'Trickle must not renew an SMTP job beyond its fixed deadline');
+  }finally{for(const t of timers)clearInterval(t);for(const s of sockets)s.destroy();await new Promise(r=>server.close(r));}
 });

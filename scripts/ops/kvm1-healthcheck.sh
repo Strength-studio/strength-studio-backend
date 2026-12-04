@@ -9,7 +9,7 @@ ENV_FILE="${ENV_FILE:-/etc/strength-studio/production.env}"
 read_env_var() {
   local key="$1"
   if [ -r "$ENV_FILE" ]; then
-    grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r'
+    grep -E "^${key}=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true
   fi
 }
 
@@ -44,12 +44,12 @@ for svc in postgres backend dashboard nginx; do
   fi
 done
 
-# 2. Internal backend /api/v1/health check
+# 2. Internal backend /api/v1/health/ready check
 if docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" exec -T backend \
-  node -e "fetch('http://127.0.0.1:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" >/dev/null 2>&1; then
-  check_pass "Backend /api/v1/health returned HTTP 200"
+  node -e "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" >/dev/null 2>&1; then
+  check_pass "Backend /api/v1/health/ready returned HTTP 200"
 else
-  check_fail "Backend /api/v1/health failed"
+  check_fail "Backend /api/v1/health/ready failed"
 fi
 
 # 3. Disk utilization check (50 GB NVMe guard)
@@ -85,19 +85,19 @@ if [ -f "$CERT_PATH" ]; then
     check_fail "TLS certificate expires within ${MIN_CERT_DAYS} days"
   fi
 else
-  check_warn "TLS certificate not found at $CERT_PATH (check PROD_TLS_CERT_DIR)"
+  check_fail "TLS certificate not found at $CERT_PATH (check PROD_TLS_CERT_DIR)"
 fi
 
 # 7. Backup recency check (within 36 hours)
 if [ -d "$BACKUP_DIR" ]; then
   latest="$(find "$BACKUP_DIR" -maxdepth 1 -name 'studio-*.bak.gcm.json' -mmin -2160 | head -n 1 || true)"
-  if [ -n "$latest" ]; then
-    check_pass "Recent encrypted backup manifest found within 36h"
+  if [ -n "$latest" ] && [ -s "${latest%.json}" ]; then
+    check_pass "Recent archive and manifest found within 36h; restore verification is separate"
   else
     check_fail "No encrypted backup manifest found within last 36h in $BACKUP_DIR"
   fi
 else
-  check_warn "Backup directory $BACKUP_DIR does not exist yet"
+  check_fail "Backup directory $BACKUP_DIR does not exist yet"
 fi
 
 echo "=== Summary: ${FAILURES} failure(s) ==="

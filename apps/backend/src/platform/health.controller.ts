@@ -17,7 +17,9 @@ export class HealthController {
   @Get('ready') @Public() @SkipThrottle()
   async readiness() {
     try {
-      await this.db.command(tx => tx.$queryRaw`SELECT 1`);
+      const [row] = await this.db.command(tx => tx.$queryRaw<{ schema: { expectedApplied: boolean; requiredTablesPresent: boolean; unfinishedMigrations: string } }[]>`SELECT studio_schema_readiness() AS schema`);
+      if (!row.schema.expectedApplied || !row.schema.requiredTablesPresent || row.schema.unfinishedMigrations !== '0')
+        throw new Error('Schema is not ready');
       return { status: 'ready' };
     } catch {
       throw failure(503, 'DATABASE_UNAVAILABLE');

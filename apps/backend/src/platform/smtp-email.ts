@@ -46,7 +46,14 @@ export function extractEnvelopeAddress(raw: string): string {
 
 function encodeRfc2047(value: string): string {
   if (/^[\x20-\x7e]+$/.test(value)) return value;
-  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+  const parts: string[] = [];
+  let part = '';
+  for (const char of value) {
+    if (Buffer.byteLength(part + char, 'utf8') > 42) { parts.push(part); part = ''; }
+    part += char;
+  }
+  if (part) parts.push(part);
+  return parts.map(text => `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=`).join('\r\n ');
 }
 
 export function formatRfc5322Message(input: {
@@ -61,24 +68,23 @@ export function formatRfc5322Message(input: {
   const toHeader = sanitizeSingleLine(input.to, 'to');
   const subjectHeader = encodeRfc2047(sanitizeSingleLine(input.subject, 'subject'));
   const normalizedBody = input.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  // RFC 5321 section 4.5.2 dot-stuffing for lines beginning with '.'
-  const dotStuffedBody = normalizedBody
-    .split('\n')
-    .map((line) => (line.startsWith('.') ? '.' + line : line))
-    .join('\r\n');
+  // Base64 MIME is 7-bit safe even when a provider does not advertise 8BITMIME.
+  // Fold at 76 characters so bilingual text and long links obey SMTP line limits.
+  const encodedBody = Buffer.from(normalizedBody, 'utf8').toString('base64')
+    .match(/.{1,76}/g)?.join('\r\n') ?? '';
 
   const headers = [
     `From: ${fromHeader}`,
     `To: ${toHeader}`,
     `Subject: ${subjectHeader}`,
     `Date: ${input.date.toUTCString()}`,
-    `Message-ID: <${input.messageId}>`,
+    `Message-ID: <${sanitizeSingleLine(input.messageId, 'message_id')}>`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: 8bit',
+    'Content-Transfer-Encoding: base64',
   ];
 
-  return `${headers.join('\r\n')}\r\n\r\n${dotStuffedBody}\r\n.\r\n`;
+  return `${headers.join('\r\n')}\r\n\r\n${encodedBody}\r\n.\r\n`;
 }
 
 class SmtpConnection {
@@ -111,6 +117,10 @@ class SmtpConnection {
   }
 
   private onData = (chunk: string): void => {
+    if (Buffer.byteLength(this.buffer + chunk, 'utf8') > 65536 || this.lines.length > 100) {
+      this.socket.destroy(new Error('SMTP_RESPONSE_TOO_LARGE'));
+      return;
+    }
     this.buffer += chunk;
     let idx = this.buffer.indexOf('\n');
     while (idx !== -1) {
@@ -210,6 +220,7 @@ class SmtpConnection {
       const upgraded = tls.connect(
         {
           socket: rawSocket,
+          host,
           servername: net.isIP(host) ? undefined : host,
           minVersion: 'TLSv1.2',
           rejectUnauthorized: true,
@@ -319,10 +330,23 @@ export class SmtpEmailTransport {
           kind,
           to: message.to,
           subject: message.subject,
-          text: message.text,
+          // The delivery envelope stores the capability separately from its copy.
+          // Include it in the MIME body; never turn the fragment into a query.
+          text: `${message.text}\n\n${this.verificationUrl(kind, message.url)}`,
+          deduplicationKey: message.deliveryId,
         });
       },
     };
+  }
+
+  private verificationUrl(kind: 'ONBOARDING_VERIFICATION' | 'ACCOUNT_RECOVERY', raw: string): string {
+    const url = new URL(raw);
+    const path = kind === 'ONBOARDING_VERIFICATION' ? '/verify-email' : '/reset-password';
+    if (url.protocol !== 'https:' || url.origin !== this.config.dashboardOrigin
+      || url.pathname !== path || url.search || !/^#token=[A-Za-z0-9_-]+$/.test(url.hash)) {
+      throw new Error('SMTP_INVALID_VERIFICATION_URL');
+    }
+    return url.href;
   }
 
   notificationTransport(): TestNotificationTransport {
@@ -353,7 +377,7 @@ export class SmtpEmailTransport {
     const envelopeFrom = extractEnvelopeAddress(smtp.from);
     const envelopeTo = extractEnvelopeAddress(input.to);
     const domain = extractRecipientDomain(envelopeTo) ?? 'invalid';
-    const messageId = `${randomUUID()}@${smtp.heloDomain}`;
+    const messageId = `${input.deduplicationKey ?? randomUUID()}@${smtp.heloDomain}`;
     const started = performance.now();
 
     const payload = formatRfc5322Message({
@@ -366,9 +390,12 @@ export class SmtpEmailTransport {
     });
 
     let conn: SmtpConnection | null = null;
+    let timedOut = false;
+    const deadline = setTimeout(() => { timedOut = true; conn?.close(); }, Math.min(smtp.timeoutMs, 20_000));
 
     try {
-      const socket = await openSocket(smtp);
+      const socket = await openSocket({ ...smtp, timeoutMs: Math.min(smtp.timeoutMs, 20_000) });
+      if (timedOut) { socket.destroy(); throw new Error('SMTP_TIMEOUT'); }
       conn = new SmtpConnection(socket, smtp.timeoutMs);
 
       const greeting = await conn.readResponse();
@@ -453,6 +480,7 @@ export class SmtpEmailTransport {
       }
       throw new Error(code);
     } finally {
+      clearTimeout(deadline);
       conn?.close();
     }
   }
