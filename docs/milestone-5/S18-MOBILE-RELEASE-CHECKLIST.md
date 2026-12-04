@@ -4,6 +4,8 @@ Compilation is not a signed release, a store review or physical-device acceptanc
 
 ## Android
 
+Build toolchain: Flutter 3.50.1, Gradle 9.5.0, Android Gradle Plugin 9.3.2 and JDK 17. AGP 9.3.2 fixes the Java 17 lint `List.removeLast()` parser crash exposed by the file-selector dependency ([official release notes, issue 522845800](https://developer.android.com/build/releases/agp-9-3-0-release-notes)). Release lint and R8/resource shrinking remain enabled.
+
 The current application ID/namespace/MainActivity package is `com.strengthstudio.strength_studio`. Confirm ownership and final ID before first Play submission. Release has R8/resource shrinking and a ProGuard rule set; no fallback to the debug key. Cleartext traffic and OS cloud/device-transfer backup are disabled; local debug overrides are separate. Confirm notification/secure-storage/lifecycle behavior on actual minimum/current Android devices in EN and AR/RTL.
 
 The owner supplies a Play Console account, permanent upload keystore+alias+private passwords, Play App Signing decision, version code/name, real HTTPS API origin, icons/screenshots/content/privacy and data-safety declarations. Store keystore outside the repository. Supply `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` using private build secrets (or ignored `android/key.properties`). Partial credentials must be treated as missing. Require signing explicitly:
