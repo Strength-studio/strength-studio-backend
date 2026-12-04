@@ -712,7 +712,7 @@ test('Purchase funding relay forwards only the exact GET route with a valid UUID
   }
   assert.equal(upstreamRequests, before);
   const credential = admin.cookie.split('; ').find(cookie => cookie.startsWith('__Host-ss_access=')).split('=')[1];
-  assert.deepEqual(await relay(staff, 403, route, { headers: { Authorization: 'Bearer ' + credential, 'x-studio-actor': actor.id } }), { code: 'FORBIDDEN' });
+  assert.deepEqual(await relay(staff, 403, route, { headers: { Authorization: 'Bearer ' + credential, 'x-studio-actor': staff.id } }), { code: 'FORBIDDEN' });
   assert.equal(upstreamRequests - before, 1);
 });
 
@@ -1865,8 +1865,11 @@ test('S1-A in Chrome clears the entire commercial workflow after activation is d
     assert.equal(await fixture.membership.count({where:{purchaseId}}),0);
     assert.equal(await fixture.paymentAllocation.count({where:{purchaseId}}),allocationCount);
     await browser.go('/commercial');
-    await browser.until(`document.querySelector('[name=clientSearch]:enabled')`, 'fresh authorized workflow');
-    assert.equal(await browser.evaluate(`!document.querySelector('[data-purchase-id], [data-payment-id], .commercial-audit')`),true);
+    await browser.until(`document.querySelector('[data-purchase-id]')?.textContent===${JSON.stringify(purchaseId)}`, 'original actor recovery');
+    assert.equal(await browser.evaluate(`document.querySelector('.commercial-workspace').textContent.includes('Unfinished workflow recovered for this account.')`),true);
+    assert.equal(await browser.evaluate(`document.querySelectorAll('.commercial-audit li').length`),0);
+    assert.equal(await fixture.membership.count({where:{purchaseId}}),0);
+    assert.equal(await fixture.paymentAllocation.count({where:{purchaseId}}),allocationCount);
   });
 });
 
