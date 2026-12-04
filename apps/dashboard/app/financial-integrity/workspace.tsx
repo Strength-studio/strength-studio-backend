@@ -265,8 +265,13 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
   );
   return (
     <main className="content m1-operations">
-      <a href="/">Dashboard</a> ·{" "}
-      <a href="/finance">Receivables and installments</a>
+      <a href="/">Dashboard</a>
+      {!staff && (
+        <>
+          {" · "}
+          <a href="/finance">Receivables and installments</a>
+        </>
+      )}
       <h1>
         {admin
           ? "Financial integrity"
@@ -398,6 +403,8 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
                 </>
               )}
               {tab === "payments" &&
+                selected.authorized &&
+                Number(selected.availableAmount) > 0 &&
                 form(
                   "Request an unapplied payment refund",
                   [amount, reason],

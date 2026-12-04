@@ -486,7 +486,10 @@ class _ClientHomeState extends State<ClientHome> {
           ),
         ),
         Text(
-          c.t('Email delivery is paused.', 'إرسال البريد الإلكتروني متوقف.'),
+          c.t(
+            'In-app inbox messages are always available; email notifications follow studio delivery settings.',
+            'إشعارات التطبيق متاحة دائماً؛ وتخضع إشعارات البريد لإعدادات الاستوديو.',
+          ),
           style: Theme.of(context).textTheme.bodySmall,
         ),
         Records(

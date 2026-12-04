@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Encrypted PostgreSQL backup and restore tool for Strength Studio.
 
-Supports two explicit scopes:
+Supports three explicit scopes:
 - DISPOSABLE_TEST_ONLY (default): loopback `studio_*test_*` disposable rehearsal databases.
 - STAGING_OPERATIONAL (opt-in via STUDIO_BACKUP_SCOPE=staging & APP_ENV=staging):
   explicitly authorized staging databases verified by STUDIO_BACKUP_EXPECTED_DB and live
   server-side `SELECT current_database()`.
-
-Production databases are strictly refused; production O-12 DR commissioning remains separate.
+- PRODUCTION_OPERATIONAL (triple-gated opt-in via STUDIO_BACKUP_SCOPE=production,
+  APP_ENV=production, and STUDIO_BACKUP_PRODUCTION_CONFIRMED=true):
+  explicitly authorized production databases verified by STUDIO_BACKUP_EXPECTED_DB and live
+  server-side `SELECT current_database()`, refusing test/staging DB names and refusing
+  in-place overwrites during restore verification.
 """
 import argparse
 from contextlib import contextmanager
@@ -31,7 +34,9 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 MAGIC = b'STUDIOBK1'
 SCOPE_TEST = 'DISPOSABLE_TEST_ONLY'
 SCOPE_STAGING = 'STAGING_OPERATIONAL'
+SCOPE_PRODUCTION = 'PRODUCTION_OPERATIONAL'
 PROD_TOKEN_RE = re.compile(r'(^|[._-])(prod|production|live)([._-]|$)', re.IGNORECASE)
+NON_PROD_TOKEN_RE = re.compile(r'(^|_)(staging|test|dev|local)(_|$)', re.IGNORECASE)
 STAGING_DB_RE = re.compile(r'^[a-z0-9_]+$')
 STAGING_TOKEN_RE = re.compile(r'(^|_)staging(_|$)')
 STAGING_HOSTS = {'localhost', '127.0.0.1', 'postgres', 'studio-postgres'}
@@ -46,7 +51,15 @@ def resolve_scope():
         if app_env != 'staging':
             raise ValueError('STAGING_OPERATIONAL backup scope requires APP_ENV=staging')
         return SCOPE_STAGING
-    raise ValueError('Unsupported STUDIO_BACKUP_SCOPE; production scope is refused')
+    if raw in ('production', 'production_operational'):
+        app_env = os.environ.get('APP_ENV', '').strip().lower()
+        confirmed = os.environ.get('STUDIO_BACKUP_PRODUCTION_CONFIRMED', '').strip().lower()
+        if app_env != 'production' or confirmed != 'true':
+            raise ValueError(
+                'PRODUCTION_OPERATIONAL backup scope requires APP_ENV=production and STUDIO_BACKUP_PRODUCTION_CONFIRMED=true'
+            )
+        return SCOPE_PRODUCTION
+    raise ValueError('Unsupported STUDIO_BACKUP_SCOPE')
 
 
 def validate_staging_db_name(name, label='database'):
@@ -56,6 +69,19 @@ def validate_staging_db_name(name, label='database'):
         raise ValueError(f'Refused production-like {label} name')
     if not STAGING_TOKEN_RE.search(name):
         raise ValueError(f'Staging {label} name must explicitly contain a staging segment')
+
+
+def validate_production_db_name(name, label='database'):
+    if not name or not STAGING_DB_RE.fullmatch(name):
+        raise ValueError(f'Invalid production {label} name')
+    if NON_PROD_TOKEN_RE.search(name):
+        raise ValueError(f'Refused non-production {label} name in production scope')
+
+
+def is_local_or_private_docker_host(host):
+    if host in STAGING_HOSTS:
+        return True
+    return bool(re.fullmatch(r'172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}', host))
 
 
 def source_env(database=None):
@@ -73,7 +99,7 @@ def source_env(database=None):
             raise ValueError(
                 'Only an explicitly configured disposable loopback studio test database is allowed'
             )
-    else:
+    elif scope == SCOPE_STAGING:
         expected_db = os.environ.get('STUDIO_BACKUP_EXPECTED_DB', '').strip()
         validate_staging_db_name(expected_db, 'STUDIO_BACKUP_EXPECTED_DB')
         validate_staging_db_name(name, 'source database')
@@ -86,7 +112,25 @@ def source_env(database=None):
             raise ValueError(
                 'Staging backup host must be loopback or local compose postgres unless explicitly allowed'
             )
+    else:
+        expected_db = os.environ.get('STUDIO_BACKUP_EXPECTED_DB', '').strip()
+        validate_production_db_name(expected_db, 'STUDIO_BACKUP_EXPECTED_DB')
+        validate_production_db_name(name, 'source database')
+        if name != expected_db:
+            raise ValueError('STUDIO_BACKUP_DATABASE_URL database does not match STUDIO_BACKUP_EXPECTED_DB')
+        allow_remote = os.environ.get('STUDIO_BACKUP_ALLOW_REMOTE_PRODUCTION_HOST', '').strip().lower() == 'true'
+        if not is_local_or_private_docker_host(host) and not allow_remote:
+            raise ValueError(
+                'Production backup host must be loopback, compose postgres, or private Docker bridge unless explicitly allowed'
+            )
 
+    app_name = (
+        'studio-backup-production'
+        if scope == SCOPE_PRODUCTION
+        else 'studio-backup-staging'
+        if scope == SCOPE_STAGING
+        else 'studio-backup-rehearsal'
+    )
     env = {
         **os.environ,
         'PGHOST': host,
@@ -94,7 +138,7 @@ def source_env(database=None):
         'PGUSER': unquote(u.username or ''),
         'PGPASSWORD': unquote(u.password or ''),
         'PGDATABASE': database or name,
-        'PGAPPNAME': 'studio-backup-staging' if scope == SCOPE_STAGING else 'studio-backup-rehearsal',
+        'PGAPPNAME': app_name,
     }
     if os.environ.get('STUDIO_BACKUP_PG_LIBRARY_PATH'):
         env['LD_LIBRARY_PATH'] = (
@@ -366,7 +410,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
         if target_db is not None or keep_target:
             raise ValueError('Disposable test scope cannot specify --target-db or --keep-target')
         target = 'studio_restore_test_' + secrets.token_hex(8)
-    else:
+    elif scope == SCOPE_STAGING:
         if keep_target and not post_restore_sanitize:
             raise ValueError('Retaining a restored staging database requires --post-restore-sanitize')
         if target_db is not None:
@@ -376,6 +420,15 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
             target = target_db
         else:
             target = 'studio_restore_staging_' + secrets.token_hex(8)
+    else:
+        if target_db is not None:
+            if not STAGING_DB_RE.fullmatch(target_db):
+                raise ValueError('Invalid production restore --target-db name')
+            if target_db == source_name:
+                raise ValueError('Refusing to restore in-place over the active production database')
+            target = target_db
+        else:
+            target = 'studio_restore_verify_' + secrets.token_hex(8)
 
     # RE-E-L04 / F-21: Stream-read ciphertext in 64 KiB chunks and decrypt in-place via
     # update_into() into a single pre-allocated bytearray (~1.01x peak RAM vs ~5.0x with
@@ -469,7 +522,11 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
 
             sanitized = sanitize_restored_database(restored) if post_restore_sanitize else None
             status = (
-                'VERIFIED_STAGING_RESTORE' if scope == SCOPE_STAGING else 'VERIFIED_TEST_RESTORE'
+                'VERIFIED_PRODUCTION_RESTORE'
+                if scope == SCOPE_PRODUCTION
+                else 'VERIFIED_STAGING_RESTORE'
+                if scope == SCOPE_STAGING
+                else 'VERIFIED_TEST_RESTORE'
             )
             result = {
                 'status': status,
@@ -498,7 +555,9 @@ def retention(directory, require_mac=None):
     scope = resolve_scope()
     key_file_set = bool(os.environ.get('STUDIO_BACKUP_KEY_FILE', '').strip())
     verify_mac = (
-        require_mac if require_mac is not None else (scope == SCOPE_STAGING or key_file_set)
+        require_mac
+        if require_mac is not None
+        else (scope in (SCOPE_STAGING, SCOPE_PRODUCTION) or key_file_set)
     )
     secret = key() if verify_mac else None
     entries = []

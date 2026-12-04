@@ -33,7 +33,7 @@ export default function Home() {
       if (navigator.locks) await navigator.locks.request('strength-studio-session', operation);
       else await operation();
     } catch {
-      setMessage('Could not complete the request. Check the local services and try again.');
+      setMessage('Could not complete the request. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -103,9 +103,11 @@ export default function Home() {
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         <button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Sign in'}</button>
       </form>}
-      <button className="button quiet" type="button" disabled={busy} onClick={() => sessionAction('refresh')}>Restore existing session</button>
-      <a href="/register">Create a Client account</a>
-      <a href="/recover">Recover your account</a>
+      {!account && <>
+        <button className="button quiet" type="button" disabled={busy} onClick={() => sessionAction('refresh')}>Restore existing session</button>
+        <a href="/register">Create a Client account</a>
+        <a href="/recover">Recover your account</a>
+      </>}
       {message && <p className="muted" role="status">{message}</p>}
     </section>
   </main>;

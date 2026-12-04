@@ -62,6 +62,7 @@ import { HealthController } from "./platform/health.controller";
 import { ErrorFilter, requestContext } from "./platform/http";
 import { isTrustedProxyIp } from "./platform/proxy";
 import { SandboxEmailTransport } from "./platform/sandbox-email";
+import { SmtpEmailTransport } from "./platform/smtp-email";
 import { StudioThrottlerGuard } from "./platform/studio-throttler.guard";
 import { ComplimentaryController } from "./purchases/complimentary.controller";
 import { MembershipActivationService } from "./purchases/membership-activation.service";
@@ -108,6 +109,7 @@ export async function createApp(config: Config) {
       providers: [OperationsCenter,ClientWorkflows,Notifications,
         { provide: CONFIG, useValue: config },
         SandboxEmailTransport,
+        SmtpEmailTransport,
         DeliveryWorkerService,
         FinanceService,
         IntegrityReadService,

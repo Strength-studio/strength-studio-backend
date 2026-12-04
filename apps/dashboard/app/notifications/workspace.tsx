@@ -21,6 +21,7 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
     [unread, setUnread] = useState(0),
     [locale, setLocale] = useState('en'),
     [emailEnabled, setEmail] = useState(false),
+    [emailDelivery, setEmailDelivery] = useState<'SMTP' | 'SANDBOX' | 'PAUSED'>('PAUSED'),
     [failures, setFailures] = useState(false),
     [busy, setBusy] = useState(false);
   const disabled = busy || ops.busy || ops.pending;
@@ -56,6 +57,13 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
         .then((p) => {
           setLocale(p.locale);
           setEmail(p.emailEnabled);
+          if (
+            p.emailDelivery === 'SMTP' ||
+            p.emailDelivery === 'SANDBOX' ||
+            p.emailDelivery === 'PAUSED'
+          ) {
+            setEmailDelivery(p.emailDelivery);
+          }
         })
         .catch((e) => ops.setMessage(e.message));
   }, [ops.ready]);
@@ -82,7 +90,11 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
       <h1>{failures ? 'Notification operations' : 'My notifications'}</h1>
       <p>Unread: {unread}</p>
       <p>
-        Email delivery is paused.
+        {emailDelivery === 'SMTP'
+          ? 'Email delivery is enabled.'
+          : emailDelivery === 'SANDBOX'
+            ? 'Email delivery is in sandbox mode.'
+            : 'Email delivery is paused.'}
       </p>
       {ops.message && <p role="status">{ops.message}</p>}
       {ops.pending && (
@@ -129,7 +141,9 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
                   {r.failureCode} · Attempts {r.attempts}
                 </p>
               )}
-              {r.state === 'FAILED' && r.channel === 'IN_APP' && (
+              {r.state === 'FAILED' &&
+                (r.channel === 'IN_APP' ||
+                  (r.channel === 'EMAIL' && emailDelivery !== 'PAUSED')) && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -138,7 +152,7 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
                     );
                     if (
                       window.confirm(
-                        'Replay this failed internal notification?',
+                        'Replay this failed notification delivery?',
                       )
                     )
                       void send('notifications/' + r.id + '/replay', {
@@ -151,7 +165,33 @@ export function InboxWorkspace({ actor }: { actor: Actor }) {
                     <input required name="reason" maxLength={500} />
                   </label>
                   <button disabled={disabled}>
-                    Replay failed internal delivery
+                    Replay failed delivery
+                  </button>
+                </form>
+              )}
+              {(r.state === 'FAILED' || r.state === 'PAUSED') && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const reason = String(
+                      new FormData(e.currentTarget).get('dismissReason'),
+                    );
+                    if (
+                      window.confirm(
+                        'Dismiss this notification job and mark it suppressed?',
+                      )
+                    )
+                      void send('notifications/' + r.id + '/dismiss', {
+                        reason,
+                      });
+                  }}
+                >
+                  <label>
+                    Dismiss reason
+                    <input required name="dismissReason" maxLength={500} />
+                  </label>
+                  <button disabled={disabled}>
+                    Dismiss notification job
                   </button>
                 </form>
               )}

@@ -1,0 +1,163 @@
+# Strength Studio — Production Reverse Proxy Configuration (Hostinger KVM1)
+# Rendered by nginx:1.27-alpine envsubst with NGINX_ENVSUBST_FILTER=PROD_SERVER_NAME.
+#
+# Security properties:
+# - Unknown Host headers on :80 are dropped (444) and unknown SNI on :443 are rejected at TLS handshake.
+# - TLS 1.2/1.3 only, HSTS 1 year + includeSubDomains, strict security headers.
+# - Client-supplied X-Forwarded-For / X-Forwarded-Proto / X-Real-IP headers are overwritten.
+# - Edge rate limits and connection caps protect KVM1 (1 vCPU, 4 GB RAM).
+
+server_tokens off;
+
+limit_req_zone $binary_remote_addr zone=prod_auth:10m rate=15r/m;
+limit_req_zone $binary_remote_addr zone=prod_api:10m rate=120r/m;
+limit_req_zone $binary_remote_addr zone=prod_dashboard:10m rate=180r/m;
+limit_conn_zone $binary_remote_addr zone=prod_conn:10m;
+
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  '' close;
+}
+
+# Reject unknown HTTP hosts (IP-scan / host-header spoofing protection).
+server {
+  listen 80 default_server;
+  listen [::]:80 default_server;
+  server_name _;
+  return 444;
+}
+
+# Reject unknown HTTPS SNI handshakes.
+server {
+  listen 443 ssl default_server;
+  listen [::]:443 ssl default_server;
+  server_name _;
+  ssl_reject_handshake on;
+}
+
+# Canonical HTTP server: ACME HTTP-01 challenge + permanent HTTPS redirect.
+server {
+  listen 80;
+  listen [::]:80;
+  server_name ${PROD_SERVER_NAME};
+
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+    default_type text/plain;
+    try_files $uri =404;
+  }
+
+  location / {
+    return 301 https://$server_name$request_uri;
+  }
+}
+
+# Canonical HTTPS server.
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name ${PROD_SERVER_NAME};
+
+  ssl_certificate /etc/nginx/certs/fullchain.pem;
+  ssl_certificate_key /etc/nginx/certs/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_prefer_server_ciphers on;
+  ssl_session_cache shared:SSL:10m;
+  ssl_session_timeout 10m;
+  ssl_session_tickets off;
+
+  gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
+  gzip_types text/plain text/css application/json application/javascript text/xml application/xml;
+
+  limit_conn prod_conn 30;
+  limit_conn_status 429;
+
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+
+  # Block accidental exposure of secrets, VCS metadata, backups, or internal artifacts.
+  location ~* ^/(?:\.env|\.git|sandbox-mail|backups|metrics)(?:/|$) {
+    deny all;
+    return 404;
+  }
+
+  # Strict edge rate-limiting on authentication, onboarding, and recovery endpoints.
+  location ^~ /api/v1/auth/ {
+    limit_req zone=prod_auth burst=10 nodelay;
+    limit_req_status 429;
+    client_max_body_size 16k;
+
+    proxy_pass http://backend:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 15s;
+    proxy_read_timeout 20s;
+    proxy_buffering off;
+  }
+
+  # Backend REST API (used by mobile clients and authorized API integrations).
+  location ^~ /api/v1/ {
+    limit_req zone=prod_api burst=40 nodelay;
+    limit_req_status 429;
+    client_max_body_size 16k;
+
+    proxy_pass http://backend:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 15s;
+    proxy_read_timeout 20s;
+    proxy_buffering off;
+  }
+
+  # Socket.IO realtime channel (explicit Upgrade/Connection handling).
+  location ^~ /socket.io/ {
+    client_max_body_size 16k;
+
+    proxy_pass http://backend:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 30s;
+    proxy_read_timeout 60s;
+  }
+
+  # Next.js Admin/Operations Dashboard and its BFF routes (/api/session/*, /api/studio/v1/*).
+  location / {
+    limit_req zone=prod_dashboard burst=60 nodelay;
+    limit_req_status 429;
+    client_max_body_size 32k;
+
+    proxy_pass http://dashboard:3001;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 15s;
+    proxy_read_timeout 20s;
+  }
+}

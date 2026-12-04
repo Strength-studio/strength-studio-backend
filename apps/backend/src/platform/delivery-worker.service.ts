@@ -8,8 +8,10 @@ import {
   isDeliveryWorkerEnabled,
   isNotificationDispatchEnabled,
   isSandboxEmailEnabled,
+  isSmtpEmailEnabled,
 } from './config';
 import { SandboxEmailTransport } from './sandbox-email';
+import { SmtpEmailTransport } from './smtp-email';
 
 export interface WorkerTickResult {
   notificationsProcessed: number;
@@ -76,6 +78,7 @@ export class DeliveryWorkerService implements OnModuleDestroy {
     private readonly onboardingDelivery: OnboardingDeliveryService,
     private readonly recoveryDelivery: RecoveryDeliveryService,
     private readonly sandboxEmail: SandboxEmailTransport,
+    private readonly smtpEmail: SmtpEmailTransport,
   ) {}
 
   isEnabled(): boolean {
@@ -141,7 +144,11 @@ export class DeliveryWorkerService implements OnModuleDestroy {
       this.timer = null;
       void this.runOnce().finally(() => {
         if (this.running && !this.stopping) {
-          const intervalMs = this.config.staging?.worker.intervalMs ?? 5000;
+          const workerConfig =
+            this.config.appEnv === 'production'
+              ? this.config.production?.worker
+              : this.config.staging?.worker;
+          const intervalMs = workerConfig?.intervalMs ?? 5000;
           this.scheduleNext(intervalMs);
         }
       });
@@ -151,14 +158,19 @@ export class DeliveryWorkerService implements OnModuleDestroy {
 
   private async executeTick(): Promise<WorkerTickResult> {
     const started = performance.now();
+    const workerConfig =
+      this.config.appEnv === 'production'
+        ? this.config.production?.worker
+        : this.config.staging?.worker;
     const batchSize = Math.min(
       50,
-      Math.max(1, this.config.staging?.worker.batchSize ?? 25),
+      Math.max(1, workerConfig?.batchSize ?? 25),
     );
     const concurrency = Math.min(
       4,
-      Math.max(1, this.config.staging?.worker.concurrency ?? 2),
+      Math.max(1, workerConfig?.concurrency ?? 2),
     );
+    const smtpActive = isSmtpEmailEnabled(this.config);
     const sandboxActive = isSandboxEmailEnabled(this.config);
     const notificationsActive = isNotificationDispatchEnabled(this.config);
 
@@ -169,9 +181,11 @@ export class DeliveryWorkerService implements OnModuleDestroy {
 
     if (!this.stopping && notificationsActive) {
       try {
-        const transport = sandboxActive
-          ? this.sandboxEmail.notificationTransport()
-          : undefined;
+        const transport = smtpActive
+          ? this.smtpEmail.notificationTransport()
+          : sandboxActive
+            ? this.sandboxEmail.notificationTransport()
+            : undefined;
         const result = await this.notifications.dispatch(
           batchSize,
           transport,
@@ -184,10 +198,17 @@ export class DeliveryWorkerService implements OnModuleDestroy {
       }
     }
 
-    if (!this.stopping && sandboxActive && this.config.onboardingKey) {
+    if (
+      !this.stopping &&
+      (smtpActive || sandboxActive) &&
+      this.config.onboardingKey
+    ) {
       try {
+        const verificationTransport = smtpActive
+          ? this.smtpEmail.transport('ONBOARDING_VERIFICATION')
+          : this.sandboxEmail.transport('ONBOARDING_VERIFICATION');
         onboardingProcessed = await this.onboardingDelivery.dispatch(
-          this.sandboxEmail.transport('ONBOARDING_VERIFICATION'),
+          verificationTransport,
           batchSize,
         );
       } catch (error) {
@@ -196,10 +217,17 @@ export class DeliveryWorkerService implements OnModuleDestroy {
       }
     }
 
-    if (!this.stopping && sandboxActive && this.config.onboardingKey) {
+    if (
+      !this.stopping &&
+      (smtpActive || sandboxActive) &&
+      this.config.onboardingKey
+    ) {
       try {
+        const recoveryTransport = smtpActive
+          ? this.smtpEmail.transport('ACCOUNT_RECOVERY')
+          : this.sandboxEmail.transport('ACCOUNT_RECOVERY');
         recoveryProcessed = await this.recoveryDelivery.dispatch(
-          this.sandboxEmail.transport('ACCOUNT_RECOVERY'),
+          recoveryTransport,
           batchSize,
         );
       } catch (error) {

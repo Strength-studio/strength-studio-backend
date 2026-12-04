@@ -1018,8 +1018,8 @@ class _ClientProfileState extends State<ClientProfile> {
             StudioSection(c.t('Account security', 'أمان الحساب')),
             Text(
               c.t(
-                'Recovery uses the studio’s approved process. Email delivery is paused.',
-                'يستخدم الاسترداد إجراءات الاستوديو المعتمدة. إرسال البريد الإلكتروني متوقف.',
+                'Recovery uses the studio’s approved email verification process.',
+                'يستخدم الاسترداد عملية التحقق بالبريد الإلكتروني المعتمدة لدى الاستوديو.',
               ),
             ),
             StudioButton(

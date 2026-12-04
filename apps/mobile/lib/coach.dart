@@ -333,8 +333,8 @@ class _CoachHomeState extends State<CoachHome> {
             ),
             Text(
               c.t(
-                'Email delivery is paused.',
-                'إرسال البريد الإلكتروني متوقف.',
+                'In-app inbox messages are always available; email notifications follow studio delivery settings.',
+                'إشعارات التطبيق متاحة دائماً؛ وتخضع إشعارات البريد لإعدادات الاستوديو.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),

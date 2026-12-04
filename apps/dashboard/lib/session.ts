@@ -81,7 +81,9 @@ export function forwardedClientIp(request: Pick<NextRequest, 'headers'>): string
 }
 
 function allowedInternalHttpHost(hostname: string): boolean {
-  if (process.env.APP_ENV !== 'staging') return false;
+  if (process.env.APP_ENV !== 'staging' && process.env.APP_ENV !== 'production') {
+    return false;
+  }
   const allowlist = (process.env.API_INTERNAL_HTTP_ALLOWLIST ?? '')
     .split(',')
     .map((entry) => entry.trim().toLowerCase())

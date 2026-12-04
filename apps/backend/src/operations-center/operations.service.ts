@@ -14,6 +14,7 @@ import {
   CONFIG,
   Config,
   isSandboxEmailEnabled,
+  isSmtpEmailEnabled,
 } from "../platform/config";
 import { riyadhDate } from "../platform/riyadh-calendar";
 import { OperationsQuery, ExportDto, queueKinds } from "./operations.dto";
@@ -167,18 +168,38 @@ export class OperationsCenter {
           : this.config.appEnv === "staging" &&
               this.config.staging?.notificationsEnabled
             ? "STAGING_ENABLED"
+            : this.config.appEnv === "production" &&
+                this.config.production?.notificationsEnabled
+              ? "ENABLED"
+              : "PAUSED",
+        externalEmail: isSmtpEmailEnabled(this.config)
+          ? "SMTP_ENABLED"
+          : isSandboxEmailEnabled(this.config)
+            ? "SANDBOX_ONLY"
             : "PAUSED",
-        externalEmail: isSandboxEmailEnabled(this.config)
-          ? "SANDBOX_ONLY"
-          : "PAUSED",
         attendanceCapture: this.config.attendanceCaptureForTesting
           ? "INTERNAL_TEST_ONLY"
           : this.config.appEnv === "staging" &&
               this.config.staging?.attendanceEnabled
             ? "STAGING_ENABLED"
-            : "CLOSED",
-        backup: { status: "UNATTESTED", lastVerifiedProductionRestore: null },
-        deployment: "NOT_AUTHORIZED",
+            : this.config.appEnv === "production" &&
+                this.config.production?.attendanceEnabled
+              ? "ENABLED"
+              : "CLOSED",
+        backup:
+          this.config.appEnv === "production" &&
+          this.config.production?.backupVerifiedAt
+            ? {
+                status: "VERIFIED",
+                lastVerifiedProductionRestore:
+                  this.config.production.backupVerifiedAt,
+              }
+            : { status: "UNATTESTED", lastVerifiedProductionRestore: null },
+        deployment:
+          this.config.appEnv === "production" &&
+          this.config.production?.deploymentAuthorized
+            ? "AUTHORIZED"
+            : "NOT_AUTHORIZED",
         asOf: row.asOf.toISOString(),
       };
     });

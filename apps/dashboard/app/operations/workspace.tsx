@@ -244,12 +244,20 @@ export function OperationsNavigation() {
   return (
     <nav className="button-row">
       <a href="/">Dashboard</a>
+      <a href="/operations-center">Operations center</a>
       <a href="/notifications">Notifications</a>
       <a href="/clients">Clients</a>
+      <a href="/clients/new">Client intake</a>
       <a href="/team">Team and assignments</a>
       <a href="/memberships">Memberships</a>
       <a href="/entitlements">Session entitlements</a>
+      <a href="/scheduling">Schedule</a>
+      <a href="/bookings">Bookings</a>
+      <a href="/attendance">Attendance</a>
+      <a href="/commercial">Commercial</a>
+      <a href="/purchase-funding">Purchase funding</a>
       <a href="/finance">Receivables</a>
+      <a href="/financial-integrity">Financial integrity</a>
     </nav>
   );
 }

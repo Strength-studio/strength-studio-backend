@@ -6,8 +6,10 @@ import {
   Config,
   isNotificationDispatchEnabled,
   isSandboxEmailEnabled,
+  isSmtpEmailEnabled,
 } from '../platform/config';
 import { SandboxEmailTransport } from '../platform/sandbox-email';
+import { SmtpEmailTransport } from '../platform/smtp-email';
 import { Database, databaseTime, Transaction } from '../platform/database';
 import {
   AccessContext,
@@ -45,6 +47,7 @@ export class Notifications {
     private readonly commands: Commands,
     @Inject(CONFIG) private readonly config: Config,
     @Optional() private readonly sandboxEmail?: SandboxEmailTransport,
+    @Optional() private readonly smtpEmail?: SmtpEmailTransport,
   ) {}
   private async own(tx: Transaction, a: AccessContext) {
     await lockIdentity(tx, a.userId, a.sessionId);
@@ -108,9 +111,11 @@ export class Notifications {
       return {
         locale: p?.locale ?? 'en',
         emailEnabled: p?.emailEnabled ?? false,
-        emailDelivery: isSandboxEmailEnabled(this.config)
-          ? 'SANDBOX'
-          : 'PAUSED',
+        emailDelivery: isSmtpEmailEnabled(this.config)
+          ? 'SMTP'
+          : isSandboxEmailEnabled(this.config)
+            ? 'SANDBOX'
+            : 'PAUSED',
         policy: 'M23-D03',
         mandatoryCategoriesConfigured: false,
       };
@@ -211,9 +216,11 @@ export class Notifications {
         nextCursor:
           rows.length > (q.limit ?? 50) ? rows[(q.limit ?? 50) - 1].id : null,
         dispatchEnabled: isNotificationDispatchEnabled(this.config),
-        emailDelivery: isSandboxEmailEnabled(this.config)
-          ? 'SANDBOX'
-          : 'PAUSED',
+        emailDelivery: isSmtpEmailEnabled(this.config)
+          ? 'SMTP'
+          : isSandboxEmailEnabled(this.config)
+            ? 'SANDBOX'
+            : 'PAUSED',
       };
     });
   }
@@ -239,7 +246,9 @@ export class Notifications {
         if (!row) throw failure(404, 'NOTIFICATION_NOT_FOUND');
         const replayableChannel =
           row.channel === 'IN_APP' ||
-          (row.channel === 'EMAIL' && isSandboxEmailEnabled(this.config));
+          (row.channel === 'EMAIL' &&
+            (isSmtpEmailEnabled(this.config) ||
+              isSandboxEmailEnabled(this.config)));
         if (row.state !== 'FAILED' || !replayableChannel)
           throw failure(409, 'NOTIFICATION_NOT_REPLAYABLE');
         await tx.notificationOutbox.update({
@@ -310,9 +319,10 @@ export class Notifications {
     if (!isNotificationDispatchEnabled(this.config))
       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
     const token = randomUUID();
-    const includePausedEmail = isSandboxEmailEnabled(this.config)
-      ? Prisma.sql`OR (channel='EMAIL' AND state='PAUSED' AND available_at<=clock_timestamp())`
-      : Prisma.empty;
+    const includePausedEmail =
+      isSmtpEmailEnabled(this.config) || isSandboxEmailEnabled(this.config)
+        ? Prisma.sql`OR (channel='EMAIL' AND state='PAUSED' AND available_at<=clock_timestamp())`
+        : Prisma.empty;
     return this.db.command(async (tx) => {
       const [job] = await tx.$queryRaw<
         Job[]
@@ -327,9 +337,11 @@ export class Notifications {
     if (job.state !== 'LEASED') return;
     const effectiveTransport =
       transport ??
-      (isSandboxEmailEnabled(this.config) && this.sandboxEmail
-        ? this.sandboxEmail.notificationTransport()
-        : undefined);
+      (isSmtpEmailEnabled(this.config) && this.smtpEmail
+        ? this.smtpEmail.notificationTransport()
+        : isSandboxEmailEnabled(this.config) && this.sandboxEmail
+          ? this.sandboxEmail.notificationTransport()
+          : undefined);
     const user = await this.db.user.findUnique({
         where: { id: job.recipient_id },
         select: {

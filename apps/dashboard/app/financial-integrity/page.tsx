@@ -8,7 +8,14 @@ export default async function Page() {
     ? await api("me", "GET", { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null)
     : null;
   const actor = response?.ok ? await response.json() : null;
-  if (!actor || !["ADMIN", "CLIENT", "STAFF"].includes(actor.role))
+  const canAccess =
+    actor &&
+    (actor.role === "ADMIN" ||
+      actor.role === "CLIENT" ||
+      (actor.role === "STAFF" &&
+        Array.isArray(actor.permissions) &&
+        actor.permissions.includes("payment.correction.request")));
+  if (!canAccess)
     return (
       <main>
         <p>Sign in with an authorized account to view financial workflows.</p>

@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
+import { dateTime } from '../../lib/catalog';
 import { OnboardingAdmin } from '../clients/onboarding-admin';
 import {
   Actor,
@@ -363,7 +364,7 @@ export function TeamWorkspace({ actor }: { actor: Actor }) {
                 {accountHistory.map((event) => (
                   <li key={event.id}>
                     {event.action} —{' '}
-                    {new Date(event.createdAt).toLocaleString()}
+                    {dateTime(event.createdAt)}
                     {event.reason && ': ' + event.reason}
                   </li>
                 ))}
@@ -473,11 +474,11 @@ export function TeamWorkspace({ actor }: { actor: Actor }) {
           <article key={a.id}>
             <p>
               {a.client.displayName} → {a.coach.displayName}. {a.reason}.
-              Assigned {new Date(a.assignedAt).toLocaleString()}.
+              Assigned {dateTime(a.assignedAt)}.
             </p>
             {a.endedAt ? (
               <p>
-                Ended {new Date(a.endedAt).toLocaleString()}: {a.endReason}
+                Ended {dateTime(a.endedAt)}: {a.endReason}
               </p>
             ) : (
               <form
