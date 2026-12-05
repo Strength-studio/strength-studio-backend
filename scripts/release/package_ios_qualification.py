@@ -5,6 +5,7 @@ import base64
 import json
 import plistlib
 import subprocess
+from ios_toolchain import check_ios_toolchain
 
 root = Path(__file__).resolve().parents[2]
 mobile = root / 'apps/mobile'
@@ -32,7 +33,12 @@ with output.open('rb') as f:
     for chunk in iter(lambda: f.read(1024 * 1024), b''):
         sha.update(chunk)
 info = plistlib.loads((apps[0] / 'Info.plist').read_bytes())
+toolchain = check_ios_toolchain(subprocess.check_output(['xcodebuild', '-version'], text=True),
+                                subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True).strip(),
+                                info.get('DTSDKName', ''))
 metadata = {
+    'toolchain': toolchain,
+    'minimumOSVersion': info.get('MinimumOSVersion'),
     'sourceSha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
     'artifact': output.name,
     'sha256': sha.hexdigest(),

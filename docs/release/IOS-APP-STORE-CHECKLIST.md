@@ -4,6 +4,7 @@
 
 | Requirement | Current status / owner action |
 |---|---|
+| Build SDK/toolchain | Repository CI explicitly selects Xcode26.3 and gates SDK26+; source-qualified result/manifest must be recorded before acceptance. Apple minimum upload floor is separate from min iOS15 deployment target. |
 | Developer Program / App Store Connect roles | BLOCKED — studio supplies membership and delegated access securely |
 | Final Bundle ID/team and app record | BLOCKED — owner confirmation/registration; provisional project ID is not ownership evidence |
 | Version/build/review scope | Pending owner release numbering and final accepted source/artifact hashes |

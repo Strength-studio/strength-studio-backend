@@ -8,11 +8,16 @@ The studio supplies its Apple Developer Program membership and App Store Connect
 
 The committed identifier is provisional. Before registration/signing, update Runner and test identifiers consistently, confirm version/build numbers, app name/icon and support/privacy/store metadata. Do not register a new ID or generate signing identities automatically. A macOS/Xcode host with the pinned Flutter SDK and resolved native dependencies is required. Final API origin remains an explicit approved HTTPS input; never use CI's `.invalid` origin for distribution.
 
+## Current SDK qualification
+
+[Apple requires Xcode26 and iOS26 SDK or later for uploads since April28,2026](https://developer.apple.com/support/upcoming-requirements/requirement-20260428a/). The previous runner default Xcode16.4/SDK18.5 was compile evidence only. CI now selects installed Xcode26.3 explicitly, records the SDK and rejects archives below26 or inconsistent with the selected SDK. This still performs no signing/upload and does not approve distribution. Confirm the current floor again before a separately authorized release. iOS deployment target15 remains distinct from build SDK.
+
 ## Reproducible unsigned qualification
 
 On an isolated macOS build machine without Apple credentials:
 
 ```sh
+export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
 flutter --version
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
