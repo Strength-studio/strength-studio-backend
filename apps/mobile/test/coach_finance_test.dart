@@ -20,12 +20,14 @@ void main() {
             paths.add(r.url.toString());
             if (r.method == 'POST') writes.add(r.url.path);
             if (r.url.path.endsWith('auth/login')) return jsonResponse(pair());
-            if (r.url.path.endsWith('/me'))
+            if (r.url.path.endsWith('/me')) {
               return expire
                   ? jsonResponse({'code': 'UNAUTHENTICATED'}, 401)
                   : jsonResponse({...actor, 'role': 'COACH'});
-            if (r.url.path.endsWith('scheduling/my-sessions'))
+            }
+            if (r.url.path.endsWith('scheduling/my-sessions')) {
               return jsonResponse({'items': [], 'nextCursor': null});
+            }
             final row = {
               'id': 'own-distribution',
               'coachId': actor['id'],
@@ -43,12 +45,13 @@ void main() {
                   : 'Manual distribution details',
               'status': paid ? 'PAID' : 'PARTIALLY_PAID',
             };
-            if (r.url.path.endsWith('/coach/commissions'))
+            if (r.url.path.endsWith('/coach/commissions')) {
               return jsonResponse({
                 'items': [row],
                 'nextCursor': null,
               });
-            if (r.url.path.endsWith('/coach/commissions/own-distribution'))
+            }
+            if (r.url.path.endsWith('/coach/commissions/own-distribution')) {
               return jsonResponse({
                 ...row,
                 'payments': [
@@ -76,6 +79,7 @@ void main() {
                 'paymentsNextCursor': null,
                 'historyNextCursor': null,
               });
+            }
             return jsonResponse({'items': [], 'nextCursor': null});
           }),
         );
