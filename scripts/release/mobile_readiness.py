@@ -44,7 +44,7 @@ def inspect_repository(root):
     actual = {v['NSPrivacyCollectedDataType'] for v in entries}
     required = {'NSPrivacyCollectedDataType' + v for v in
                 ['Name', 'EmailAddress', 'UserID', 'PurchaseHistory', 'OtherFinancialInfo',
-                 'PhotosorVideos', 'OtherUserContent', 'ProductInteraction']}
+                 'PhotosorVideos', 'OtherUserContent', 'ProductInteraction', 'Fitness']}
     if not required.issubset(actual):
         raise ValueError('Manifest must describe the actual account, financial and evidence data')
     for v in entries:
