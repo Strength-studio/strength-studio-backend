@@ -1,3 +1,5 @@
+import 'account_lifecycle.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -417,6 +419,20 @@ class _LoginState extends State<Login> {
                       busy
                           ? c.t('Signing in…', 'جارٍ تسجيل الدخول…')
                           : c.t('Sign in', 'تسجيل الدخول'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  ClientRegistration(api: widget.api),
+                            ),
+                          ),
+                    child: Text(
+                      c.t('Create a Client account', 'إنشاء حساب عميل'),
                     ),
                   ),
                   const SizedBox(height: 16),

@@ -198,6 +198,13 @@ try {
   await commissionRecord('reverse',2,{paymentId:reversedPayment},'COMMISSION_PAYMENT_REVERSED');
   await commissionRecord('pay',3,{amount:'20.00',paidAt:new Date(Date.now()-1000).toISOString(),reference:'Synthetic corrected payout',notes:''},'COMMISSION_PAYMENT_RECORDED');
 
+  const deletionRequestId=randomUUID();
+  const deletionAudit=await srcDbClient.auditLog.create({data:{actorId:clientUser.id,action:'ACCOUNT_DELETION_REQUESTED',targetType:'ACCOUNT_DELETION_REQUEST',targetId:deletionRequestId,requestId:randomUUID(),redactedDetails:{processingEnabled:false}}});
+  await srcDbClient.accountDeletionRequest.create({data:{id:deletionRequestId,userId:clientUser.id,auditId:deletionAudit.id}});
+  const deletionReason='Synthetic request receipt; processor remains disabled';
+  const receiptAudit=await srcDbClient.auditLog.create({data:{actorId:adminUser.id,action:'ACCOUNT_DELETION_ACKNOWLEDGED',targetType:'ACCOUNT_DELETION_REQUEST',targetId:deletionRequestId,requestId:randomUUID(),reason:deletionReason,redactedDetails:{processingEnabled:false}}});
+  await srcDbClient.accountDeletionAcknowledgement.create({data:{requestId:deletionRequestId,actorId:adminUser.id,auditId:receiptAudit.id,reason:deletionReason}});
+
   // 3. Execute real backup while another connection commits after the dump snapshot.
   const usersBeforeBackup = await srcDbClient.user.count();
   const backupEnv = {
@@ -319,6 +326,10 @@ try {
   rstDbClient = new PrismaClient({ datasourceUrl: rstMigUrl.href });
   assert.equal(await rstDbClient.user.count(), usersBeforeBackup, 'E3-B01: restored users must match the dump snapshot');
   assert.equal(await rstDbClient.user.findUnique({ where: { id: backupOut.concurrentUserId } }), null, 'E3-B01: later source commit must not leak into restored snapshot');
+  const restoredAccountRequest=await rstDbClient.accountDeletionRequest.findUniqueOrThrow({where:{id:deletionRequestId},include:{acknowledgement:true}});
+  assert.equal(restoredAccountRequest.userId,clientUser.id);assert(restoredAccountRequest.acknowledgement);assert.equal(restoredAccountRequest.acknowledgement.reason,deletionReason);
+  assert.equal((await rstDbClient.user.findUniqueOrThrow({where:{id:clientUser.id}})).accountState,'ACTIVE');
+
   const [restoredCommission]=await rstDbClient.$queryRaw`SELECT public.studio_commission_read(${adminUser.id}::uuid,NULL,${commissionId}::uuid,25,NULL) AS value`;
   assert.equal(restoredCommission.value.amount,'100.01');assert.equal(restoredCommission.value.paidAmount,'20.00');assert.equal(restoredCommission.value.status,'PARTIALLY_PAID');
   assert.equal(restoredCommission.value.payments.length,2);assert.equal(restoredCommission.value.payments.filter(p=>p.reversedAt!==null).length,1);assert.equal(restoredCommission.value.history.length,1);

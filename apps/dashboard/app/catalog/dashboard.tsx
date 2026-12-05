@@ -307,6 +307,7 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
         {!admin && account.permissions?.includes('PAYMENT_RECORD') && <a href="/commercial"><Icon name="file" /> Record payment</a>}
         {!admin && account.permissions?.some(p => ['PAYMENT_CORRECTION_REQUEST','FINANCE_READ'].includes(p)) && <a href="/financial-integrity"><Icon name="file" /> Payment corrections</a>}
         {admin && <a href="/memberships"><Icon name="file" /> Memberships</a>}
+        {admin && <a href="/account-requests">Account requests</a>}
         {admin && <a href="/commissions"><Icon name="file" /> Coach commissions</a>}
         {admin && <a href="/commercial"><Icon name="file" /> Purchase operations</a>}
         {admin && <a href="/scheduling"><Icon name="file" /> Scheduling</a>}

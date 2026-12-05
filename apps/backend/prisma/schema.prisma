@@ -76,6 +76,8 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+  ACCOUNT_DELETION_REQUESTED
+  ACCOUNT_DELETION_ACKNOWLEDGED
   COMMISSION_ASSIGNED
   COMMISSION_REVISED
   COMMISSION_PAYMENT_RECORDED
@@ -152,6 +154,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+  ACCOUNT_DELETION_REQUEST
   COMMISSION_DISTRIBUTION
   ATTENDANCE_POLICY_RECORD
  OPERATIONAL_EXPORT
@@ -189,6 +192,8 @@ enum AuditTarget {
 }
 
 model User {
+  deletionRequests AccountDeletionRequest[]
+  deletionAcknowledgements AccountDeletionAcknowledgement[]
  operationalExports OperationalExport[]
  bookingChangeDecisions BookingChangeDecision[]
   notificationJobs NotificationOutbox[]
@@ -350,6 +355,8 @@ model PolicyRevision {
 }
 
 model AuditLog {
+  deletionRequest AccountDeletionRequest?
+  deletionAcknowledgement AccountDeletionAcknowledgement?
  operationalExport OperationalExport?
  bookingChangeRequest BookingChangeRequest?
  bookingChangeDecision BookingChangeDecision?
@@ -1525,4 +1532,29 @@ model AttendanceReminder {
  auditId String @unique @map("audit_id") @db.Uuid
  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
  @@map("attendance_reminder")
+}
+
+model AccountDeletionRequest {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ userId String @unique @map("user_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ acknowledgement AccountDeletionAcknowledgement?
+ @@index([createdAt(sort:Desc),id(sort:Desc)])
+ @@map("account_deletion_request")
+}
+model AccountDeletionAcknowledgement {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ requestId String @unique @map("request_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ reason String @db.VarChar(500)
+ request AccountDeletionRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([actorId])
+ @@map("account_deletion_acknowledgement")
 }

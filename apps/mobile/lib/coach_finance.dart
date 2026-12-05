@@ -1,3 +1,5 @@
+import 'account_lifecycle.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -250,6 +252,7 @@ class _CoachFinancialProfileState extends State<CoachFinancialProfile> {
               ),
           ],
         ],
+        AccountDeletionRequestCard(api: widget.api),
       ],
     );
   }

@@ -1,3 +1,4 @@
+import { accountRequestPath, accountRequestRelay } from '../../../../../lib/account-request-relay';
 import { commissionPath, commissionRelay } from '../../../../../lib/commission-relay';
 import {attendancePolicyRelay} from '../../../../../lib/attendance-policy-relay';
 import {operationsCenterRelay} from '../../../../../lib/operations-center-relay';
@@ -52,6 +53,7 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (accountRequestPath(parts))return accountRequestRelay(request,parts);
   if (commissionPath(parts))return commissionRelay(request,parts);
   if (parts[0]==='attendance-policy')return attendancePolicyRelay(request,parts);
   if (parts[0]==='operations') return operationsCenterRelay(request,parts);

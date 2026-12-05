@@ -963,3 +963,26 @@ test('Admin commission forms preserve lost-response intent and record partial/fi
  const denied=await jar.req('/api/studio/v1/admin/commissions',{method:'POST',origin:'https://untrusted.invalid',csrf,headers:{'x-studio-actor':users.admin.id,'idempotency-key':randomUUID()},body:{}});assert.equal(denied.status,403);
  const count=await db.auditLog.count({where:{targetId:distribution.id,action:'COMMISSION_ASSIGNED'}});assert.equal(count,1);
 });
+
+test('Client requests deletion in Chrome and Admin acknowledges receipt without claiming erasure or changing account state',async()=>{
+ const client=new CookieJar(),admin=new CookieJar();await client.login(users.client.normalizedEmail,'198.51.100.95');await admin.login(users.admin.normalizedEmail,'198.51.100.96');
+ await withChrome(dashboardOrigin,'Account deletion request',async browser=>{
+  for(const[k,v]of client.map)await browser.setCookie(dashboardOrigin,`${k}=${v}`);await browser.go('/account-request');
+  await browser.until(`document.querySelector('input[type=checkbox]')&&!document.querySelector('input[type=checkbox]').matches(':disabled')`,'own account request confirmation');
+  await browser.evaluate(`(()=>{const check=document.querySelector('input[type=checkbox]');check.click();check.form.requestSubmit();})()`);
+  await browser.until(`document.body.textContent.includes('Your request is REQUESTED')`,'audited request receipt');
+  assert(await browser.evaluate(`document.body.textContent.includes('not completed deletion')`));
+ });
+ const own=await client.req('/api/studio/v1/me/account-deletion-request');assert.equal(own.status,200);assert.equal(own.body.processingEnabled,false);assert.equal(own.body.request.status,'REQUESTED');
+ assert.equal((await client.req('/api/studio/v1/admin/account-deletion-requests')).status,403);
+ assert.equal((await client.req('/api/studio/v1/me/account-deletion-request?userId='+users.coach.id)).status,400);
+ await withChrome(dashboardOrigin,'Admin account request acknowledgement',async browser=>{
+  for(const[k,v]of admin.map)await browser.setCookie(dashboardOrigin,`${k}=${v}`);await browser.go('/account-requests');
+  await browser.until(`document.querySelector('textarea[name=reason]')&&!document.querySelector('textarea[name=reason]').matches(':disabled')`,'Admin request acknowledgement');
+  await browser.evaluate(`(()=>{const field=document.querySelector('textarea[name=reason]');field.value='Private Admin processing-policy follow-up';field.form.requestSubmit();})()`);
+  await browser.until(`document.body.textContent.includes('ACKNOWLEDGED')&&!document.querySelector('textarea[name=reason]')`,'reasoned receipt acknowledgement');
+ });
+ const after=await client.req('/api/studio/v1/me/account-deletion-request');assert.equal(after.body.request.status,'ACKNOWLEDGED');assert(!JSON.stringify(after.body).includes('Private Admin'));assert.equal((await client.req('/api/studio/v1/me')).status,200);
+ assert.equal((await db.user.findUniqueOrThrow({where:{id:users.client.id}})).accountState,'ACTIVE');
+ assert.equal(await db.auditLog.count({where:{targetId:own.body.request.id,action:'ACCOUNT_DELETION_ACKNOWLEDGED'}}),1);
+});

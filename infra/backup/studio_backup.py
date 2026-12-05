@@ -259,6 +259,8 @@ def counts(env, snapshot=None):
         "SELECT 'commission_revisions' name,count(*) total FROM commission_private.distribution_revision UNION ALL "
         "SELECT 'commission_payments' name,count(*) total FROM commission_private.payment UNION ALL "
         "SELECT 'commission_reversals' name,count(*) total FROM commission_private.payment_reversal UNION ALL "
+        "SELECT 'account_deletion_requests' name,count(*) total FROM account_deletion_request UNION ALL "
+        "SELECT 'account_deletion_acknowledgements' name,count(*) total FROM account_deletion_acknowledgement UNION ALL "
         "SELECT 'audit' name,count(*) total FROM audit_log UNION ALL "
         "SELECT 'migrations' name,count(*) total FROM _prisma_migrations)x"
     )
@@ -534,7 +536,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
                     '-v',
                     'ON_ERROR_STOP=1',
                     '-c',
-                    "SELECT NOT has_schema_privilege('studio_api','commission_private','USAGE') AND NOT has_schema_privilege('studio_reporting','commission_private','USAGE') AND NOT has_schema_privilege('studio_worker','commission_private','USAGE') AND NOT has_function_privilege('studio_reporting','public.studio_commission_read(uuid,uuid,uuid,integer,uuid)','EXECUTE') AND NOT has_function_privilege('studio_worker','public.studio_commission_write(uuid,text,uuid,integer,jsonb,uuid,uuid)','EXECUTE') AND bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
+                    "SELECT NOT has_schema_privilege('studio_api','commission_private','USAGE') AND NOT has_schema_privilege('studio_reporting','commission_private','USAGE') AND NOT has_schema_privilege('studio_worker','commission_private','USAGE') AND NOT has_function_privilege('studio_reporting','public.studio_commission_read(uuid,uuid,uuid,integer,uuid)','EXECUTE') AND NOT has_function_privilege('studio_worker','public.studio_commission_write(uuid,text,uuid,integer,jsonb,uuid,uuid)','EXECUTE') AND bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('account_deletion_request'),('account_deletion_acknowledgement'),('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
                 ],
                 restored,
                 stdout=subprocess.PIPE,

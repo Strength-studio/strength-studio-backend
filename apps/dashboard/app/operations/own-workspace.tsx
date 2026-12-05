@@ -56,7 +56,7 @@ export function OwnWorkspace({ actor }: { actor: Actor }) {
           <section className="panel">
             <p>{profile.displayName}</p>
             <p>{profile.email}</p>
-            <p>Contact the studio to correct your profile.</p>
+            <p>Contact the studio to correct your profile.</p><a href="/account-request">Request account deletion</a>
           </section>
         )
       ) : clients.length ? (

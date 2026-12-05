@@ -45,6 +45,7 @@ export function CommissionWorkspace({ actor }: { actor: Actor }) {
     [selected, setSelected] = useState<Row>(),
     [filter, setFilter] = useState(""),
     [busy, setBusy] = useState(false),
+    [loaded, setLoaded] = useState(false),
     [notice, setNotice] = useState(""),
     [review, setReview] = useState<
       {
@@ -58,7 +59,7 @@ export function CommissionWorkspace({ actor }: { actor: Actor }) {
     >([]),
     [reviewNext, setReviewNext] = useState<string | null>(null),
     [reviewCoach, setReviewCoach] = useState("");
-  const disabled = busy || ops.busy || ops.pending;
+  const disabled = !loaded || busy || ops.busy || ops.pending;
   async function load(after?: string) {
     setBusy(true);
     try {
@@ -70,6 +71,7 @@ export function CommissionWorkspace({ actor }: { actor: Actor }) {
       const data = await ops.read("admin/commissions?" + q);
       setRows((old) => [...(after ? old : []), ...data.items]);
       setNext(data.nextCursor);
+      setLoaded(true);
     } catch (e) {
       ops.setMessage(
         e instanceof Error ? e.message : "Could not load commissions.",
@@ -247,6 +249,7 @@ export function CommissionWorkspace({ actor }: { actor: Actor }) {
       <a href="/attendance">Verified attendance review</a> ·{" "}
       <a href="/finance">Collection summaries</a>
       <h1>Manual Coach commissions</h1>
+      {!loaded && <p role="status">Loading commission records…</p>}
       <p>
         Admin determines amounts manually. Recording payment documents an actual
         payment performed outside the application. No formula or automatic
@@ -319,7 +322,7 @@ export function CommissionWorkspace({ actor }: { actor: Actor }) {
           void load();
         }}
       >
-        <fieldset disabled={disabled}>
+        <fieldset disabled={busy || ops.busy || ops.pending}>
           <label>
             Filter by Coach ID
             <input value={filter} onChange={(e) => setFilter(e.target.value)} />

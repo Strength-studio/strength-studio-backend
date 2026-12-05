@@ -538,6 +538,33 @@ class StudioApi extends ChangeNotifier {
     }
   }
 
+  Future<bool> registrationAvailable() async {
+    final response = await _send('auth/registration-policy');
+    if (response.statusCode != 200) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map || data['registrationEnabled'] is! bool) {
+      throw const ApiFailure('SERVER_UNAVAILABLE');
+    }
+    return data['registrationEnabled'] as bool;
+  }
+
+  Future<void> requestRegistration(String email, String displayName) async {
+    final response = await _send(
+      'auth/register',
+      method: 'POST',
+      body: jsonEncode({
+        'email': email.trim(),
+        'displayName': displayName.trim(),
+      }),
+    );
+    if (response.statusCode == 202) return;
+    if (response.statusCode == 400) throw const ApiFailure('INVALID_INPUT');
+    if (response.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+    throw const ApiFailure('SERVER_UNAVAILABLE');
+  }
+
   Future<void> requestRecovery(String email) async {
     final http.Response r;
     try {

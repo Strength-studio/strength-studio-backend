@@ -1,3 +1,5 @@
+import 'account_lifecycle.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -1020,6 +1022,7 @@ class _ClientProfileState extends State<ClientProfile> {
               },
             ),
             const SizedBox(height: StudioTokens.xl),
+            AccountDeletionRequestCard(api: widget.api),
             StudioSection(c.t('Account security', 'أمان الحساب')),
             Text(
               c.t(
