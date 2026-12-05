@@ -1,0 +1,14 @@
+# Play Console setup checklist
+
+All owner/store actions below remain **BLOCKED** pending studio account access, final values and separate upload authorization. No app/account/resource has been created in Play Console.
+
+- Confirm studio legal ownership, developer account type/verification, delegated least-privilege release access, developer contact and payment/billing ownership where relevant. Do not use another person's account or share credentials in chat.
+- Reserve final application ID and unique increasing versionCode. Select owner upload key/Play App Signing arrangement; secure independent backup/recovery and record certificate fingerprints.
+- Supply actual privacy policy, support URL/contact, external account-deletion URL and retention disclosures. In-app request/acknowledgement exists; actual erasure processing and policy remain unfinished. Do not describe request status as completed deletion or submit while this gate remains blocked.
+- Complete Data Safety, content rating, target audience, app access/reviewer instructions, category, countries/distribution, pricing and declarations from final native/provider behavior. No medical treatment or advertising claims are implied by this fitness app.
+- Provide restricted synthetic reviewer Client/Coach accounts and representative memberships/commissions/attendance through an authorized reviewed process. Never grant reviewer Admin access or include production/customer data in public listing.
+- Confirm account-specific internal/closed testing and production access requirements. [Google's policy for newer personal accounts](https://support.google.com/googleplay/android-developer/answer/14151465) requires at least 12 continuously opted-in testers for 14 days before applying for production access; whether that applies to the studio account is **NOT_TESTED**. Do not treat CI tests as opted-in testers.
+- Check [current target API requirements](https://developer.android.com/google/play/requirements/target-sdk) and [16 KiB page-size support](https://developer.android.com/guide/practices/page-sizes). Candidate targets API 36; static ELF/ZIP checks must pass and physical/runtime testing is separate.
+- Configure a testing track, upload only a separately authorized signed AAB, inspect Play pre-launch/policy reports, execute approved physical acceptance and resolve findings before requesting production review. Track creation, upload, publication and rollout have not been authorized here.
+
+Provider selection is deliberately open. No Firebase project, google-services.json, FCM SDK, native push permission/enrollment or APNs configuration is installed. Push is mandatory for public scope and remains BLOCKED. When a provider is selected, implement/requalify native permissions, token refresh/revocation, foreground/background/terminated delivery, privacy declarations and failure behavior before store acceptance.

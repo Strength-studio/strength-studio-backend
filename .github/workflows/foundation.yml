@@ -247,6 +247,17 @@ jobs:
       - run: python3 ../../scripts/ci/android_build.py -- flutter build apk --debug --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
       - run: python3 ../../scripts/ci/android_build.py -- flutter build apk --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
 
+      - run: python3 ../../scripts/ci/android_build.py -- flutter build appbundle --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
+      - name: Verify unsigned Android package, API 36 and 16 KiB native alignment
+        run: STUDIO_QUALIFICATION_API_ORIGIN=https://studio.example.invalid/api/v1/ python3 ../../scripts/release/package_android_qualification.py
+      - name: Preserve Android qualification artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-qualification-${{ github.sha }}
+          path: apps/mobile/build/android-qualification/
+          if-no-files-found: error
+          retention-days: 14
+
   ios-compile:
     runs-on: macos-15-intel
     timeout-minutes: 35
