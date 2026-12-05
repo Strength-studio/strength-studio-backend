@@ -297,6 +297,76 @@ const review = (
     role,
   );
 
+test("unconfigured charging remains pending and requires an explicit audited Admin treatment", async () => {
+  const initial = await ok(200, "/attendance-policy/configuration");
+  assert.equal(initial.id, null);
+  assert.deepEqual(initial.policy.minimumMinutes, {});
+  for (const outcome of ["NO_SHOW", "CANCELLED"]) {
+    const f = await fixture();
+    await submitPolicy(f, {
+      outcome,
+      actualStart: undefined,
+      actualEnd: undefined,
+      ...(outcome === "NO_SHOW"
+        ? { noShowConfirmed: true }
+        : {
+            cancellationReason: "Client requested",
+            cancellationInitiator: "CLIENT",
+          }),
+    });
+    const queue = await ok(
+      200,
+      "/attendance-policy/queue?sessionId=" + f.session.id,
+    );
+    assert(queue.items[0].failures.includes("CHARGING_POLICY_NOT_CONFIGURED"));
+    assert.equal(
+      (await req("/attendance-policy/verifications", f.selection)).body.code,
+      "ADMIN_EXCEPTION_REQUIRED",
+    );
+    assert.equal(await balance(f.membership.id), 2);
+    const verified = await verifyPolicy(f, {
+      exceptionReason: "Studio charging policy pending; explicit decision for this case",
+      treatment: "NO_CHARGE",
+    });
+    assert.equal(await balance(f.membership.id), 2);
+    const record = await db.attendanceVerification.findUnique({
+      where: { id: verified.reference },
+    });
+    assert.equal(record.details.treatment, "NO_CHARGE");
+    assert(record.details.exceptionReason);
+    assert(record.details.failures.includes("CHARGING_POLICY_NOT_CONFIGURED"));
+  }
+  // A request made before configuration must not inherit a later charging rule.
+  const pending = await fixture({ hoursAgo: -36 });
+  const change = await ok(201, `/client-workflows/bookings/${pending.booking.id}/changes`, {
+    kind: "CANCEL", reason: "Client requests cancellation before setup",
+  }, "CLIENT");
+  assert.equal(change.status, "PENDING");
+  assert.equal((await db.booking.findUnique({ where: { id: pending.booking.id } })).status, "CONFIRMED");
+  await ok(200, `/client-workflows/changes/${change.requestId}/decision`, {
+    decision: "APPROVED", reason: "Approved without inferring a charging rule",
+  });
+  assert.equal(await balance(pending.membership.id), 2);
+  await configure(pending, { cancellationCharge: "ALWAYS" });
+  await db.scheduledSession.update({
+    where: { id: pending.session.id },
+    data: { startsAt: new Date(Date.now() - 0.4 * 3600000), endsAt: new Date(Date.now() - 0.1 * 3600000) },
+  });
+  await submitPolicy(pending, {
+    outcome: "CANCELLED", actualStart: undefined, actualEnd: undefined,
+    cancellationReason: "Approved cancellation request", cancellationInitiator: "CLIENT",
+  });
+  assert.equal((await req("/attendance-policy/verifications", pending.selection)).body.code, "ADMIN_EXCEPTION_REQUIRED");
+  assert.equal(await balance(pending.membership.id), 2);
+  const verified = await verifyPolicy(pending, {
+    exceptionReason: "Explicit no-charge resolution of the unconfigured request",
+    treatment: "NO_CHARGE",
+  });
+  const record = await db.attendanceVerification.findUnique({ where: { id: verified.reference } });
+  assert(record.details.failures.includes("CHARGING_POLICY_NOT_CONFIGURED"));
+  assert.equal(await balance(pending.membership.id), 2);
+});
+
 test("four outcomes: required fields, optional notes, scheduled/actual times, snapshots and integer debits only after verification", async () => {
   for (const outcome of ["COMPLETED", "NO_SHOW", "CANCELLED", "COACH_ABSENT"]) {
     const f = await fixture();
@@ -1694,4 +1764,85 @@ test("an already confirmed batch resumes after a crash between verified debit an
     "BATCH_PREVIEW_EXPIRED",
   );
   assert.equal(await balance(expired.membership.id), 2);
+});
+
+test("disputes paginate FIFO across timestamp ties and scope cursor anchors to the current Client", async () => {
+  const own = await fixture(),
+    other = await fixture({ clientId: users.OTHER.id });
+  for (const f of [own, other]) {
+    await configure(f);
+    await submitPolicy(f);
+    await verifyPolicy(f);
+  }
+  const verified = await db.booking.findUnique({
+    where: { id: own.booking.id },
+  });
+  // Synthetic records deliberately reverse UUID order relative to submission time.
+  // Equal timestamps span the page boundary to exercise the id tie-breaker.
+  const ids = Array.from(
+    { length: 55 },
+    (_, i) => "ffffffff-ffff-4fff-8fff-" + (1000 - i).toString(16).padStart(12, "0"),
+  );
+  await db.attendanceDispute.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      bookingId: own.booking.id,
+      verificationId: verified.currentVerificationId,
+      clientId: users.CLIENT.id,
+      reason: "OTHER",
+      explanation: "FIFO pagination fixture",
+      createdAt: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 3) * 1000),
+      dueAt: new Date(Date.UTC(2026, 0, 3)),
+    })),
+  });
+  const expected = await db.attendanceDispute.findMany({
+    where: { clientId: users.CLIENT.id },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  for (const role of ["CLIENT", "ADMIN"]) {
+    const seen = [];
+    let after;
+    do {
+      const page = await ok(
+        200,
+        "/attendance-policy/disputes" + (after ? "?after=" + after : ""),
+        undefined,
+        role,
+      );
+      seen.push(...page.items.map((d) => d.id));
+      after = page.nextCursor;
+      assert(seen.length <= expected.length + 10, "pagination must terminate");
+    } while (after);
+    if (role === "CLIENT") assert.deepEqual(seen, expected.map((d) => d.id));
+    else
+      assert.deepEqual(
+        seen.filter((id) => ids.includes(id)),
+        expected.filter((d) => ids.includes(d.id)).map((d) => d.id),
+      );
+    assert.equal(new Set(seen).size, seen.length);
+  }
+  const otherBooking = await db.booking.findUnique({
+    where: { id: other.booking.id },
+  });
+  const foreign = await ok(
+    201,
+    "/attendance-policy/disputes",
+    {
+      bookingId: other.booking.id,
+      verificationId: otherBooking.currentVerificationId,
+      reason: "OTHER",
+      explanation: "Other Client private dispute",
+    },
+    "OTHER",
+  );
+  for (const id of [foreign.reference, randomUUID()]) {
+    const result = await req(
+      "/attendance-policy/disputes?after=" + id,
+      undefined,
+      "CLIENT",
+    );
+    assert.equal(result.status, 400);
+    assert.equal(result.body.code, "INVALID_ATTENDANCE_CURSOR");
+  }
 });

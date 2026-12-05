@@ -215,6 +215,56 @@ after(async () => {
   await owner?.$disconnect();
 });
 
+test('Admin explicitly configures per-type minima and charging while initial studio values remain pending', async () => {
+  const jar = new CookieJar();
+  await jar.login(users.admin.normalizedEmail, '198.51.100.29');
+  const types = Array.from({ length: 102 }, (_, i) => ({ id: randomUUID(), code: randomUUID().toUpperCase(), name: 'Configuration type ' + i, mode: 'GROUP' }));
+  await db.sessionType.createMany({ data: types });
+  await withChrome(dashboardOrigin, 'Attendance and cancellation policy', async browser => {
+    for (const [k,v] of jar.map) await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    await browser.go('/attendance');
+    await browser.until(`document.querySelector('select[name=noShowCharge]') && document.querySelectorAll('input[name^="min-"]').length === 102`, 'configuration loaded');
+    const initial = await browser.evaluate(`(() => {
+      const form = document.querySelector('select[name=noShowCharge]').form;
+      form.closest('details').open = true;
+      return {
+        pending: document.body.textContent.includes('Studio configuration is pending'),
+        notice: form.elements.namedItem('cancellationNoticeHours').value,
+        choices: ['noShowCharge','cancellationCharge','clientCancellation'].map(n => form.elements.namedItem(n).value),
+        minima: [...form.querySelectorAll('input[name^="min-"]')].map(el => el.value),
+        valid: form.checkValidity()
+      };
+    })()`);
+    assert.equal(initial.pending, true);
+    assert.equal(initial.notice, '');
+    assert.deepEqual(initial.choices, ['', '', '']);
+    assert.deepEqual(initial.minima, Array(102).fill(''));
+    assert.equal(initial.valid, false);
+    await browser.evaluate(`(() => {
+      const form = document.querySelector('select[name=noShowCharge]').form;
+      const set = (name, value) => { const el = form.elements.namedItem(name); el.value=value; el.dispatchEvent(new Event('change',{bubbles:true})); };
+      for (const id of ${JSON.stringify(types.map(t => t.id))}) set('min-' + id, '30');
+      set('min-${types[0].id}', '21'); set('min-${types[1].id}', '37');
+      set('noShowCharge','NO_CHARGE'); set('cancellationCharge','SHORT_NOTICE');
+      set('cancellationNoticeHours','12'); set('clientCancellation','DIRECT');
+      set('reason','Synthetic configuration acceptance; values are test fixtures');
+      form.requestSubmit(); return true;
+    })()`);
+    await browser.until(`document.body.textContent.includes('Saved.') && !document.body.textContent.includes('Studio configuration is pending')`, 'explicit configuration saved');
+    await browser.go('/attendance');
+    await browser.until(`document.querySelector('select[name=clientCancellation]')?.value === 'DIRECT'`, 'saved configuration restored');
+  });
+  const saved = await jar.req('/api/studio/v1/attendance-policy/configuration');
+  assert.equal(saved.status, 200);
+  assert(saved.body.id);
+  assert.equal(saved.body.policy.minimumMinutes[types[0].id], 21);
+  assert.equal(saved.body.policy.minimumMinutes[types[1].id], 37);
+  assert.equal(saved.body.policy.noShowCharge, false);
+  assert.equal(saved.body.policy.cancellationCharge, 'SHORT_NOTICE');
+  assert.equal(saved.body.policy.cancellationNoticeHours, 12);
+  assert.equal(saved.body.policy.clientCancellation, 'DIRECT');
+});
+
 test('ADV-04, ADV-05 & ADV-14: BFF relays preserve queue outcome, client attendanceOutcome, purchase settlementAdjustments & notification dismiss', async () => {
   const adminJar = new CookieJar();
   const adminCsrf = await adminJar.login(users.admin.normalizedEmail, '198.51.100.31');
