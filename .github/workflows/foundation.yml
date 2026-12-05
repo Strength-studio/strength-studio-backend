@@ -38,6 +38,7 @@ jobs:
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
       - run: python -m pip install -r infra/backup/requirements.txt
       - run: python -m unittest discover -s infra/backup
+      - run: python -m unittest discover -s scripts/ci
       - run: pnpm verify
       - name: Dashboard HTTP and Chrome regression
         run: |
@@ -213,8 +214,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: flutter build apk --debug --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
-      - run: flutter build apk --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
+          cache: gradle
+          cache-dependency-path: |
+            apps/mobile/android/**/*.gradle.kts
+            apps/mobile/android/gradle/wrapper/gradle-wrapper.properties
+            apps/mobile/pubspec.lock
+      - run: python3 ../../scripts/ci/android_build.py -- flutter build apk --debug --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
+      - run: python3 ../../scripts/ci/android_build.py -- flutter build apk --release --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
 
   ios-compile:
     runs-on: macos-15-intel
