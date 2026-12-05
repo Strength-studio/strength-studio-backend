@@ -8,7 +8,7 @@ const { staffPermissions, hasAction } = require('../dist/identity/permissions.js
 const { NotificationReplayDto } = require('../dist/notifications/notification.dto.js');
 const { SubmitAttendanceDto, ReaffirmAttendanceDto } = require('../dist/attendance/attendance.dto.js');
 
-test('F-17: staffPermissions exposes only the 7 effective Staff actions and rejects all dormant grants', () => {
+test('Staff permission registry includes approved delegation and rejects unsupported grants', () => {
   const effective = new Set([
     'payment.correction.request',
     'client.manage',
@@ -17,6 +17,10 @@ test('F-17: staffPermissions exposes only the 7 effective Staff actions and reje
     'audit.read',
     'payment.record',
     'attendance.verify',
+    'finance.read', 'installment.manage', 'payment.verify', 'payment.allocate', 'payment.authorize',
+    'membership.activate', 'membership.manage', 'schedule.read', 'schedule.manage',
+    'booking.read', 'booking.assist', 'booking.approve', 'booking.cancel.decide', 'attendance.read',
+    'refund.request', 'refund.decide', 'refund.execute', 'refund.reconcile',
   ]);
   assert.deepEqual(new Set(staffPermissions.keys()), effective);
 
@@ -24,7 +28,7 @@ test('F-17: staffPermissions exposes only the 7 effective Staff actions and reje
     v.toLowerCase().replaceAll('_', '.'),
   );
   const dormant = allEnumActions.filter((a) => !effective.has(a));
-  assert.ok(dormant.length >= 10, `Expected dormant permissions to be filtered, found ${dormant.length}`);
+  assert.ok(dormant.length >= 8, `Expected dormant permissions to be filtered, found ${dormant.length}`);
   for (const action of dormant) {
     assert.equal(staffPermissions.has(action), false, `Dormant grant ${action} must be rejected`);
   }

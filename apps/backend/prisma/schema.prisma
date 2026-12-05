@@ -39,6 +39,12 @@ enum StaffPermission {
   INSTALLMENT_MANAGE        @map("installment.manage")
   PAYMENT_RECORD            @map("payment.record")
   PAYMENT_VERIFY            @map("payment.verify")
+  PAYMENT_AUTHORIZE         @map("payment.authorize")
+  REFUND_REQUEST            @map("refund.request")
+  REFUND_DECIDE             @map("refund.decide")
+  REFUND_EXECUTE            @map("refund.execute")
+  REFUND_RECONCILE          @map("refund.reconcile")
+  MEMBERSHIP_MANAGE         @map("membership.manage")
   PAYMENT_ALLOCATE          @map("payment.allocate")
   MEMBERSHIP_ACTIVATE       @map("membership.activate")
   SCHEDULE_READ             @map("schedule.read")
@@ -266,6 +272,7 @@ model StaffGrant {
   permission  StaffPermission
   changedById String          @map("changed_by") @db.Uuid
   revokedAt   DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  approvedAt  DateTime?       @map("approved_at") @db.Timestamptz(6)
   staff       User            @relation("Staff", fields: [staffUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   changedBy   User            @relation("GrantActor", fields: [changedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
 

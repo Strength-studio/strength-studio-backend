@@ -77,6 +77,7 @@ export class MembershipActivationService {
         await tx.$queryRaw`SELECT id FROM membership WHERE purchase_id=${purchaseId}::uuid FOR UPDATE`;
         const membership=await tx.membership.findUnique({where:{purchaseId},select:{id:true,...projectionFields}});
         await this.sessions.authorize(tx, access, [action]);
+        if (dto.override === true) await this.sessions.authorize(tx, access, ['membership.activate_exception']);
 
         const purchase = await tx.purchase.findUniqueOrThrow({
           where: { id: purchaseId },

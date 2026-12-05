@@ -1,3 +1,4 @@
+import { canOperate } from '../../lib/staff-access';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
@@ -16,7 +17,7 @@ async function schedulingAccess() {
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return 'Scheduling is temporarily unavailable.';
-  if (account.role !== 'ADMIN') return 'Your account does not have access to Scheduling.';
+  if (!canOperate(account, 'schedule.read')) return 'Your account does not have access to Scheduling.';
   return account as { id: string };
 }
 

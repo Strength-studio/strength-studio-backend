@@ -231,7 +231,7 @@ test('client and coach cannot access another account; staff grants remain indepe
 });
 
 test('both activation routes and commission reads stay Admin-only even with a stored legacy grant', async () => {
-  await expectStatus(400, `/staff-grants/${users.staff.id}/membership.activate`, grantOptions(true));
+  // A stored legacy row without approvedAt remains ineffective after the upgrade.
   await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'MEMBERSHIP_ACTIVATE', changedById: users.admin.id,
   } });
@@ -743,7 +743,7 @@ test('payment, membership and scheduling migrations preserve historical records 
       normalizedEmail: 'upgrade-client@studio.example', role: Role.CLIENT, accountState: AccountState.ACTIVE,
       client: { create: { displayName: 'Upgrade fixture' } },
     } });
-    const type = await upgradeDb.sessionType.create({ data: { code: 'UPGRADE-SESSION', name: 'Original session', mode: 'GROUP' } });
+    const type = await legacySessionType(upgradeDb, { data: { code: 'UPGRADE-SESSION', name: 'Original session', mode: 'GROUP' } });
     const offer = await upgradeDb.package.create({ data: { code: 'UPGRADE-PACKAGE' } });
     const version = await upgradeDb.packageVersion.create({ data: {
       packageId: offer.id, version: 1, name: 'Original package', description: 'Original description', kind: 'SESSION',
@@ -802,17 +802,19 @@ test('payment, membership and scheduling migrations preserve historical records 
         body: JSON.stringify(payload),
       });
     }
-    const legacyPost = await upgradeRequester();
-    const paidAcceptance = await legacyPost(positivePricePath, paidBody, paidKey);
-    assert.equal(paidAcceptance.status, 201);
-    const { purchaseId: paidId } = await paidAcceptance.json();
+    // Seed exact historical issuance at its schema boundary. Current binaries require the complete current schema.
+    const [{terms:paidTerms}]=await upgradeDb.$queryRaw`SELECT purchase_terms_for_version(${paidVersion.id}::uuid) AS terms`;
+    const issued=await upgradeDb.purchase.create({data:{clientId:client.id,packageVersionId:paidVersion.id,type:'POSITIVE_PRICE',acceptedById:admin.id,acceptedAt,terms:paidTerms,acceptance:{create:{agreementMethod:paidBody.agreementMethod,agreementEvidence:paidBody.agreementEvidence,purpose:paidBody.purpose}}},select:{id:true,acceptance:{select:{id:true}}}});
+    const paidId=issued.id;
+    await upgradeDb.auditLog.create({data:{actorId:admin.id,action:'PURCHASE_ACCEPTED_RECORDED',targetType:'PURCHASE',targetId:paidId,requestId:randomUUID(),redactedDetails:{packageVersionId:paidVersion.id,agreementMethod:paidBody.agreementMethod,acceptanceId:issued.acceptance.id}}});
+    await upgradeDb.idempotencyKey.create({data:{actorId:admin.id,operation:positivePriceOperation,key:paidKey,requestDigest:digest(JSON.stringify([client.id,paidOffer.id,paidVersion.id,paidBody.agreementMethod,paidBody.agreementEvidence,paidBody.purpose])),expiresAt:new Date(Date.now()+600000),resultStatus:201,resultReference:paidId}});
     const paidPurchase = () => upgradeDb.purchase.findUniqueOrThrow({
       where: { id: paidId }, include: { acceptance: true, membership: { select: { id: true } } },
     });
     const paidBefore = await paidPurchase();
     const paidAudit = await upgradeDb.auditLog.findFirstOrThrow({ where: { targetType: 'PURCHASE', targetId: paidId } });
     const paidRetry = await upgradeDb.idempotencyKey.findFirstOrThrow({ where: { operation: positivePriceOperation, key: paidKey } });
-    await upgradeApp.close();
+    await upgradeApp?.close();
     upgradeApp = undefined;
 
     const recordingMigration = '20261112000600_payment_recording';
@@ -1343,7 +1345,6 @@ test('verification denies unauthenticated users and all non-Admin roles includin
   const original = await recordPaymentForVerification();
   const path = verifyPaymentPath(original.id);
   const grantPath = `/staff-grants/${users.staff.id}`;
-  assert.equal((await expectStatus(400, grantPath + '/payment.verify', grantOptions(true))).code, 'INVALID_STAFF_PERMISSION');
   await expectStatus(204, grantPath + '/payment.record', grantOptions(true));
   const legacyGrant = await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'PAYMENT_VERIFY', changedById: users.admin.id,
@@ -1530,7 +1531,6 @@ test('allocation is denied to non-Admins even with recording and legacy allocati
   const { purchaseId } = await allocationPurchase();
   const path = allocationPath(payment.id);
   const grantPath = `/staff-grants/${users.staff.id}`;
-  assert.equal((await expectStatus(400, grantPath + '/payment.allocate', grantOptions(true))).code, 'INVALID_STAFF_PERMISSION');
   await expectStatus(204, grantPath + '/payment.record', grantOptions(true));
   const legacy = await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'PAYMENT_ALLOCATE', changedById: users.admin.id,
@@ -1777,10 +1777,6 @@ test('purchase funding validates IDs and denies non-Admins including Staff with 
   const grants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
   try {
     for (const [grant, perm] of grants) {
-      assert.equal(
-        (await expectStatus(400, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true))).code,
-        'INVALID_STAFF_PERMISSION',
-      );
       await migrator.staffGrant.upsert({
         where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
         create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
@@ -1943,10 +1939,6 @@ test('membership activation denies unauthenticated, Staff with grants, Coach, an
   await expectStatus(204, `/staff-grants/${users.staff.id}/payment.record`, grantOptions(true));
   const dormantGrants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
   for (const [grant, perm] of dormantGrants) {
-    assert.equal(
-      (await expectStatus(400, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true))).code,
-      'INVALID_STAFF_PERMISSION',
-    );
     await migrator.staffGrant.upsert({
       where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
       create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
@@ -2121,10 +2113,6 @@ test('scheduling authorization scopes Coaches to themselves and denies Staff eve
   assert(!coaches.some(row => row.id === users.client.id));
 
   for (const [permission, perm] of [['schedule.read', 'SCHEDULE_READ'], ['schedule.manage', 'SCHEDULE_MANAGE']]) {
-    assert.equal(
-      (await expectStatus(400, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(true))).code,
-      'INVALID_STAFF_PERMISSION',
-    );
     await migrator.staffGrant.upsert({
       where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
       create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
@@ -2367,11 +2355,6 @@ test('booking routes require Admin even with stored Staff grants and validate ex
   const other = await fixture.membership('other');
   const data = bookingInput(session, membership);
   const permissions = ['BOOKING_READ', 'BOOKING_ASSIST', 'BOOKING_APPROVE', 'BOOKING_CANCEL_DECIDE'];
-  for (const permission of permissions) {
-    const name = permission.toLowerCase().replaceAll('_', '.');
-    assert.equal((await expectStatus(400, '/staff-grants/' + users.staff.id + '/' + name, grantOptions(true))).code,
-      'INVALID_STAFF_PERMISSION');
-  }
   await migrator.staffGrant.createMany({ data: permissions.map(permission => ({
     staffUserId: users.staff.id, changedById: users.admin.id, permission,
   })) });
@@ -2803,7 +2786,7 @@ test('booking migration upgrades the accepted scheduling baseline and preserves 
       displayName: 'Upgrade Coach', user: { create: { normalizedEmail: 'upgrade-booking-coach@studio.example',
         role: 'COACH', accountState: 'ACTIVE' } },
     } });
-    const type = await db.sessionType.create({ data: { code: 'UPGRADE-BOOKING', name: 'Historical session type', mode: 'GROUP' } });
+    const type = await legacySessionType(db, { data: { code: 'UPGRADE-BOOKING', name: 'Historical session type', mode: 'GROUP' } });
     const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(scheduleDate());
     const session = await db.scheduledSession.create({ data: {
@@ -2883,8 +2866,6 @@ test('attendance reads only the scoped roster and refuses Admin, Staff, Client a
     create: { staffUserId: users.staff.id, permission: 'ATTENDANCE_READ', changedById: users.admin.id },
     update: { revokedAt: null },
   });
-  assert.equal((await expectStatus(400, '/staff-grants/' + users.staff.id + '/attendance.read', grantOptions(true))).code,
-    'INVALID_STAFF_PERMISSION');
   for (const actor of [sessions.admin, sessions.staff, sessions.client]) {
     await expectStatus(403, f.path, f.submit(undefined, { access: actor.accessToken }));
     if (actor !== sessions.admin) await expectStatus(403, attendancePath(f.session), { access: actor.accessToken });
@@ -3381,7 +3362,7 @@ test('return migration upgrades the merged attendance baseline without changing 
     const coach = await db.coachProfile.create({ data: { displayName: 'Upgrade coach', user: { create: {
       normalizedEmail: 'attendance-upgrade-coach@example.invalid', role: 'COACH', accountState: 'ACTIVE',
     } } } });
-    const type = await db.sessionType.create({ data: { code: 'ATTENDANCE-UPGRADE', name: 'Upgrade attendance', mode: 'GROUP' } });
+    const type = await legacySessionType(db, { data: { code: 'ATTENDANCE-UPGRADE', name: 'Upgrade attendance', mode: 'GROUP' } });
     const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(Date.now() - 3600_000);
     const session = await db.scheduledSession.create({ data: {
@@ -3808,4 +3789,33 @@ test('Next.js BFF keeps tokens server-side and enforces origin, CSRF, rotation a
     if (processHandle.exitCode === null) processHandle.kill('SIGTERM');
     await exited;
   }
+});
+
+// Historical upgrade fixtures run before metadata columns exist. Insert only the original columns.
+async function legacySessionType(database, {data}) {
+ const [row]=await database.$queryRaw`INSERT INTO session_type(code,name,mode) VALUES(${data.code},${data.name},${data.mode}::session_type_mode) RETURNING id,created_at AS "createdAt",code,name,mode,archived_at AS "archivedAt"`;
+ return row;
+}
+
+
+test('explicit Staff booking delegation preserves audit attribution and schedule cancellation can safely reject pending changes',async()=>{
+ const f=await bookingFixture(), session=await f.session(), membership=await f.membership();
+ const grants=['booking.read','booking.assist','booking.approve','booking.cancel.decide'];
+ for(const a of grants)await expectStatus(204,`/staff-grants/${users.staff.id}/${a}`,grantOptions(true));
+ const write=body=>({...adminWrite(body),access:sessions.staff.accessToken});
+ const {bookingId}=await expectStatus(201,'/bookings',write(bookingInput(session,membership)));
+ await expectStatus(204,bookingDecision(bookingId,'approve'),write({}));
+ await expectStatus(204,bookingDecision(bookingId,'cancel'),write({reason:'Delegated cancellation'}));
+ const event=await migrator.auditLog.findFirstOrThrow({where:{targetId:bookingId,action:'BOOKING_CANCELLED'}});
+ assert.equal(event.redactedDetails.actorRole,'STAFF');
+ assert.equal(await migrator.entitlementEntry.count({where:{membershipId:membership.id,kind:'CONSUMPTION'}}),0);
+ const next=await f.session({startsAt:new Date(+session.startsAt+7200000),endsAt:new Date(+session.endsAt+7200000)});
+ const id=await createBooking(next,membership);await expectStatus(204,bookingDecision(id,'approve'),adminWrite({}));
+ const changeId=randomUUID();const audit=await migrator.auditLog.create({data:{actorId:users.client.id,action:'BOOKING_CHANGE_REQUESTED',targetType:'BOOKING_CHANGE_REQUEST',targetId:changeId,requestId:randomUUID(),redactedDetails:{}}});
+ await migrator.bookingChangeRequest.create({data:{id:changeId,bookingId:id,clientId:users.client.id,kind:'CANCEL',reason:'Pending Client request',auditId:audit.id}});
+ for(const a of grants)await expectStatus(204,`/staff-grants/${users.staff.id}/${a}`,grantOptions(false));
+ await expectStatus(204,`/staff-grants/${users.staff.id}/schedule.manage`,grantOptions(true));
+ await expectStatus(204,'/scheduling/sessions/'+next.id+'/cancel',write({expectedRevision:next.revision,reason:'Authorized schedule cancellation'}));
+ assert.equal((await migrator.bookingChangeDecision.findUniqueOrThrow({where:{requestId:changeId}})).decision,'REJECTED');
+ await expectStatus(204,`/staff-grants/${users.staff.id}/schedule.manage`,grantOptions(false));
 });

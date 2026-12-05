@@ -114,7 +114,7 @@ async function fixture(
   fixtureDb = db,
 ) {
   const db = fixtureDb;
-  const type = await db.sessionType.create({
+  const type = await legacySessionType(db, {
     data: {
       code: randomUUID().toUpperCase(),
       name: 'Entitlement service',
@@ -812,3 +812,9 @@ test('default configuration keeps verification closed even with existing submitt
   assert.equal(result.code, 'WORKFLOW_NOT_ENABLED');
   assert.equal(await balance(f.membership.id), 2);
 });
+
+// Historical upgrade fixtures run before metadata columns exist. Insert only the original columns.
+async function legacySessionType(database, {data}) {
+ const [row]=await database.$queryRaw`INSERT INTO session_type(code,name,mode) VALUES(${data.code},${data.name},${data.mode}::session_type_mode) RETURNING id,created_at AS "createdAt",code,name,mode,archived_at AS "archivedAt"`;
+ return row;
+}

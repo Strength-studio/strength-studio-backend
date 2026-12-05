@@ -1,3 +1,4 @@
+import { canOperate } from '../../lib/staff-access';
 import { cookies, headers } from "next/headers";
 import { accessCookie, api, forwardedClientIp } from "../../lib/session";
 import { FinancialWorkspace } from "./workspace";
@@ -8,13 +9,7 @@ export default async function Page() {
     ? await api("me", "GET", { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null)
     : null;
   const actor = response?.ok ? await response.json() : null;
-  const canAccess =
-    actor &&
-    (actor.role === "ADMIN" ||
-      actor.role === "CLIENT" ||
-      (actor.role === "STAFF" &&
-        Array.isArray(actor.permissions) &&
-        actor.permissions.includes("payment.correction.request")));
+  const canAccess = actor && (actor.role === 'CLIENT' || ['finance.read','payment.correction.request'].some(a => canOperate(actor,a)));
   if (!canAccess)
     return (
       <main>

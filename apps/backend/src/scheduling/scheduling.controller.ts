@@ -24,12 +24,12 @@ export class SchedulingController {
   constructor(private readonly scheduling: SchedulingService) {}
 
   @Get('settings') @RequireAction('schedule.read')
-  @ApiOperation({ summary: 'List scheduling settings for active session types (Admin only)' })
+  @ApiOperation({ summary: 'List scheduling settings for active session types (Admin or explicitly authorized Staff)' })
   @ApiOkResponse({ type: [SchedulingSettingsViewDto] })
   settings() { return this.scheduling.settings(); }
 
   @Patch('settings/:sessionTypeId') @ScheduleWrite() @HttpCode(204)
-  @ApiOperation({ summary: 'Set scheduling defaults for a session type (Admin only)' })
+  @ApiOperation({ summary: 'Set scheduling defaults for a session type (Admin or explicitly authorized Staff)' })
   @ApiParam({ name: 'sessionTypeId', schema: { type: 'string', format: 'uuid' } })
   @ApiNoContentResponse()
   setSettings(@Param('sessionTypeId', ParseUUIDPipe) id: string, @Body() dto: SchedulingSettingsDto,
@@ -38,12 +38,12 @@ export class SchedulingController {
   }
 
   @Get('coaches') @RequireAction('schedule.read')
-  @ApiOperation({ summary: 'List eligible coaches (Admin only)' })
+  @ApiOperation({ summary: 'List eligible coaches (Admin or explicitly authorized Staff)' })
   @ApiOkResponse({ type: [EligibleCoachDto] })
   coaches() { return this.scheduling.coaches(); }
 
   @Get('sessions') @RequireAction('schedule.read')
-  @ApiOperation({ summary: 'List scheduled sessions by time window and optional coach (Admin only)' })
+  @ApiOperation({ summary: 'List scheduled sessions by time window and optional coach (Admin or explicitly authorized Staff)' })
   @ApiOkResponse({ type: SchedulePageDto })
   @ApiBadRequestResponse({ description: 'Invalid date range, coach, limit, or cursor' })
   list(@Query() query: ScheduleQueryDto) { return this.scheduling.list(query, query.coachId); }
@@ -57,14 +57,14 @@ export class SchedulingController {
   }
 
   @Post('sessions') @ScheduleWrite()
-  @ApiOperation({ summary: 'Schedule a session and assign a coach (Admin only)' })
+  @ApiOperation({ summary: 'Schedule a session and assign a coach (Admin or explicitly authorized Staff)' })
   @ApiCreatedResponse({ type: ScheduledSessionCreatedDto })
   create(@Body() dto: CreateScheduledSessionDto, @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
     return this.scheduling.create(context(req, key), dto);
   }
 
   @Patch('sessions/:sessionId') @ScheduleWrite() @HttpCode(204)
-  @ApiOperation({ summary: 'Move or reassign an upcoming session (Admin only)' })
+  @ApiOperation({ summary: 'Move or reassign an upcoming session (Admin or explicitly authorized Staff)' })
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
   @ApiNoContentResponse()
   edit(@Param('sessionId', ParseUUIDPipe) id: string, @Body() dto: EditScheduledSessionDto,
@@ -73,7 +73,7 @@ export class SchedulingController {
   }
 
   @Post('sessions/:sessionId/cancel') @ScheduleWrite() @HttpCode(204)
-  @ApiOperation({ summary: 'Cancel an upcoming session with a reason (Admin only)' })
+  @ApiOperation({ summary: 'Cancel an upcoming session with a reason (Admin or explicitly authorized Staff)' })
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
   @ApiNoContentResponse()
   cancel(@Param('sessionId', ParseUUIDPipe) id: string, @Body() dto: CancelScheduledSessionDto,

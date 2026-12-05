@@ -403,7 +403,7 @@ export class ClientWorkflows {
           reason: d.reason,
           redactedDetails: {
             decision: d.decision,
-            actorRole:'ADMIN',permission:'booking.approve',bookingId:row.id,oldStatus:row.status,newStatus:d.decision==='APPROVED'?'CANCELLED':row.status,policySnapshot:request.policySnapshot??null,entitlementTreatment:'REQUIRES_ATTENDANCE_VERIFICATION',
+            actorRole:(await tx.user.findUniqueOrThrow({where:{id:ctx.access.userId},select:{role:true}})).role,permission:'booking.approve',bookingId:row.id,oldStatus:row.status,newStatus:d.decision==='APPROVED'?'CANCELLED':row.status,policySnapshot:request.policySnapshot??null,entitlementTreatment:'REQUIRES_ATTENDANCE_VERIFICATION',
             ...(replacementBookingId ? { replacementBookingId } : {}),
           },
         });

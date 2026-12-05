@@ -1,4 +1,5 @@
 "use client";
+import { canOperate } from "../../lib/staff-access";
 import { useEffect, useState } from "react";
 import { Actor, useOperations } from "../operations/workspace";
 type Row = Record<string, any>;
@@ -119,7 +120,7 @@ function ActionForm({
 export function FinancialWorkspace({ actor }: { actor: Actor }) {
   const ops = useOperations(actor),
     admin = actor.role === "ADMIN",
-    staff = actor.role === "STAFF";
+    staff = actor.role === "STAFF" && !canOperate(actor,"finance.read");
   const [tab, setTab] = useState("payments"),
     [clientId, setClientId] = useState(""),
     [rows, setRows] = useState<Row[]>([]),
@@ -380,7 +381,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
             <section key={selected.id}>
               <h2>Selected {title(tab)}</h2>
               <Evidence data={selected} />
-              {admin && tab === "payments" && (
+              {canOperate(actor,"payment.authorize") && tab === "payments" && (
                 <>
                   {!selected.authorized &&
                     form(
@@ -394,7 +395,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
                       ],
                       "payments/" + selected.id + "/authorize",
                     )}
-                  {selected.authorized &&
+                  {admin && selected.authorized &&
                     form(
                       "Convert selected unapplied payment to credit",
                       [amount, reason],
@@ -466,9 +467,9 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
               )}
               {tab === "refunds" && (
                 <>
-                  {admin && (
+                  {(admin || actor.role === "STAFF") && (
                     <>
-                      {selected.status === "REQUESTED" &&
+                      {canOperate(actor,"refund.decide") && selected.status === "REQUESTED" &&
                         form(
                           "Decide refund reservation",
                           [
@@ -483,7 +484,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
                           ],
                           "finance/refunds/" + selected.id + "/decision",
                         )}
-                      {selected.status === "APPROVED" &&
+                      {canOperate(actor,"refund.execute") && selected.status === "APPROVED" &&
                         form(
                           "Claim external payout execution",
                           [
@@ -502,7 +503,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
                           ],
                           "finance/refunds/" + selected.id + "/execution",
                         )}
-                      {["APPROVED", "EXECUTION_CLAIMED", "UNCERTAIN"].includes(
+                      {canOperate(actor,"refund.reconcile") && ["APPROVED", "EXECUTION_CLAIMED", "UNCERTAIN"].includes(
                         selected.status,
                       ) &&
                         form(
@@ -539,7 +540,7 @@ export function FinancialWorkspace({ actor }: { actor: Actor }) {
                           ],
                           "finance/refunds/" + selected.id + "/resolution",
                         )}
-                      {["PAID", "PARTIAL"].includes(selected.status) &&
+                      {canOperate(actor,"refund.reconcile") && ["PAID", "PARTIAL"].includes(selected.status) &&
                         form(
                           "Record returned payout cash",
                           [

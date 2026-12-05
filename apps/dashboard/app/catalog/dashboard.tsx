@@ -298,9 +298,14 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
         {admin && <a href="/team"><Icon name="users" /> Team and assignments</a>}
         <a href="/notifications"><Icon name="file" /> Notifications</a>
         {admin && <><a href="/operations-center"><Icon name="file" /> Operations center</a><a href="/attendance"><Icon name="file" /> Attendance</a><a href="/bookings"><Icon name="file" /> Bookings</a><a href="/booking-workflows"><Icon name="file" /> Booking change review</a><a href="/entitlements"><Icon name="file" /> Session entitlements</a><a href="/finance"><Icon name="file" /> Receivables and installments</a><a href="/financial-integrity"><Icon name="file" /> Credit, refunds and reconciliation</a></>}
+        {!admin && account.permissions?.includes('FINANCE_READ') && <a href="/finance">Receivables and installments</a>}
+        {!admin && account.permissions?.some(p=>['MEMBERSHIP_MANAGE','MEMBERSHIP_ACTIVATE'].includes(p)) && <a href="/memberships">Memberships</a>}
+        {!admin && account.permissions?.includes('SCHEDULE_READ') && <a href="/scheduling">Scheduling</a>}
+        {!admin && account.permissions?.includes('BOOKING_READ') && <a href="/bookings">Booking management</a>}
+        {!admin && account.permissions?.includes('BOOKING_APPROVE') && <a href="/booking-workflows">Booking change review</a>}
         {!admin&&account.permissions?.includes('ATTENDANCE_VERIFY')&&<a href="/attendance"><Icon name="file"/> Attendance</a>}
         {!admin && account.permissions?.includes('PAYMENT_RECORD') && <a href="/commercial"><Icon name="file" /> Record payment</a>}
-        {!admin && account.permissions?.includes('PAYMENT_CORRECTION_REQUEST') && <a href="/financial-integrity"><Icon name="file" /> Payment corrections</a>}
+        {!admin && account.permissions?.some(p => ['PAYMENT_CORRECTION_REQUEST','FINANCE_READ'].includes(p)) && <a href="/financial-integrity"><Icon name="file" /> Payment corrections</a>}
         {admin && <a href="/memberships"><Icon name="file" /> Memberships</a>}
         {admin && <a href="/commercial"><Icon name="file" /> Purchase operations</a>}
         {admin && <a href="/scheduling"><Icon name="file" /> Scheduling</a>}

@@ -1,3 +1,4 @@
+import { canOperate } from '../../lib/staff-access';
 import { cookies, headers } from 'next/headers';
 import { accessCookie, api, forwardedClientIp } from '../../lib/session';
 import { BookingWorkflowWorkspace } from './workspace';
@@ -8,7 +9,7 @@ export default async function Page() {
       ? await api('me', 'GET', { token, forwardedFor: forwardedClientIp({ headers: await headers() }) }).catch(() => null)
       : null,
     actor = response?.ok ? await response.json() : null;
-  return actor && ['ADMIN', 'CLIENT'].includes(actor.role) ? (
+  return actor && (actor.role === 'CLIENT' || canOperate(actor, 'booking.approve')) ? (
     <BookingWorkflowWorkspace key={actor.id} actor={actor} />
   ) : (
     <main>

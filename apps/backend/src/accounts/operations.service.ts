@@ -1,3 +1,4 @@
+import { effectiveGrantWhere } from '../identity/permissions';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, Prisma } from '@prisma/client';
 import { AccessContext, Sessions } from '../identity/session.service';
@@ -24,7 +25,7 @@ const teamFields = {
   emailVerifiedAt: true,
   staff: { select: { displayName: true } },
   coach: { select: { displayName: true } },
-  grants: { where: { revokedAt: null }, select: { permission: true } },
+  grants: { where: effectiveGrantWhere, select: { permission: true } },
 } satisfies Prisma.UserSelect;
 const assignmentFields = {
   id: true,

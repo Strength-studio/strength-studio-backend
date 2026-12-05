@@ -782,7 +782,7 @@ test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollba
   assert.equal(settledKeyAfter.resultStatus, settledKeyBefore.resultStatus);
   assert.equal(settledKeyAfter.resultReference, settledKeyBefore.resultReference);
 
-  // 2. ADV-12: Seed legacy dormant grant + effective grant -> /me hides dormant, enabling dormant returns 400, revoking dormant returns 204!
+  // 2. ADV-12: Seed legacy dormant grant + effective grant -> /me hides dormant, explicit approval enables the supported action, revoking dormant returns 204!
   await req(`/staff-grants/${users.staff.id}/payment.record`, {
     method: 'PUT', access: tokens.admin.accessToken, key: randomUUID(), body: { enabled: true },
   });
@@ -803,8 +803,10 @@ test('ADV-11 & ADV-12: Monotonic triggers block studio_api security-state rollba
   const grantDormant = await req(`/staff-grants/${users.staff.id}/booking.approve`, {
     method: 'PUT', access: tokens.admin.accessToken, key: randomUUID(), body: { enabled: true },
   });
-  assert.equal(grantDormant.status, 400);
-  assert.equal(grantDormant.body.code, 'INVALID_STAFF_PERMISSION');
+  assert.equal(grantDormant.status, 204);
+  const approvedMe = await req('/me', {access:tokens.staff.accessToken});
+  assert(approvedMe.body.permissions.includes('BOOKING_APPROVE'));
+  assert((await db.staffGrant.findUniqueOrThrow({where:{staffUserId_permission:{staffUserId:users.staff.id,permission:'BOOKING_APPROVE'}}})).approvedAt);
 
   const revokeDormant = await req(`/staff-grants/${users.staff.id}/booking.approve`, {
     method: 'PUT', access: tokens.admin.accessToken, key: randomUUID(), body: { enabled: false },

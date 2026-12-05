@@ -912,3 +912,25 @@ test('Admin edits session-type metadata in Chrome with immutable lost-response r
   const events = await db.auditLog.findMany({ where: { targetId: id, action: 'CATALOG_REFERENCE_CHANGED' } });
   assert.equal(events.filter(e => e.redactedDetails.operation === 'edited').length, 1);
 });
+
+test('Admin BFF delegates Staff financial reads explicitly; Chrome shows permitted workspace and revocation removes authority', async () => {
+  const adminJar=new CookieJar(), staffJar=new CookieJar();
+  const adminCsrf=await adminJar.login(users.admin.normalizedEmail,'198.51.100.91');
+  const staffCsrf=await staffJar.login(users.staffGranted.normalizedEmail,'198.51.100.92');
+  const path='/api/studio/v1/staff-grants/'+users.staffGranted.id+'/finance.read';
+  const change=(enabled)=>adminJar.req(path,{method:'PUT',origin:dashboardOrigin,csrf:adminCsrf,headers:{'x-studio-actor':users.admin.id,'idempotency-key':randomUUID()},body:{enabled}});
+  assert.equal((await staffJar.req('/api/studio/v1/finance/purchases')).status,403);
+  assert.equal((await staffJar.req(path,{method:'PUT',origin:dashboardOrigin,csrf:staffCsrf,headers:{'x-studio-actor':users.staffGranted.id,'idempotency-key':randomUUID()},body:{enabled:true}})).status,403);
+  assert.equal((await change(true)).status,204);
+  try {
+    assert.equal((await staffJar.req('/api/studio/v1/finance/purchases')).status,200);
+    await withChrome(dashboardOrigin,'Delegated Staff financial workspace',async browser=>{
+      for(const [k,v] of staffJar.map)await browser.setCookie(dashboardOrigin,`${k}=${v}`);
+      await browser.go('/finance');
+      await browser.until(`document.body.textContent.includes('Receivables and installments')`, 'Staff receivables workspace');
+      assert.equal(await browser.evaluate(`document.body.textContent.includes('Admin access required')`),false);
+    });
+    assert.equal((await staffJar.req('/api/studio/v1/admin/commissions')).status,404);
+  } finally { assert.equal((await change(false)).status,204); }
+  assert.equal((await staffJar.req('/api/studio/v1/finance/purchases')).status,403);
+});

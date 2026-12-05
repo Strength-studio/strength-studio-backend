@@ -1,4 +1,4 @@
-import { Role, StaffPermission } from "@prisma/client";
+import { Prisma, Role, StaffPermission } from "@prisma/client";
 
 export type Action = "operations.read" | "operations.export" | "booking.request" | "notification.manage"
   | "payment.authorize"
@@ -49,7 +49,7 @@ export type Action = "operations.read" | "operations.export" | "booking.request"
   | "attendance.return"
   | "attendance.reaffirm";
 
-const staffActions = new Set<Action>([
+export const legacyStaffActions = [
   "attendance.verify",
   "payment.correction.request",
   "client.manage",
@@ -57,7 +57,19 @@ const staffActions = new Set<Action>([
   "catalog.manage",
   "audit.read",
   "payment.record",
-]);
+] as const;
+const delegatedStaffActions = [
+  "finance.read", "installment.manage", "payment.verify", "payment.allocate", "payment.authorize",
+  "membership.activate", "membership.manage", "schedule.read", "schedule.manage",
+  "booking.read", "booking.assist", "booking.approve", "booking.cancel.decide", "attendance.read",
+  "refund.request", "refund.decide", "refund.execute", "refund.reconcile",
+] as const;
+const staffActions = new Set<Action>([...legacyStaffActions, ...delegatedStaffActions]);
+const legacyPermissions = legacyStaffActions.map(a => a.toUpperCase().replaceAll(".", "_") as StaffPermission);
+// Existing dormant rows never gain authority through an upgrade. New actions require explicit Admin reapproval.
+export const effectiveGrantWhere = { revokedAt: null, OR: [
+  { permission: { in: legacyPermissions } }, { approvedAt: { not: null } },
+] } satisfies Prisma.StaffGrantWhereInput;
 
 // F-17: Reject all dormant/unimplemented Staff grants; only effective staffActions are assignable.
 export const allStaffPermissions = new Map<string, StaffPermission>(
@@ -149,7 +161,7 @@ export function hasAction(
       action === "finance.read" ||
       action === "refund.request"
     );
-  if (role === Role.STAFF && ["attendance.read", "attendance.return"].includes(action)) return grants.includes(StaffPermission.ATTENDANCE_VERIFY);
+  if (role === Role.STAFF && ["attendance.read", "attendance.return"].includes(action) && grants.includes(StaffPermission.ATTENDANCE_VERIFY)) return true;
   if (role !== Role.STAFF || !staffActions.has(action)) return false;
   const permission = staffPermissions.get(action);
   return permission !== undefined && grants.includes(permission);

@@ -1,3 +1,4 @@
+import { canOperate } from '../../lib/staff-access';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
@@ -26,7 +27,7 @@ export default async function BookingPage({ searchParams }: {
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return entry('Booking management is temporarily unavailable.');
-  if (account.role !== 'ADMIN') return entry('Your account does not have access to Booking management.');
+  if (!canOperate(account, 'booking.read')) return entry('Your account does not have access to Booking management.');
   const { scheduledSessionId } = await searchParams;
   const initialSession = typeof scheduledSessionId === 'string' && bookingId.test(scheduledSessionId)
     ? scheduledSessionId.toLowerCase() : '';

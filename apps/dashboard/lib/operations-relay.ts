@@ -1,3 +1,4 @@
+import { canOperate } from './staff-access';
 import { NextRequest, NextResponse } from 'next/server';
 import { catalogBody } from './catalog-relay';
 import {
@@ -17,7 +18,10 @@ const effective = [
   'catalog.manage',
   'audit.read',
   'payment.record',
-  'payment.correction.request',
+  'payment.correction.request', 'attendance.verify',
+  'finance.read','installment.manage','payment.verify','payment.allocate','payment.authorize',
+  'membership.activate','membership.manage','schedule.read','schedule.manage','booking.read','booking.assist',
+  'booking.approve','booking.cancel.decide','attendance.read','refund.request','refund.decide','refund.execute','refund.reconcile',
 ];
 export function operationsPath(p: string[]) {
   return (
@@ -120,7 +124,7 @@ export async function operationsRelay(request: NextRequest, p: string[]) {
           },
           identity.status === 401 ? 401 : identity.status === 429 ? 429 : 503,
         );
-      if (identity.actor.role !== 'ADMIN')
+      if (identity.actor.role !== 'ADMIN' && !(p[0] === 'memberships' && canOperate(identity.actor,'membership.manage')))
         return reply({ code: 'FORBIDDEN' }, 403);
       if (request.headers.get('x-studio-actor') !== identity.actor.id)
         return reply({ code: 'FORBIDDEN' }, 403);

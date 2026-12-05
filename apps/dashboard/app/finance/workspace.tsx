@@ -1,4 +1,5 @@
 "use client";
+import { canOperate } from "../../lib/staff-access";
 import { useEffect, useState } from "react";
 import { Actor, useOperations } from "../operations/workspace";
 import { dateTime } from "../../lib/catalog";
@@ -57,7 +58,8 @@ type Detail = Purchase & {
 };
 export function FinanceWorkspace({ actor }: { actor: Actor }) {
   const ops = useOperations(actor),
-    admin = actor.role === "ADMIN";
+    admin = actor.role === "ADMIN",
+    installments = canOperate(actor, "installment.manage");
   const [rows, setRows] = useState<Purchase[]>([]),
     [next, setNext] = useState<string | null>(null),
     [detail, setDetail] = useState<Detail>(),
@@ -274,7 +276,7 @@ export function FinanceWorkspace({ actor }: { actor: Actor }) {
                   {i.dueHistory.length >= 5 && (
                     <InstallmentHistory id={i.id} read={ops.read} />
                   )}
-                  {admin && (
+                  {installments && (
                     <DueForm
                       key={i.id + ":" + i.dueRevision}
                       installment={i}
@@ -288,7 +290,7 @@ export function FinanceWorkspace({ actor }: { actor: Actor }) {
           ) : (
             <p>No installment schedule has been recorded.</p>
           )}
-          {admin && !detail.planId && Number(detail.originalAmount) > 0 && (
+          {installments && !detail.planId && Number(detail.originalAmount) > 0 && (
             <ScheduleForm
               purchase={detail}
               disabled={disabled}
@@ -339,7 +341,7 @@ export function FinanceWorkspace({ actor }: { actor: Actor }) {
                 )}
               </>
             )}
-          {admin && !detail.requiresReview && (
+          {(admin || ["payment.record", "payment.verify", "payment.allocate"].some(p => canOperate(actor,p))) && !detail.requiresReview && (
             <ReceiptAndAllocation
               key={detail.id}
               purchase={detail}

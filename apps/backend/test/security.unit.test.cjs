@@ -16,14 +16,14 @@ test('passwords are salted Argon2id digests and a wrong password does not verify
   assert.equal(await checkPassword(first, 'wrong passphrase'), false);
 });
 
-test('staff grants are independent and cannot authorize activation or commission access', () => {
+test('Staff grants are independent; normal activation can be delegated while commissions and exceptions stay Admin-only', () => {
   assert.equal(hasAction(Role.STAFF, [], 'client.manage'), false);
   assert.equal(hasAction(Role.STAFF, [StaffPermission.CLIENT_MANAGE], 'client.manage'), true);
   assert.equal(hasAction(Role.STAFF, [StaffPermission.CLIENT_MANAGE], 'membership.activate'), false);
-  assert.equal(hasAction(Role.STAFF, [StaffPermission.MEMBERSHIP_ACTIVATE], 'membership.activate'), false);
+  assert.equal(hasAction(Role.STAFF, [StaffPermission.MEMBERSHIP_ACTIVATE], 'membership.activate'), true);
   for (const role of [Role.STAFF, Role.CLIENT, Role.COACH]) {
     assert.equal(hasAction(role, Object.values(StaffPermission), 'commission.read'), false);
-    assert.equal(hasAction(role, Object.values(StaffPermission), 'membership.activate'), false);
+    assert.equal(hasAction(role, Object.values(StaffPermission), 'membership.activate'), role === Role.STAFF);
     assert.equal(hasAction(role, Object.values(StaffPermission), 'membership.activate_exception'), false);
   }
   assert.equal(hasAction(Role.ADMIN, [], 'membership.activate_exception'), true);
@@ -31,7 +31,7 @@ test('staff grants are independent and cannot authorize activation or commission
   assert.equal(hasAction(Role.ADMIN, [], 'commission.read'), true);
   assert.equal(hasAction(Role.ADMIN, [], 'unlisted.action'), false);
   assert.equal(staffPermissions.has('commission.read'), false);
-  assert.equal(staffPermissions.has('membership.activate'), false);
+  assert.equal(staffPermissions.has('membership.activate'), true);
   assert.equal(staffPermissions.has('membership.activate_exception'), false);
 });
 
@@ -72,23 +72,23 @@ test('payment.record authorizes recording alone and uses the existing Staff gran
   }
 });
 
-test('payment.verify authorizes only Admin and cannot be assigned as a Staff grant', () => {
+test('payment.verify requires its independent approved Staff grant', () => {
   assert.equal(hasAction(Role.ADMIN, [], 'payment.verify'), true);
-  assert.equal(staffPermissions.has('payment.verify'), false);
+  assert.equal(staffPermissions.has('payment.verify'), true);
   for (const role of [Role.STAFF, Role.COACH, Role.CLIENT]) {
-    assert.equal(hasAction(role, Object.values(StaffPermission), 'payment.verify'), false);
+    assert.equal(hasAction(role, Object.values(StaffPermission), 'payment.verify'), role === Role.STAFF);
   }
 });
 
-test('payment.allocate authorizes only Admin and cannot be assigned as a Staff grant', () => {
+test('payment.allocate requires its independent approved Staff grant', () => {
   assert.equal(hasAction(Role.ADMIN, [], 'payment.allocate'), true);
-  assert.equal(staffPermissions.has('payment.allocate'), false);
+  assert.equal(staffPermissions.has('payment.allocate'), true);
   for (const role of [Role.STAFF, Role.COACH, Role.CLIENT]) {
-    assert.equal(hasAction(role, Object.values(StaffPermission), 'payment.allocate'), false);
+    assert.equal(hasAction(role, Object.values(StaffPermission), 'payment.allocate'), role === Role.STAFF);
   }
 });
 
-test('booking actions remain Admin-only even with stored Staff grants', () => {
+test('booking actions require independent approved Staff grants', () => {
   const actions = {
     'booking.read': StaffPermission.BOOKING_READ,
     'booking.assist': StaffPermission.BOOKING_ASSIST,
@@ -97,10 +97,10 @@ test('booking actions remain Admin-only even with stored Staff grants', () => {
   };
   for (const action of Object.keys(actions)) {
     assert.equal(hasAction(Role.ADMIN, [], action), true);
-    assert.equal(hasAction(Role.STAFF, Object.values(actions), action), false);
+    assert.equal(hasAction(Role.STAFF, Object.values(actions), action), true);
     assert.equal(hasAction(Role.COACH, [], action), false);
     assert.equal(hasAction(Role.CLIENT, [], action), false);
-    assert.equal(staffPermissions.has(action), false);
+    assert.equal(staffPermissions.has(action), true);
   }
 });
 
@@ -111,7 +111,7 @@ test('attendance reads and returns use the dedicated Staff verification grant; r
     assert.equal(hasAction(role, grants, 'attendance.reaffirm'), role === Role.COACH);
     assert.equal(hasAction(role, grants, 'attendance.read'), role === Role.ADMIN || role === Role.COACH||role===Role.STAFF);
   }
-  assert.equal(staffPermissions.has('attendance.read'), false);
+  assert.equal(staffPermissions.has('attendance.read'), true);
   assert.equal(staffPermissions.has('attendance.return'), false);
   assert.equal(staffPermissions.has('attendance.reaffirm'), false);
 });

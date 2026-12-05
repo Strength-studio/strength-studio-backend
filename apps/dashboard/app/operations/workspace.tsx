@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-export type Actor = { id: string; role: string };
+export type Actor = { id: string; role: string; permissions?: string[] };
 type Intent = {
   path: string;
   method: "POST" | "PUT" | "PATCH";

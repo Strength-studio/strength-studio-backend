@@ -108,7 +108,7 @@ async function fixture(
   clientId = users.CLIENT.id,
   fixtureDb = db,
 ) {
-  const type = await fixtureDb.sessionType.create({
+  const type = await legacySessionType(fixtureDb, {
     data: {
       code: randomUUID().toUpperCase(),
       name: 'Installment service',
@@ -569,3 +569,9 @@ test('migration preserves existing receipt/allocation sources without inventing 
     );
   }
 });
+
+// Historical upgrade fixtures run before metadata columns exist. Insert only the original columns.
+async function legacySessionType(database, {data}) {
+ const [row]=await database.$queryRaw`INSERT INTO session_type(code,name,mode) VALUES(${data.code},${data.name},${data.mode}::session_type_mode) RETURNING id,created_at AS "createdAt",code,name,mode,archived_at AS "archivedAt"`;
+ return row;
+}

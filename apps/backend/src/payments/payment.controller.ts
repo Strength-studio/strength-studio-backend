@@ -117,7 +117,7 @@ export class PaymentController {
   @ApiHeader({ name: "Idempotency-Key", required: true })
   @ApiOperation({
     summary:
-      "Explicitly authorize a verified receipt after evidence/duplicate review (Admin only)",
+      "Explicitly authorize a verified receipt after evidence/duplicate review (Admin or explicitly authorized Staff)",
   })
   @ApiOkResponse({
     schema: {

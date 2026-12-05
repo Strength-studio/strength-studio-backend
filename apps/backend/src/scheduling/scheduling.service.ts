@@ -192,7 +192,7 @@ export class SchedulingService {
             },
           });
         }
-        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId,actorRole:'ADMIN',permission:'schedule.manage',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
+        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId,actorRole:(await tx.user.findUniqueOrThrow({where:{id:ctx.access.userId},select:{role:true}})).role,permission:'schedule.manage',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
         return { status: 204 };
       },
     });

@@ -34,6 +34,10 @@ const permissions = [
   'payment.record',
   'attendance.verify',
   'payment.correction.request',
+  'finance.read', 'installment.manage', 'payment.verify', 'payment.allocate', 'payment.authorize',
+  'membership.activate', 'membership.manage', 'schedule.read', 'schedule.manage',
+  'booking.read', 'booking.assist', 'booking.approve', 'booking.cancel.decide', 'attendance.read',
+  'refund.request', 'refund.decide', 'refund.execute', 'refund.reconcile',
 ];
 export function TeamWorkspace({ actor }: { actor: Actor }) {
   const ops = useOperations(actor),

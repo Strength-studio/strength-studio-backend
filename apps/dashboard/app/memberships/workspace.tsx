@@ -1,4 +1,5 @@
 'use client';
+import { canOperate } from '../../lib/staff-access';
 import { useEffect, useState } from 'react';
 import { dateTime } from '../../lib/catalog';
 import {
@@ -100,7 +101,7 @@ export function MembershipWorkspace({ actor }: { actor: Actor }) {
     }
   }
   useEffect(() => {
-    if (ops.ready) {
+    if (ops.ready && canOperate(actor,'membership.manage')) {
       void load();
       if (selected) void detail(selected.id);
     }
@@ -127,6 +128,14 @@ export function MembershipWorkspace({ actor }: { actor: Actor }) {
     <main className="content m1-operations">
       <OperationsNavigation />
       <h1>Membership lifecycle</h1>
+      {canOperate(actor,'membership.activate') && <form onSubmit={e => {
+        e.preventDefault(); const data=new FormData(e.currentTarget); const id=String(data.get('purchaseId')).trim();
+        if (!/^[0-9a-f-]{36}$/i.test(id)) {ops.setMessage('Enter a valid purchase ID.');return;}
+        void ops.send('purchases/'+id+'/activate-membership',{}).then(result=>{if(result)ops.setMessage('Membership activated.');});
+      }}><fieldset disabled={ops.busy||ops.pending}><legend>Activate a fully funded purchase</legend>
+      <label>Purchase ID<input required name="purchaseId" /></label><button>Activate Membership</button>
+      <p>Underfunded activation requires a separate Admin exception.</p></fieldset></form>}
+
       <p>
         Validity dates use Asia/Riyadh. Suspension keeps the expiration date.
         Extension, booking decisions and financial reviews are separate actions.

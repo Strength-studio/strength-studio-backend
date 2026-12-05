@@ -4976,7 +4976,7 @@
             "bearer": []
           }
         ],
-        "summary": "Explicitly authorize a verified receipt after evidence/duplicate review (Admin only)",
+        "summary": "Explicitly authorize a verified receipt after evidence/duplicate review (Admin or explicitly authorized Staff)",
         "tags": [
           "Payments"
         ]
@@ -5336,7 +5336,7 @@
             "bearer": []
           }
         ],
-        "summary": "List scheduling settings for active session types (Admin only)",
+        "summary": "List scheduling settings for active session types (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5399,7 +5399,7 @@
             "bearer": []
           }
         ],
-        "summary": "Set scheduling defaults for a session type (Admin only)",
+        "summary": "Set scheduling defaults for a session type (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5435,7 +5435,7 @@
             "bearer": []
           }
         ],
-        "summary": "List eligible coaches (Admin only)",
+        "summary": "List eligible coaches (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5521,7 +5521,7 @@
             "bearer": []
           }
         ],
-        "summary": "List scheduled sessions by time window and optional coach (Admin only)",
+        "summary": "List scheduled sessions by time window and optional coach (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5580,7 +5580,7 @@
             "bearer": []
           }
         ],
-        "summary": "Schedule a session and assign a coach (Admin only)",
+        "summary": "Schedule a session and assign a coach (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5720,7 +5720,7 @@
             "bearer": []
           }
         ],
-        "summary": "Move or reassign an upcoming session (Admin only)",
+        "summary": "Move or reassign an upcoming session (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5783,7 +5783,7 @@
             "bearer": []
           }
         ],
-        "summary": "Cancel an upcoming session with a reason (Admin only)",
+        "summary": "Cancel an upcoming session with a reason (Admin or explicitly authorized Staff)",
         "tags": [
           "Scheduling"
         ]
@@ -5852,7 +5852,7 @@
             "bearer": []
           }
         ],
-        "summary": "List booking history and current capacity for a scheduled session (Admin only)",
+        "summary": "List booking history and current capacity for a scheduled session (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]
@@ -5912,7 +5912,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a pending booking for an explicitly selected membership (Admin only)",
+        "summary": "Create a pending booking for an explicitly selected membership (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]
@@ -5973,7 +5973,7 @@
             "bearer": []
           }
         ],
-        "summary": "List a Client’s membership choices and eligibility for the selected session (Admin only)",
+        "summary": "List a Client’s membership choices and eligibility for the selected session (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]
@@ -6038,7 +6038,7 @@
             "bearer": []
           }
         ],
-        "summary": "Revalidate and confirm a pending booking (Admin only)",
+        "summary": "Revalidate and confirm a pending booking (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]
@@ -6101,7 +6101,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reject a pending booking with a reason (Admin only)",
+        "summary": "Reject a pending booking with a reason (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]
@@ -6164,7 +6164,7 @@
             "bearer": []
           }
         ],
-        "summary": "Cancel a pending or confirmed booking with a reason (Admin only)",
+        "summary": "Cancel a pending or confirmed booking with a reason (Admin or explicitly authorized Staff)",
         "tags": [
           "Booking management"
         ]

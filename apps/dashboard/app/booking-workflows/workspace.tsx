@@ -6,7 +6,7 @@ const date = (value: string) =>
   new Date(value).toLocaleString("en-GB", { timeZone: "Asia/Riyadh" });
 export function BookingWorkflowWorkspace({ actor }: { actor: Actor }) {
   const ops = useOperations(actor),
-    admin = actor.role === "ADMIN",
+    admin = actor.role === "ADMIN" || actor.role === "STAFF",
     [rows, setRows] = useState<Row[]>([]),
     [changes, setChanges] = useState<Row[]>([]),
     [sessions, setSessions] = useState<Row[]>([]),

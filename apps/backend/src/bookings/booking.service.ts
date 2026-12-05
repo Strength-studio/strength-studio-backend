@@ -210,7 +210,7 @@ export class BookingService {
             select: { id: true },
           });
           for (const change of openChanges) {
-            const closeReason = `Superseded by direct admin booking ${decision}`;
+            const closeReason = `Superseded by direct authorized booking ${decision}`;
             const closeEvent = await audit(tx, {
               actorId: ctx.access.userId,
               requestId: ctx.requestId,
@@ -233,7 +233,7 @@ export class BookingService {
         }
         await audit(tx, {
           actorId: ctx.access.userId, requestId: ctx.requestId, action: event,
-          targetType: AuditTarget.BOOKING, targetId: bookingId, reason, redactedDetails: { previousStatus, status,...(decision==='cancel'?{actorRole:'ADMIN',permission:'booking.cancel.decide',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx)))}:{}) },
+          targetType: AuditTarget.BOOKING, targetId: bookingId, reason, redactedDetails: { previousStatus, status,...(decision==='cancel'?{actorRole:(await tx.user.findUniqueOrThrow({where:{id:ctx.access.userId},select:{role:true}})).role,permission:'booking.cancel.decide',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx)))}:{}) },
         });
         return { status: 204 };
       },

@@ -8,7 +8,7 @@ import { Database, databaseTime } from '../platform/database';
 import { CurrentAccess, failure, Public, RequireAction, StudioRequest } from '../platform/http';
 import { AccessEvents } from './access-events';
 import { ExceptionDto, GrantDto, LoginDto, LogoutDto, RefreshDto, TokenPairDto } from './identity.dto';
-import { allStaffPermissions, effectiveStaffPermissionSet, staffPermissions } from './permissions';
+import { allStaffPermissions, effectiveStaffPermissionSet, legacyStaffActions, staffPermissions } from './permissions';
 import { AccessContext, Sessions } from './session.service';
 
 @ApiTags('Identity')
@@ -145,11 +145,13 @@ export class AccountsController {
       write: async tx => {
         const where = { staffUserId_permission: { staffUserId: targetId, permission } };
         const previous = await tx.staffGrant.findUnique({ where });
-        if (dto.enabled !== (!!previous && previous.revokedAt === null)) {
+        const legacy = (legacyStaffActions as readonly string[]).includes(action);
+        const wasEffective = !!previous && previous.revokedAt === null && (legacy || previous.approvedAt !== null);
+        if (dto.enabled !== wasEffective || (!dto.enabled && previous?.revokedAt === null)) {
           const now = await databaseTime(tx);
           const row = await tx.staffGrant.upsert({
-            where, create: { staffUserId: targetId, permission, changedById: access.userId },
-            update: { revokedAt: dto.enabled ? null : now, changedById: access.userId },
+            where, create: { staffUserId: targetId, permission, changedById: access.userId, approvedAt: dto.enabled ? now : null, revokedAt: dto.enabled ? null : now },
+            update: { revokedAt: dto.enabled ? null : now, changedById: access.userId, approvedAt: dto.enabled ? now : previous?.approvedAt },
           });
           await audit(tx, { actorId: access.userId, action: AuditAction.STAFF_GRANT_CHANGED, targetType: AuditTarget.STAFF_GRANT,
             targetId: row.id, requestId: req.requestId, redactedDetails: { permission: action, enabled: dto.enabled } });

@@ -69,9 +69,8 @@ export async function commercialRelay(request: NextRequest, parts: string[]) {
     if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
     const actor = identity.actor;
     if (request.headers.get('x-studio-actor') !== actor.id) return reply({ code: 'ACTOR_CHANGED' }, 403);
-    // F-10: Staff with PAYMENT_RECORD may record payments via POST /payments (Backend enforces grant);
-    // all other commercial endpoints remain strictly Admin-only.
-    const staffAllowed = path === 'payments' && actor?.role === 'STAFF';
+    // Only implemented payment actions cross this BFF; the Backend requires an independent current grant for each.
+    const staffAllowed = actor?.role === 'STAFF' && (path === 'payments' || /^payments\/[0-9a-f-]+\/(verify|allocations|authorize)$/.test(path));
     if (actor?.role !== 'ADMIN' && !staffAllowed) return reply({ code: 'FORBIDDEN' }, 403);
     const response = await api(path, 'POST', { token, body: parsed.body, idempotencyKey: key, forwardedFor });
     const body = await response.json().catch(() => null);

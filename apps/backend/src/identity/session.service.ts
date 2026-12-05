@@ -1,3 +1,4 @@
+import { effectiveGrantWhere } from '../identity/permissions';
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AccountState, AuditAction, AuditTarget, Prisma, Role, TokenPurpose } from '@prisma/client';
@@ -22,7 +23,7 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 
 const identity = {
   id: true, normalizedEmail: true, role: true, accountState: true, emailVerifiedAt: true,
-  grants: { where: { revokedAt: null }, select: { permission: true } },
+  grants: { where: effectiveGrantWhere, select: { permission: true } },
 } satisfies Prisma.UserSelect;
 
 const sessionView = {

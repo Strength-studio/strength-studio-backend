@@ -1,3 +1,4 @@
+import { canOperate } from '../../lib/staff-access';
 import { cookies, headers } from 'next/headers';
 import { accessCookie, api, forwardedClientIp } from '../../lib/session';
 import { MembershipWorkspace } from './workspace';
@@ -15,10 +16,10 @@ export default async function Page() {
       </main>
     );
   const actor = await response.json();
-  if (actor.role !== 'ADMIN')
+  if (!canOperate(actor, 'membership.manage') && !canOperate(actor, 'membership.activate'))
     return (
       <main className="entry">
-        <p>Admin access required.</p>
+        <p>Your account does not have permission to manage Memberships.</p>
         <a href="/">Dashboard</a>
       </main>
     );
