@@ -1,12 +1,14 @@
 # Strength Studio
 
-Single-studio management platform with a NestJS API and Next.js operations dashboard. Implemented slices include identity, public catalog, Client reads, purchases/payments and explicit Membership activation, scheduling, booking, and production-gated attendance submission/return/reaffirmation. The Flutter directory is a documented placeholder, not a delivered mobile application.
+Single-studio management platform with a NestJS/Prisma/PostgreSQL API, Next.js operations dashboard and Flutter Client/Coach application for Android/iOS. The consolidated integration includes configurable attendance and booking policy, explicit Staff delegation, private disputes/evidence, manual Admin commission records and own-Coach financial profiles, native registration and audited account deletion requests.
 
-The [consolidation inventory](docs/consolidation/worktree-inventory.md) records source provenance and historical branches. The [consolidation report](docs/consolidation/final-consolidation-report.md) distinguishes integrated, verified, future and production-enabled capabilities. The [application roadmap](docs/milestone-3-next-slices.md) and [pending O-09 owner brief](docs/milestone-3-o09-owner-decision-brief.md) describe proposed work without enabling it.
+Current release authority is the [master integration assignment](docs/release/MASTER-ASSIGNMENT-2026-12-05.md), [implementation reconciliation](docs/release/BUSINESS-REQUIREMENTS-RECONCILIATION.md) and [acceptance register](docs/release/ACCEPTANCE-REGISTER.md). Use the [KVM1 runbook](docs/deployment/KVM1-DEPLOYMENT-RUNBOOK.md), [iOS audit](docs/release/IOS-READINESS-AUDIT.md) and [Android release checklist](docs/release/ANDROID-RELEASE-TESTING-CHECKLIST.md). Historical milestone documents remain provenance; old mobile/commission exclusions are superseded.
+
+Public/production release remains blocked by owner configuration, real SMTP commissioning, mandatory push provider/delivery, actual account erasure policy/processor, signing/stores/physical devices, and infrastructure/backup acceptance. Push provider selection is intentionally open and its integration boundary disabled. No VPS deployment, protected PR merge, signing identity creation or store publication has been performed.
 
 ## Local setup
 
-Use Node.js 20.19 or newer, pnpm 10.34.9, and Docker Compose v2. The development PostgreSQL port is bound to loopback. The sample database passwords are for local use. Install pnpm through your existing tooling, or use `npm exec --yes --package=pnpm@10.34.9 -- pnpm` in place of `pnpm`.
+Use supported Node.js 22 (Docker/CI pinned to 22; package minimum 20.19), pnpm 10.34.9, and Docker Compose v2. The development PostgreSQL port is bound to loopback. The sample database passwords are for local use. Install pnpm through your existing tooling, or use `npm exec --yes --package=pnpm@10.34.9 -- pnpm` in place of `pnpm`.
 
 ```sh
 cp .env.example .env

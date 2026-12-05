@@ -19,7 +19,8 @@ try{
  writeFileSync(override,`services:\n  backend:\n    image: strength-studio/backend:ci-check\n  dashboard:\n    image: strength-studio/dashboard:ci-check\n  nginx:\n    ports: !override ["127.0.0.1::443"]\n`);
  dc(['build','migrate','postgres','nginx']);dc(['up','-d','--wait','postgres']);dc(['run','--rm','migrate']);
  const adminEnv=['-e','APP_ENV=production','-e','PRODUCTION_BOOTSTRAP_CONFIRMED=true','-e','PRODUCTION_BOOTSTRAP_EXPECTED_DB=strength_studio','-e','PRODUCTION_BOOTSTRAP_ADMIN_EMAIL=owner@example.invalid','-e','PRODUCTION_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap-password'];
- const bootstrap=['run','--rm','--user','0:0','-v',passwordFile+':/run/secrets/bootstrap-password:ro',...adminEnv,'migrate','node','apps/backend/dist/production-bootstrap.js'];
+ // Match the private host file owner; cap_drop ALL deliberately prevents root DAC bypass.
+ const bootstrap=['run','--rm','--user',`${process.getuid()}:${process.getgid()}`,'-v',passwordFile+':/run/secrets/bootstrap-password:ro',...adminEnv,'migrate','node','apps/backend/dist/production-bootstrap.js'];
  assert.match(dc(bootstrap),/production_admin_bootstrapped/);const replay=spawnSync('docker',[...compose,...bootstrap],{encoding:'utf8',timeout:60_000});assert.notEqual(replay.status,0,'Repeated bootstrap must not reset Admin');
  dc(['up','-d','--wait','--wait-timeout','180']);
  let port=dc(['port','nginx','443']).split(':').at(-1);assert(/^\d+$/.test(port));
