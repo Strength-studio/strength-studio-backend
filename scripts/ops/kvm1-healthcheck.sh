@@ -17,9 +17,18 @@ BACKUP_DIR="${STUDIO_BACKUP_DIR:-$(read_env_var STUDIO_BACKUP_DIR)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/strength-studio}"
 TLS_CERT_DIR="${PROD_TLS_CERT_DIR:-$(read_env_var PROD_TLS_CERT_DIR)}"
 TLS_CERT_DIR="${TLS_CERT_DIR:-/etc/letsencrypt/live/studio}"
+MAX_DISK_PCT="${MAX_DISK_PCT:-$(read_env_var MAX_DISK_PCT)}"
 MAX_DISK_PCT="${MAX_DISK_PCT:-80}"
+MAX_MEM_PCT="${MAX_MEM_PCT:-$(read_env_var MAX_MEM_PCT)}"
 MAX_MEM_PCT="${MAX_MEM_PCT:-85}"
+MIN_CERT_DAYS="${MIN_CERT_DAYS:-$(read_env_var MIN_CERT_DAYS)}"
 MIN_CERT_DAYS="${MIN_CERT_DAYS:-14}"
+MAX_BACKUP_AGE_MINUTES="${MAX_BACKUP_AGE_MINUTES:-$(read_env_var MAX_BACKUP_AGE_MINUTES)}"
+MAX_BACKUP_AGE_MINUTES="${MAX_BACKUP_AGE_MINUTES:-2160}"
+
+for threshold in "$MAX_DISK_PCT" "$MAX_MEM_PCT" "$MIN_CERT_DAYS" "$MAX_BACKUP_AGE_MINUTES"; do
+  [[ "$threshold" =~ ^[0-9]+$ ]] || { echo "Invalid numeric diagnostic threshold"; exit 1; }
+done
 
 FAILURES=0
 
@@ -88,13 +97,13 @@ else
   check_fail "TLS certificate not found at $CERT_PATH (check PROD_TLS_CERT_DIR)"
 fi
 
-# 7. Backup recency check (within 36 hours)
+# 7. Configurable backup-recency diagnostic; restore verification and RPO/RTO are separate
 if [ -d "$BACKUP_DIR" ]; then
-  latest="$(find "$BACKUP_DIR" -maxdepth 1 -name 'studio-*.bak.gcm.json' -mmin -2160 | head -n 1 || true)"
+  latest="$(find "$BACKUP_DIR" -maxdepth 1 -name 'studio-*.bak.gcm.json' -mmin "-${MAX_BACKUP_AGE_MINUTES}" | head -n 1 || true)"
   if [ -n "$latest" ] && [ -s "${latest%.json}" ]; then
-    check_pass "Recent archive and manifest found within 36h; restore verification is separate"
+    check_pass "Recent archive and manifest found within configured age; restore verification is separate"
   else
-    check_fail "No encrypted backup manifest found within last 36h in $BACKUP_DIR"
+    check_fail "No encrypted backup manifest found within configured age in $BACKUP_DIR"
   fi
 else
   check_fail "Backup directory $BACKUP_DIR does not exist yet"

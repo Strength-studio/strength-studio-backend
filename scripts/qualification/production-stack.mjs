@@ -17,7 +17,7 @@ try{
  let env=readFileSync('.env.production.example','utf8');const values={STUDIO_RELEASE_ID:project,POSTGRES_PASSWORD:ownerPassword,STUDIO_API_PASSWORD:apiPassword,AUTH_SIGNING_KEY:randomBytes(32).toString('hex'),ONBOARDING_DELIVERY_KEY:randomBytes(32).toString('hex'),DASHBOARD_CSRF_KEY:randomBytes(32).toString('hex'),PROD_LETSENCRYPT_DIR:certRoot,PROD_ACME_WEBROOT:dir,EMAIL_TRANSPORT:'disabled'};
  for(const [k,v]of Object.entries(values))env=env.replace(new RegExp('^'+k+'=.*$','m'),k+'='+v);writeFileSync(environment,env,{mode:0o600});writeFileSync(passwordFile,password,{mode:0o600});
  writeFileSync(override,`services:\n  backend:\n    image: strength-studio/backend:ci-check\n  dashboard:\n    image: strength-studio/dashboard:ci-check\n  nginx:\n    ports: !override ["127.0.0.1::443"]\n`);
- dc(['build','migrate']);dc(['up','-d','--wait','postgres']);dc(['run','--rm','migrate']);
+ dc(['build','migrate','postgres','nginx']);dc(['up','-d','--wait','postgres']);dc(['run','--rm','migrate']);
  const adminEnv=['-e','APP_ENV=production','-e','PRODUCTION_BOOTSTRAP_CONFIRMED=true','-e','PRODUCTION_BOOTSTRAP_EXPECTED_DB=strength_studio','-e','PRODUCTION_BOOTSTRAP_ADMIN_EMAIL=owner@example.invalid','-e','PRODUCTION_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap-password'];
  const bootstrap=['run','--rm','--user','0:0','-v',passwordFile+':/run/secrets/bootstrap-password:ro',...adminEnv,'migrate','node','apps/backend/dist/production-bootstrap.js'];
  assert.match(dc(bootstrap),/production_admin_bootstrapped/);const replay=spawnSync('docker',[...compose,...bootstrap],{encoding:'utf8',timeout:60_000});assert.notEqual(replay.status,0,'Repeated bootstrap must not reset Admin');

@@ -1,5 +1,8 @@
+# Deliberately omit query strings, headers, referrers and bodies from access logs.
+log_format studio '$remote_addr $request_method $uri $status $body_bytes_sent $request_time';
+access_log /var/log/nginx/access.log studio;
 # Strength Studio — Production Reverse Proxy Configuration (Hostinger KVM1)
-# Rendered by nginx:1.27-alpine envsubst with NGINX_ENVSUBST_FILTER=PROD_SERVER_NAME.
+# Rendered by nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 envsubst with NGINX_ENVSUBST_FILTER=PROD_SERVER_NAME.
 #
 # Security properties:
 # - Unknown Host headers on :80 are dropped (444) and unknown SNI on :443 are rejected at TLS handshake.

@@ -1,0 +1,11 @@
+# Stage Four — KVM1 preparation
+
+Prepared the nine requested KVM1 architecture, deployment, environment, resource, migration, backup/restore, rollback, security and owner-input documents. Replaced the superseded runbook's stale commission/migration/startup instructions. No live host or production operation occurred.
+
+Added strict read-only private environment/source/authorization preflight; separated migrations from service startup and disabled startup builds. Added immutable-source five-image packaging/verification. Pinned supported Node 22, PostgreSQL 17.12 and Nginx 1.30.8 bases; production derivatives refresh OS fixes and rebuild gosu with pinned current Go. Removed unused global Node package managers from runtime/migrator. Restricted proxy/database logs and retained all auth/financial/evidence controls. Fixed production npm transport advisories with engine.io 6.6.13/ws 8.23.0 overrides. CI scans all final images and distinguishes fixable from unfixed high/critical findings.
+
+Backup enhancements preserve authenticated-before-plaintext restore: default 1 GiB preallocation cap, authenticated explicit pre-schema mode that proves an empty DB, and explicit configurable retention preview budgets with no deletion. Normal schema/financial/evidence/commission/account verification remains mandatory. Off-host transport, independent key custody and actual retention/RPO/RTO acceptance remain owner inputs, never inferred from synthetic tests.
+
+Local checks passed: backup18/18, preflight4/4, server image packaging2/2, existing release origin3/3, Android build retry4/4, Prisma generation/backend build/OpenAPI, shell syntax, diff whitespace, production npm audit (zero findings), and isolated encrypted pre-schema + populated 43-migration restore. These are not inflated with earlier focused reruns. Docker image builds/scanning/topology/runtime and exact-source full cross-platform regression remain pending hosted CI; record their final outcome in the final report. Physical host capacity, production restore/cutover, provider delivery, signing and store acceptance remain NOT_TESTED/BLOCKED.
+
+Next safe step: finish Android qualification artifact/signing/store preparation, resolve any hosted image findings, then qualify the exact integrated source. Startup/readiness/operator timestamps do not supply deployment permission.

@@ -56,6 +56,12 @@ try {
   console.log(`[C4-BACKUP] Creating staging source database ${sourceDb}`);
   await owner.$executeRawUnsafe(`CREATE DATABASE "${sourceDb}"`);
 
+  // Before first migration, prove the new database is empty and qualify its encrypted logical snapshot.
+  const emptyEnv={...process.env,STUDIO_BACKUP_SCOPE:'staging',APP_ENV:'staging',STUDIO_BACKUP_EXPECTED_DB:sourceDb,STUDIO_BACKUP_DATABASE_URL:srcMigUrl.href,STUDIO_BACKUP_KEY_FILE:keyFile,STUDIO_BACKUP_PRE_SCHEMA:'true'};
+  const emptyBackup=JSON.parse(execFileSync('python3',[join(root,'infra/backup/studio_backup.py'),'backup','--directory',join(tempDir,'pre-schema')],{env:emptyEnv,encoding:'utf8'}));
+  const emptyRestore=JSON.parse(execFileSync('python3',[join(root,'infra/backup/studio_backup.py'),'restore','--archive',emptyBackup.archive],{env:emptyEnv,encoding:'utf8'}));
+  assert.equal(emptyRestore.status,'VERIFIED_PRE_SCHEMA_RESTORE');assert.deepEqual(emptyRestore.counts,{preSchemaUserObjects:0});
+
   // 1. Migrate + run explicit staging bootstrap
   execFileSync(
     process.execPath,

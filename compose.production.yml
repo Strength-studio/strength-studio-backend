@@ -23,7 +23,12 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: postgres:17.10-bookworm
+    image: strength-studio/postgres:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
+    build:
+      context: .
+      dockerfile: infra/docker/postgres.Dockerfile
+      args:
+        STUDIO_SOURCE_SHA: ${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
     restart: unless-stopped
     logging: *default-logging
     security_opt:
@@ -52,6 +57,16 @@ services:
       - effective_io_concurrency=200
       - -c
       - log_min_duration_statement=1000
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_error_statement=panic
     environment:
       POSTGRES_DB: ${PROD_POSTGRES_DB:-strength_studio}
       POSTGRES_USER: postgres
@@ -69,9 +84,12 @@ services:
       retries: 20
 
   migrate:
+    cap_drop: [ALL]
     profiles: [maintenance]
     build:
       context: .
+      args:
+        STUDIO_SOURCE_SHA: ${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
       dockerfile: infra/docker/backend.Dockerfile
       target: migrator
     image: strength-studio/migrator:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
@@ -88,6 +106,7 @@ services:
     networks: [prod_internal]
 
   backend:
+    cap_drop: [ALL]
     stop_grace_period: 120s
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -97,6 +116,8 @@ services:
       retries: 3
     build:
       context: .
+      args:
+        STUDIO_SOURCE_SHA: ${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
       dockerfile: infra/docker/backend.Dockerfile
     image: strength-studio/backend:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID to the immutable release SHA}
     restart: unless-stopped
@@ -143,8 +164,11 @@ services:
       - prod_egress
 
   dashboard:
+    cap_drop: [ALL]
     build:
       context: .
+      args:
+        STUDIO_SOURCE_SHA: ${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
       dockerfile: infra/docker/dashboard.Dockerfile
     image: strength-studio/dashboard:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID to the immutable release SHA}
     restart: unless-stopped
@@ -170,7 +194,12 @@ services:
         ipv4_address: ${PROD_DASHBOARD_IP:-172.29.0.20}
 
   nginx:
-    image: nginx:1.27-alpine
+    image: strength-studio/nginx:${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
+    build:
+      context: .
+      dockerfile: infra/docker/nginx.Dockerfile
+      args:
+        STUDIO_SOURCE_SHA: ${STUDIO_RELEASE_ID:?Set STUDIO_RELEASE_ID}
     restart: unless-stopped
     logging: *default-logging
     security_opt:

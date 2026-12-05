@@ -8,7 +8,7 @@ name: strength-studio-staging
 
 services:
   postgres:
-    image: postgres:17.10-bookworm
+    image: postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -91,7 +91,7 @@ services:
         ipv4_address: ${STAGING_DASHBOARD_IP:-172.28.0.20}
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

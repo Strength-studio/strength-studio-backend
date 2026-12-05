@@ -267,6 +267,15 @@ class RehearsalPolicyTests(unittest.TestCase):
         }
         return archive, env
 
+    def test_restore_memory_budget_fails_before_allocation_plaintext_or_database_commands(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive, env = self._make_valid_staging_archive(d)
+            for limit in ('1', '0', 'not-a-number'):
+                with patch.dict(os.environ, {**env, 'STUDIO_RESTORE_MAX_BYTES': limit}, clear=True), patch('studio_backup.run') as run_mock:
+                    with self.assertRaisesRegex(ValueError, 'restore memory limit|STUDIO_RESTORE_MAX_BYTES'):
+                        restore(archive)
+                    run_mock.assert_not_called()
+
     def test_adv07_keep_target_drops_db_on_pg_restore_counts_acl_and_sanitize_failure(self):
         from studio_backup import sanitize_restored_database
         with tempfile.TemporaryDirectory() as d:
@@ -521,6 +530,31 @@ class RehearsalPolicyTests(unittest.TestCase):
             self.assertEqual(name, 'strength_studio')
             self.assertEqual(env['PGDATABASE'], 'strength_studio')
             self.assertEqual(env['PGAPPNAME'], 'studio-backup-production')
+
+    def test_pre_schema_requires_empty_objects_and_strict_boolean(self):
+        from studio_backup import empty_schema_counts, pre_schema_mode
+        with patch('studio_backup.snapshot_query', return_value={'preSchemaUserObjects': 1}):
+            with self.assertRaises(ValueError): empty_schema_counts({})
+        with patch.dict(os.environ, {'STUDIO_BACKUP_PRE_SCHEMA': 'yes'}):
+            with self.assertRaises(ValueError): pre_schema_mode()
+
+    def test_pre_schema_flag_cannot_bypass_authenticated_normal_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive, env = self._make_valid_staging_archive(d)
+            env['STUDIO_BACKUP_PRE_SCHEMA'] = 'true'
+            with patch.dict(os.environ, env), patch('studio_backup.run') as command:
+                with self.assertRaisesRegex(ValueError, 'pre-schema'): restore(str(archive))
+                command.assert_not_called()
+
+    def test_retention_owner_budgets_are_explicit_and_never_delete(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.dict(os.environ, {'STUDIO_BACKUP_SCOPE':'test','STUDIO_BACKUP_KEY_FILE':'', 'STUDIO_BACKUP_RETAIN_DAILY':'7','STUDIO_BACKUP_RETAIN_WEEKLY':'4','STUDIO_BACKUP_RETAIN_MONTHLY':'6'}):
+                result=retention(d)
+                self.assertEqual(result['policy'],'7 daily / 4 weekly / 6 monthly')
+                self.assertTrue(result['ownerConfigurationSupplied'])
+                self.assertEqual(result['mode'],'DRY_RUN_ONLY')
+                with patch.dict(os.environ, {'STUDIO_BACKUP_RETAIN_MONTHLY':''}):
+                    with self.assertRaises(ValueError):retention(d)
 
 
 if __name__ == '__main__':

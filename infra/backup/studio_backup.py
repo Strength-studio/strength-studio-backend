@@ -228,7 +228,26 @@ def snapshot_query(env, sql, snapshot=None):
     )
 
 
+def pre_schema_mode():
+    value = os.environ.get('STUDIO_BACKUP_PRE_SCHEMA', 'false')
+    if value not in ('true', 'false'):
+        raise ValueError('STUDIO_BACKUP_PRE_SCHEMA must be explicit true or false')
+    return value == 'true'
+
+
+def empty_schema_counts(env, snapshot=None):
+    result = snapshot_query(env, "SELECT jsonb_build_object('preSchemaUserObjects', "
+        "(SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema') + "
+        "(SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema') + "
+        "(SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'))", snapshot)
+    if result != {'preSchemaUserObjects': 0}:
+        raise ValueError('Pre-schema backup/restore requires a proven empty database; use the matching application backup tool for existing data')
+    return result
+
+
 def counts(env, snapshot=None):
+    if pre_schema_mode():
+        return empty_schema_counts(env, snapshot)
     sql = (
         "SELECT jsonb_object_agg(name,total) FROM ("
         "SELECT 'users' name,count(*) total FROM app_user UNION ALL "
@@ -268,6 +287,8 @@ def counts(env, snapshot=None):
 
 
 def totals(env, snapshot=None):
+    if pre_schema_mode():
+        return {'preSchema': True}
     sql = (
         "SELECT jsonb_build_object("
         "'evidenceContentHashesValid',(SELECT COALESCE(bool_and(encode(sha256(content),'hex')=content_hash),true) FROM attendance_evidence),"
@@ -322,6 +343,8 @@ def backup(directory):
     env, name = source_env()
     secret = key()
     verify_live_database_identity(env, name)
+    if pre_schema_mode():
+        empty_schema_counts(env)
 
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -374,6 +397,7 @@ def backup(directory):
             'countsAfterDump': counts(env, snapshot),
             'integrityTotalsAfterDump': totals(env, snapshot),
             'scope': scope,
+            'preSchema': pre_schema_mode(),
         }
     manifest['manifestMac'] = manifest_mac(secret, manifest)
     m = Path(str(archive) + '.json')
@@ -419,6 +443,9 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
 
     if not hmac.compare_digest(str(manifest.get('manifestMac', '')), manifest_mac(secret, manifest)):
         raise ValueError('Manifest authentication failed')
+    pre_schema = pre_schema_mode()
+    if manifest.get('preSchema', False) is not pre_schema:
+        raise ValueError('Explicit pre-schema restore mode must match the authenticated manifest')
     file_size = archive.stat().st_size
     header_len = len(MAGIC) + 12
     if (
@@ -453,6 +480,14 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
             target = target_db
         else:
             target = 'studio_restore_verify_' + secrets.token_hex(8)
+
+    # Bound the authenticated in-memory restore buffer before allocation or target creation.
+    # A larger limit requires an explicitly reviewed recovery-host memory budget.
+    max_restore_raw = os.environ.get('STUDIO_RESTORE_MAX_BYTES', '1073741824')
+    if not re.fullmatch(r'[1-9][0-9]{0,11}', max_restore_raw):
+        raise ValueError('Invalid STUDIO_RESTORE_MAX_BYTES')
+    if file_size > int(max_restore_raw):
+        raise ValueError('Archive exceeds configured restore memory limit; use an approved recovery budget')
 
     # RE-E-L04 / F-21: Stream-read ciphertext in 64 KiB chunks and decrypt in-place via
     # update_into() into a single pre-allocated bytearray (~1.01x peak RAM vs ~5.0x with
@@ -527,25 +562,27 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
             actual_totals = totals(restored)
             if actual_totals != manifest['integrityTotalsAfterDump']:
                 raise ValueError('Restored ledger/financial totals differ')
-            acl = run(
-                [
-                    'psql',
-                    '-X',
-                    '-A',
-                    '-t',
-                    '-v',
-                    'ON_ERROR_STOP=1',
-                    '-c',
-                    "SELECT NOT has_schema_privilege('studio_api','commission_private','USAGE') AND NOT has_schema_privilege('studio_reporting','commission_private','USAGE') AND NOT has_schema_privilege('studio_worker','commission_private','USAGE') AND NOT has_function_privilege('studio_reporting','public.studio_commission_read(uuid,uuid,uuid,integer,uuid)','EXECUTE') AND NOT has_function_privilege('studio_worker','public.studio_commission_write(uuid,text,uuid,integer,jsonb,uuid,uuid)','EXECUTE') AND bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('account_deletion_request'),('account_deletion_acknowledgement'),('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
-                ],
-                restored,
-                stdout=subprocess.PIPE,
-            ).stdout.strip()
-            if acl != b't':
-                raise ValueError('Restored runtime append-only privileges differ')
+            if not pre_schema:
+                acl = run(
+                    [
+                        'psql',
+                        '-X',
+                        '-A',
+                        '-t',
+                        '-v',
+                        'ON_ERROR_STOP=1',
+                        '-c',
+                        "SELECT NOT has_schema_privilege('studio_api','commission_private','USAGE') AND NOT has_schema_privilege('studio_reporting','commission_private','USAGE') AND NOT has_schema_privilege('studio_worker','commission_private','USAGE') AND NOT has_function_privilege('studio_reporting','public.studio_commission_read(uuid,uuid,uuid,integer,uuid)','EXECUTE') AND NOT has_function_privilege('studio_worker','public.studio_commission_write(uuid,text,uuid,integer,jsonb,uuid,uuid)','EXECUTE') AND bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('account_deletion_request'),('account_deletion_acknowledgement'),('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
+                    ],
+                    restored,
+                    stdout=subprocess.PIPE,
+                ).stdout.strip()
+                if acl != b't':
+                    raise ValueError('Restored runtime append-only privileges differ')
 
-            sanitized = sanitize_restored_database(restored) if post_restore_sanitize else None
+            sanitized = ({'preSchemaVerifiedEmpty': True} if pre_schema else sanitize_restored_database(restored)) if post_restore_sanitize else None
             status = (
+                'VERIFIED_PRE_SCHEMA_RESTORE' if pre_schema else
                 'VERIFIED_PRODUCTION_RESTORE'
                 if scope == SCOPE_PRODUCTION
                 else 'VERIFIED_STAGING_RESTORE'
@@ -560,6 +597,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
                 'integrityTotals': actual_totals,
                 'runtimeAppendOnlyVerified': True,
                 'scope': scope,
+            'preSchema': pre_schema_mode(),
             }
             if sanitized is not None:
                 result['sanitized'] = sanitized
@@ -595,11 +633,13 @@ def retention(directory, require_mac=None):
         entries.append((datetime.datetime.fromisoformat(data['createdAt']), data['archive']))
     entries.sort(reverse=True)
     keep = set()
-    for budget, group in [
-        (30, lambda d: d.date()),
-        (12, lambda d: d.isocalendar()[:2]),
-        (12, lambda d: (d.year, d.month)),
-    ]:
+    names = ('STUDIO_BACKUP_RETAIN_DAILY', 'STUDIO_BACKUP_RETAIN_WEEKLY', 'STUDIO_BACKUP_RETAIN_MONTHLY')
+    raw = [os.environ.get(name, '').strip() for name in names]
+    configured = any(raw)
+    if configured and (not all(re.fullmatch(r'[0-9]{1,4}', value) for value in raw) or not any(int(value) for value in raw)):
+        raise ValueError('Retention preview requires three explicit nonnegative budgets and at least one retained period')
+    budgets = [int(value) for value in raw] if configured else [30, 12, 12]
+    for budget, group in zip(budgets, [lambda d: d.date(), lambda d: d.isocalendar()[:2], lambda d: (d.year, d.month)]):
         seen = set()
         for date, name in entries:
             k = group(date)
@@ -610,7 +650,8 @@ def retention(directory, require_mac=None):
         'mode': 'DRY_RUN_ONLY',
         'retain': sorted(keep),
         'wouldDelete': sorted(name for _, name in entries if name not in keep),
-        'policy': '30 daily / 12 weekly / 12 monthly',
+        'policy': f'{budgets[0]} daily / {budgets[1]} weekly / {budgets[2]} monthly',
+        'ownerConfigurationSupplied': configured,
         'scope': scope,
         'macVerified': bool(verify_mac),
     }
