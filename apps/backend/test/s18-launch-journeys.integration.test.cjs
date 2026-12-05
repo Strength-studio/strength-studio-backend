@@ -667,7 +667,7 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
   const funding = await ok(200, base, `/purchases/${sessionPurchase.id}/funding`, { token: tokens.ADMIN });
   assert.equal(funding.allocatedAmount, '750.00');assert.equal(funding.remainingAmount, '750.00');
 
-  // --- Journey 10: Coach Financial & Commission Isolation + Deferred Admin Commissions ---
+  // --- Journey 10: Manual Commission Assignment, Partial/Final Payment and Coach Isolation ---
   for (const path of ['/finance/purchases', '/admin/commissions', '/operations/report']) {
     assert.equal(
       (await req(base, path, { token: tokens.COACH })).status,
@@ -683,10 +683,15 @@ test('S18 E2E Production Launch Journeys (1-12): onboarding, SMTP, packages, fin
     (await req(base, '/admin/commissions', { token: tokens.CLIENT })).status,
     403,
   );
-  const adminCommissions = await ok(409, base, '/admin/commissions', {
-    token: tokens.ADMIN,
-  });
-  assert.equal(adminCommissions.code, 'WORKFLOW_NOT_ENABLED');
+  const commission=await ok(201,base,'/admin/commissions',{token:tokens.ADMIN,key:randomUUID(),body:{coachId:users.COACH.id,amount:'100.01',periodStart:today,periodEnd:today,notes:'Synthetic manual distribution points',reason:'Synthetic Admin determination'}});
+  const ownCommission=await ok(200,base,'/coach/commissions/'+commission.distributionId,{token:tokens.COACH});assert.equal(ownCommission.status,'PENDING');
+  const commissionRoot='/admin/commissions/'+commission.distributionId+'/payments';
+  const paymentBody=(expectedRevision,amount)=>({expectedRevision,amount,paidAt:new Date(Date.now()-1000).toISOString(),reference:'Synthetic commission settlement '+randomUUID(),notes:'Synthetic Coach-visible payment',reason:'Synthetic recorded payment'});
+  await ok(201,base,commissionRoot,{token:tokens.ADMIN,key:randomUUID(),body:paymentBody(1,'40.01')});
+  assert.equal((await ok(200,base,'/coach/commissions/'+commission.distributionId,{token:tokens.COACH})).status,'PARTIALLY_PAID');
+  await ok(201,base,commissionRoot,{token:tokens.ADMIN,key:randomUUID(),body:paymentBody(2,'60.00')});
+  const settledCommission=await ok(200,base,'/coach/commissions/'+commission.distributionId,{token:tokens.COACH});assert.equal(settledCommission.status,'PAID');assert.equal(settledCommission.payments.length,2);assert.equal(settledCommission.paidAmount,'100.01');
+  const reviewed=await ok(200,base,'/admin/commissions/verified-attendance?coachId='+users.COACH.id,{token:tokens.ADMIN});assert.equal(reviewed.automaticCommission,false);assert(reviewed.items.some(v=>v.bookingId===booking.bookingId&&v.servedCoachId===users.COACH.id));
 
   // --- Journey 11: Client Cross-Tenant Isolation ---
   const client2FinanceRead = await req(

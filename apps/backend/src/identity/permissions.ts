@@ -29,6 +29,7 @@ export type Action = "operations.read" | "operations.export" | "booking.request"
   | "membership.activate"
   | "membership.activate_exception"
   | "commission.read"
+  | "commission.own.read"
   | "catalog.read"
   | "catalog.manage"
   | "audit.read"
@@ -147,6 +148,7 @@ export function hasAction(
   if (role === Role.ADMIN) return adminActions.has(action);
   if (role === Role.COACH)
     return (
+      action === "commission.own.read" ||
       action === "coach.clients.read" ||
       action === "schedule.read_own" ||
       action === "attendance.read" ||

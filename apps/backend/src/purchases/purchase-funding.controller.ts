@@ -98,7 +98,7 @@ export class PurchaseFundingController {
   @RequireAction("purchase.funding.read")
   @ApiOperation({
     summary: "Read membership activation state",
-    description: "Admin only. Reads the membership linked to this purchase.",
+    description: "Admin or Staff with membership.activate. Reads the membership linked to this purchase.",
   })
   @ApiParam({ name: "purchaseId", schema: { type: "string", format: "uuid" } })
   @ApiOkResponse({ type: MembershipActivationStateDto })
@@ -116,7 +116,7 @@ export class PurchaseFundingController {
   @ApiOperation({
     summary: "Activate the membership for a purchase",
     description:
-      "Admin only. Checks current funding and starts validity on the Riyadh date of approval or an explicitly selected future Riyadh date. Positive-price purchases with a balance due require an explicit override and reason.",
+      "Admin or Staff with membership.activate. Checks current funding and starts validity on the Riyadh date of approval or an explicitly selected future Riyadh date. Positive-price purchases with a balance due require an Admin-only explicit override and reason.",
   })
   @ApiParam({ name: "purchaseId", schema: { type: "string", format: "uuid" } })
   @ApiHeader({ name: "Idempotency-Key", required: true })

@@ -183,3 +183,8 @@ The supplied identity anchors Client/Coach journeys. The [58-case QA handoff](do
 and [environment/networking inventory](docs/milestone-4/qa/s16-environment-and-networking.md)
 are ready; physical Android/iOS and full M4 acceptance remain pending approved
 nonproduction infrastructure and the documented acceptance gates.
+
+
+## Current integration scope (2026-12-05)
+
+The isolated master integration branch includes [manual Admin commissions and own-Coach financial profiles](docs/policies/manual-coach-commissions-v1.md), [explicit Staff delegation](docs/release/STAFF-PERMISSION-RECONCILIATION.md), and [editable session types](docs/release/STAGE-THREE-A-RESULTS.md). These latest approved rules supersede historical exclusions. Initial studio attendance/charging settings remain owner-configurable. [Push remains disabled with provider selection open](docs/release/PUSH-INTEGRATION-BOUNDARY.md); mandatory production delivery is still a release gate. See the release documents for exact-source evidence and outstanding acceptance; integration is not deployment or store-publication approval.

@@ -255,6 +255,10 @@ def counts(env, snapshot=None):
         "SELECT 'operational_exports' name,count(*) total FROM operational_export UNION ALL "
         "SELECT 'notification_outbox' name,count(*) total FROM notification_outbox UNION ALL "
         "SELECT 'notification_inbox' name,count(*) total FROM notification_inbox UNION ALL "
+        "SELECT 'commission_distributions' name,count(*) total FROM commission_private.distribution UNION ALL "
+        "SELECT 'commission_revisions' name,count(*) total FROM commission_private.distribution_revision UNION ALL "
+        "SELECT 'commission_payments' name,count(*) total FROM commission_private.payment UNION ALL "
+        "SELECT 'commission_reversals' name,count(*) total FROM commission_private.payment_reversal UNION ALL "
         "SELECT 'audit' name,count(*) total FROM audit_log UNION ALL "
         "SELECT 'migrations' name,count(*) total FROM _prisma_migrations)x"
     )
@@ -268,7 +272,9 @@ def totals(env, snapshot=None):
         "'ledgerUnits',(SELECT COALESCE(sum(units),0)::text FROM entitlement_entry),"
         "'netSettlement',(SELECT COALESCE(sum(settlement_delta),0)::text FROM financial_posting),"
         "'receivable',(SELECT COALESCE(sum(outstanding_amount),0)::text FROM purchase_position),"
-        "'credit',(SELECT COALESCE(sum(balance_amount),0)::text FROM credit_position))"
+        "'credit',(SELECT COALESCE(sum(balance_amount),0)::text FROM credit_position),"
+        "'commissionAssigned',(SELECT coalesce(sum(v.amount),0)::text FROM commission_private.distribution d CROSS JOIN LATERAL(SELECT amount FROM commission_private.distribution_revision r WHERE r.distribution_id=d.id ORDER BY revision DESC LIMIT 1)v),"
+        "'commissionPaid',(SELECT coalesce(sum(p.amount),0)::text FROM commission_private.payment p WHERE NOT EXISTS(SELECT 1 FROM commission_private.payment_reversal r WHERE r.payment_id=p.id)))"
     )
     return snapshot_query(env, sql, snapshot)
 
@@ -528,7 +534,7 @@ def restore(archive, target_db=None, keep_target=False, post_restore_sanitize=Fa
                     '-v',
                     'ON_ERROR_STOP=1',
                     '-c',
-                    "SELECT bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
+                    "SELECT NOT has_schema_privilege('studio_api','commission_private','USAGE') AND NOT has_schema_privilege('studio_reporting','commission_private','USAGE') AND NOT has_schema_privilege('studio_worker','commission_private','USAGE') AND NOT has_function_privilege('studio_reporting','public.studio_commission_read(uuid,uuid,uuid,integer,uuid)','EXECUTE') AND NOT has_function_privilege('studio_worker','public.studio_commission_write(uuid,text,uuid,integer,jsonb,uuid,uuid)','EXECUTE') AND bool_and(NOT has_table_privilege('studio_api',name,'UPDATE')AND NOT has_table_privilege('studio_api',name,'DELETE'))FROM(VALUES('entitlement_entry'),('finance_entry'),('operational_export'),('audit_log'),('attendance_revision'),('attendance_verification'),('attendance_policy_version'),('attendance_policy_event'),('attendance_dispute'),('attendance_evidence'),('attendance_batch'),('attendance_batch_result'))x(name)",
                 ],
                 restored,
                 stdout=subprocess.PIPE,

@@ -180,6 +180,7 @@ class Copy {
       'UNCERTAIN': ['Under reconciliation', 'قيد المطابقة'],
       'PARTIAL': ['Partially refunded', 'مسترد جزئياً'],
       'PAID': ['Paid', 'مدفوع'],
+      'COMMISSION_PENDING': ['Pending payment', 'بانتظار الدفع'],
       'UNPAID': ['Unpaid', 'غير مدفوع'],
       'VOIDED': ['Voided', 'تم إبطال الطلب'],
       'INITIAL_GRANT': ['Initial session grant', 'منح الجلسات الأصلية'],

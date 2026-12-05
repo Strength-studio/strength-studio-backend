@@ -73,7 +73,7 @@ export class PaymentController {
   @ApiOperation({
     summary: "Verify a recorded payment",
     description:
-      "Admin only. Verifies an unverified receipt and records the authenticated verifier and server timestamp.",
+      "Admin or Staff with payment.verify. Verifies an unverified receipt and records the authenticated verifier and server timestamp.",
   })
   @ApiParam({ name: "paymentId", schema: { type: "string", format: "uuid" } })
   @ApiHeader({ name: "Idempotency-Key", required: true })
@@ -146,7 +146,7 @@ export class PaymentController {
   @ApiOperation({
     summary: "Allocate authorized payment funds to a purchase",
     description:
-      "Admin only. Records an allocation to an existing purchase for the same Client.",
+      "Admin or Staff with payment.allocate. Records an allocation to an existing purchase for the same Client.",
   })
   @ApiParam({ name: "paymentId", schema: { type: "string", format: "uuid" } })
   @ApiHeader({ name: "Idempotency-Key", required: true })

@@ -1,3 +1,5 @@
+import { AdminCommissionController, CoachCommissionController } from './commissions/commission.controller';
+import { Commissions } from './commissions/commission.service';
 import { AttendancePolicyService } from './attendance-policy/policy.service';
 import { AttendancePolicyController } from './attendance-policy/policy.controller';
 import {OperationsCenter} from './operations-center/operations.service';
@@ -85,7 +87,7 @@ export async function createApp(config: Config) {
     {
       module: AppModule,
       imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-      controllers: [AttendancePolicyController,CenterController,ClientWorkflowController,NotificationController,
+      controllers: [AdminCommissionController,CoachCommissionController,AttendancePolicyController,CenterController,ClientWorkflowController,NotificationController,
         FinanceController,
         IntegrityController,
         AttendanceQueueController,
@@ -108,7 +110,7 @@ export async function createApp(config: Config) {
         OperationsController,
         MembershipController,
       ],
-      providers: [AttendancePolicyService,OperationsCenter,ClientWorkflows,Notifications,
+      providers: [Commissions,AttendancePolicyService,OperationsCenter,ClientWorkflows,Notifications,
         { provide: CONFIG, useValue: config },
         SandboxEmailTransport,
         SmtpEmailTransport,

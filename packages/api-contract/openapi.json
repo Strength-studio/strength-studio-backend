@@ -1,6 +1,691 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/admin/commissions": {
+      "get": {
+        "operationId": "AdminCommissionController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "coachId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      },
+      "post": {
+        "operationId": "AdminCommissionController_assign",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCommissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionCommandResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/verified-attendance": {
+      "get": {
+        "operationId": "AdminCommissionController_verified",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "coachId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedCommissionAttendancePage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/{id}": {
+      "get": {
+        "operationId": "AdminCommissionController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/{id}/revisions": {
+      "post": {
+        "operationId": "AdminCommissionController_revise",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviseCommissionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionCommandResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/{id}/payments": {
+      "post": {
+        "operationId": "AdminCommissionController_pay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCommissionPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionCommandResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      },
+      "get": {
+        "operationId": "AdminCommissionController_payments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionPaymentPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/{id}/payments/{paymentId}/reversal": {
+      "post": {
+        "operationId": "AdminCommissionController_reverse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseCommissionPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionCommandResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/admin/commissions/{id}/history": {
+      "get": {
+        "operationId": "AdminCommissionController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionRevisionPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Manual Coach commissions"
+        ]
+      }
+    },
+    "/api/v1/coach/commissions": {
+      "get": {
+        "operationId": "CoachCommissionController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Own Coach financial profile"
+        ]
+      }
+    },
+    "/api/v1/coach/commissions/{id}": {
+      "get": {
+        "operationId": "CoachCommissionController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionDetailView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Own Coach financial profile"
+        ]
+      }
+    },
+    "/api/v1/coach/commissions/{id}/payments": {
+      "get": {
+        "operationId": "CoachCommissionController_payments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionPaymentPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Own Coach financial profile"
+        ]
+      }
+    },
+    "/api/v1/coach/commissions/{id}/history": {
+      "get": {
+        "operationId": "CoachCommissionController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Object"
+                }
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionRevisionPageView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Own Coach financial profile"
+        ]
+      }
+    },
     "/api/v1/attendance-policy/configuration": {
       "get": {
         "operationId": "AttendancePolicyController_configuration",
@@ -3714,25 +4399,6 @@
         ]
       }
     },
-    "/api/v1/admin/commissions": {
-      "get": {
-        "operationId": "DeferredController_commissions",
-        "parameters": [],
-        "responses": {
-          "409": {
-            "description": "Admin-only boundary, no commission records in Foundation"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Deferred workflow boundaries"
-        ]
-      }
-    },
     "/api/v1/packages": {
       "get": {
         "operationId": "CatalogController_listPublic",
@@ -4841,7 +5507,7 @@
     },
     "/api/v1/payments/{paymentId}/verify": {
       "post": {
-        "description": "Admin only. Verifies an unverified receipt and records the authenticated verifier and server timestamp.",
+        "description": "Admin or Staff with payment.verify. Verifies an unverified receipt and records the authenticated verifier and server timestamp.",
         "operationId": "PaymentController_verify",
         "parameters": [
           {
@@ -4984,7 +5650,7 @@
     },
     "/api/v1/payments/{paymentId}/allocations": {
       "post": {
-        "description": "Admin only. Records an allocation to an existing purchase for the same Client.",
+        "description": "Admin or Staff with payment.allocate. Records an allocation to an existing purchase for the same Client.",
         "operationId": "PaymentController_allocate",
         "parameters": [
           {
@@ -5181,7 +5847,7 @@
     },
     "/api/v1/purchases/{purchaseId}/membership": {
       "get": {
-        "description": "Admin only. Reads the membership linked to this purchase.",
+        "description": "Admin or Staff with membership.activate. Reads the membership linked to this purchase.",
         "operationId": "PurchaseFundingController_membership",
         "parameters": [
           {
@@ -5231,7 +5897,7 @@
     },
     "/api/v1/purchases/{purchaseId}/activate-membership": {
       "post": {
-        "description": "Admin only. Checks current funding and starts validity on the Riyadh date of approval or an explicitly selected future Riyadh date. Positive-price purchases with a balance due require an explicit override and reason.",
+        "description": "Admin or Staff with membership.activate. Checks current funding and starts validity on the Riyadh date of approval or an explicitly selected future Riyadh date. Positive-price purchases with a balance due require an Admin-only explicit override and reason.",
         "operationId": "PurchaseFundingController_activate",
         "parameters": [
           {
@@ -7833,6 +8499,564 @@
       }
     },
     "schemas": {
+      "Object": {
+        "type": "object",
+        "properties": {}
+      },
+      "CommissionView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "amount": {
+            "type": "string"
+          },
+          "paidAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PARTIALLY_PAID",
+              "PAID"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "coachId",
+          "coachName",
+          "createdAt",
+          "revision",
+          "currency",
+          "amount",
+          "paidAmount",
+          "outstandingAmount",
+          "periodStart",
+          "periodEnd",
+          "notes",
+          "status"
+        ]
+      },
+      "CommissionPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "VerifiedCommissionAttendanceView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "servedCoachId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "servedStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "servedEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "actualStart": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "actualEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "bookingId",
+          "servedCoachId",
+          "outcome",
+          "verifiedAt",
+          "servedStartsAt",
+          "servedEndsAt",
+          "actualStart",
+          "actualEnd"
+        ]
+      },
+      "VerifiedCommissionAttendancePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedCommissionAttendanceView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "VERIFIED_PARTICIPANT_ATTENDANCE"
+            ]
+          },
+          "automaticCommission": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "unit",
+          "automaticCommission"
+        ]
+      },
+      "CommissionPaymentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reversedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "paidAt",
+          "recordedAt",
+          "reference",
+          "notes",
+          "reversedAt"
+        ]
+      },
+      "CommissionRevisionView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "amount",
+          "periodStart",
+          "periodEnd",
+          "notes",
+          "recordedAt"
+        ]
+      },
+      "CommissionDetailView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "coachName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "SAR"
+            ]
+          },
+          "amount": {
+            "type": "string"
+          },
+          "paidAmount": {
+            "type": "string"
+          },
+          "outstandingAmount": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PARTIALLY_PAID",
+              "PAID"
+            ]
+          },
+          "paymentsNextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "historyNextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentView"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionRevisionView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "coachId",
+          "coachName",
+          "createdAt",
+          "revision",
+          "currency",
+          "amount",
+          "paidAmount",
+          "outstandingAmount",
+          "periodStart",
+          "periodEnd",
+          "notes",
+          "status",
+          "paymentsNextCursor",
+          "historyNextCursor",
+          "payments",
+          "history"
+        ]
+      },
+      "AssignCommissionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "amount": {
+            "type": "string",
+            "example": "150.00",
+            "description": "Positive manually assigned SAR amount, at most two decimal places"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Visible to the assigned Coach; empty notes are allowed"
+          },
+          "coachId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "periodStart",
+          "periodEnd",
+          "notes",
+          "coachId"
+        ]
+      },
+      "CommissionCommandResult": {
+        "type": "object",
+        "properties": {
+          "distributionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "distributionId",
+          "recordId"
+        ]
+      },
+      "ReviseCommissionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "amount": {
+            "type": "string",
+            "example": "150.00",
+            "description": "Positive manually assigned SAR amount, at most two decimal places"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Visible to the assigned Coach; empty notes are allowed"
+          },
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "reason",
+          "amount",
+          "periodStart",
+          "periodEnd",
+          "notes",
+          "expectedRevision"
+        ]
+      },
+      "RecordCommissionPaymentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "amount": {
+            "type": "string",
+            "example": "50.00"
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Actual payment time with an explicit timezone, never in the future"
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 240,
+            "description": "Coach-visible manual payment reference; never credentials or account secrets"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Coach-visible payment notes"
+          }
+        },
+        "required": [
+          "reason",
+          "expectedRevision",
+          "amount",
+          "paidAt",
+          "reference",
+          "notes"
+        ]
+      },
+      "ReverseCommissionPaymentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "reason",
+          "expectedRevision"
+        ]
+      },
+      "CommissionPaymentPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "CommissionRevisionPageView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionRevisionView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
       "Buffer": {
         "type": "object",
         "properties": {}
@@ -11675,10 +12899,6 @@
           "registrationEnabled",
           "expectedPolicyId"
         ]
-      },
-      "Object": {
-        "type": "object",
-        "properties": {}
       },
       "TeamMemberView": {
         "type": "object",

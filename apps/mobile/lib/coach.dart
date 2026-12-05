@@ -1,3 +1,4 @@
+import 'coach_finance.dart';
 import 'attendance_policy.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -323,7 +324,7 @@ class _CoachHomeState extends State<CoachHome> {
                 ],
               ),
             ),
-          ] else ...[
+          ] else if (tab == 2) ...[
             StudioSection(c.t('Your notifications', 'إشعاراتك')),
             TextButton(
               onPressed: blocked ? null : saveLanguage,
@@ -407,6 +408,8 @@ class _CoachHomeState extends State<CoachHome> {
                 ],
               ),
             ),
+          ] else ...[
+            CoachFinancialProfile(api: api, copy: c),
           ],
         ],
       ),

@@ -15,6 +15,13 @@ export function useOperations(actor: Actor) {
     [pending, setPending] = useState(false);
   function setMessage(value: string) {
     const errors: Record<string, string> = {
+      COMMISSION_CHANGED:'This distribution changed. Refresh and review its current revision before submitting a new decision.',
+      COMMISSION_AMOUNT_BELOW_PAID:'The assigned amount cannot be reduced below recorded unreversed payments.',
+      COMMISSION_PAYMENT_EXCEEDS_OUTSTANDING:'The payment exceeds the outstanding assigned amount. Review the payment history.',
+      COMMISSION_PAYMENT_IN_FUTURE:'Use the actual payment timestamp, including its timezone. Future payments cannot be recorded.',
+      COMMISSION_PAYMENT_ALREADY_REVERSED:'This payment record was already reversed. Refresh its immutable history.',
+      COACH_NOT_ELIGIBLE:'Select an active, verified Coach. Existing financial history remains available for Admin settlement.',
+
       SCHEDULED_SESSION_NOT_FOUND:'This scheduled session or participant could not be found.',
       BOOKING_NOT_FOUND:'This scheduled session or participant could not be found.',
 

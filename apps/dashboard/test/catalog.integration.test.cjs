@@ -161,7 +161,7 @@ async function relay(actor, status, route, options = {}) {
 test('catalog relay keeps origin, CSRF, route and input boundaries', async () => {
   await relay({ cookie: '' }, 401, 'packages');
   const admin = await signIn('admin');
-  await relay(admin, 404, 'admin/commissions');
+  await relay(admin, 200, 'admin/commissions');
   await relay(admin, 404, 'auth/login', { method: 'POST', payload: {} });
   await relay(admin, 404, 'packages%2fmanagement');
   await relay(admin, 404, 'packages', { method: 'PATCH', payload: {} });

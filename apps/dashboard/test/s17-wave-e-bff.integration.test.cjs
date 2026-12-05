@@ -930,7 +930,36 @@ test('Admin BFF delegates Staff financial reads explicitly; Chrome shows permitt
       await browser.until(`document.body.textContent.includes('Receivables and installments')`, 'Staff receivables workspace');
       assert.equal(await browser.evaluate(`document.body.textContent.includes('Admin access required')`),false);
     });
-    assert.equal((await staffJar.req('/api/studio/v1/admin/commissions')).status,404);
+    assert.equal((await staffJar.req('/api/studio/v1/admin/commissions')).status,403);
   } finally { assert.equal((await change(false)).status,204); }
   assert.equal((await staffJar.req('/api/studio/v1/finance/purchases')).status,403);
+});
+
+test('Admin commission forms preserve lost-response intent and record partial/final payments; Coach and Staff remain isolated',async()=>{
+ const jar=new CookieJar(),csrf=await jar.login(users.admin.normalizedEmail,'198.51.100.93');
+ await withChrome(dashboardOrigin,'Manual commission distribution',async browser=>{
+  for(const [k,v]of jar.map)await browser.setCookie(dashboardOrigin,`${k}=${v}`);
+  await browser.go('/commissions');
+  await browser.until(`document.querySelector('input[name=coachId]')&&!document.querySelector('input[name=coachId]').matches(':disabled')`,'Admin assignment form');
+  await browser.evaluate(`(()=>{window.__commissionAttempts=[];const original=window.fetch.bind(window);let lose=true;window.fetch=async(url,init)=>{if(url==='/api/studio/v1/admin/commissions'&&init?.method==='POST'){window.__commissionAttempts.push({key:init.headers['Idempotency-Key'],body:init.body});const r=await original(url,init);window.__commissionAttempts.at(-1).status=r.status;if(lose&&r.ok){lose=false;throw new TypeError('Synthetic lost assignment acknowledgement');}return r;}return original(url,init);};const form=document.querySelector('input[name=coachId]').form;for(const [k,v]of Object.entries({coachId:${JSON.stringify(users.coach.id)},amount:'100.01',periodStart:'2026-11-01',periodEnd:'2026-11-30',notes:'Visible manual commission points',reason:'Private Admin allocation reasoning'}))form.elements.namedItem(k).value=v;window.__commissionFormState={valid:form.checkValidity(),fields:[...form.elements].filter(e=>e.name).map(e=>({name:e.name,value:e.value,disabled:e.matches(':disabled'),valid:e.checkValidity()}))};form.requestSubmit();})()`);
+  assert.equal((await browser.evaluate('window.__commissionFormState')).valid,true,JSON.stringify(await browser.evaluate('window.__commissionFormState')));
+  await browser.until(`window.__commissionAttempts?.[0]?.status`, 'commission server response');
+  assert.equal((await browser.evaluate('window.__commissionAttempts[0]')).status,201,JSON.stringify(await browser.evaluate('window.__commissionAttempts[0]')));
+  await browser.until(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Retry original commission request')`,'lost commission acknowledgement');
+  await browser.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry original commission request').click()`);
+  await browser.until(`document.body.textContent.includes('Selected distribution')&&[...document.querySelectorAll('legend')].some(l=>l.textContent==='Record actual payment'&&!l.parentElement.disabled)`,'confirmed assignment and payment form');
+  const attempts=await browser.evaluate('window.__commissionAttempts');assert.equal(attempts.length,2);assert.deepEqual(attempts[0],attempts[1]);
+  for(const [amount,status]of [['40.01','PARTIALLY_PAID'],['60.00','PAID']]){
+   await browser.evaluate(`(()=>{const form=[...document.querySelectorAll('legend')].find(l=>l.textContent==='Record actual payment').closest('form');for(const [k,v]of Object.entries({amount:${JSON.stringify(amount)},paidAt:${JSON.stringify(new Date(Date.now()-1000).toISOString())},reference:'Synthetic browser payout '+${JSON.stringify(amount)},notes:'Coach-visible settlement',reason:'Private payment evidence review'}))form.elements.namedItem(k).value=v;form.requestSubmit();})()`);
+   await browser.until(`[...document.querySelectorAll('h2')].find(h=>h.textContent==='Selected distribution')?.nextElementSibling?.textContent.includes(${JSON.stringify(' · '+status+' · ')})&&[...document.querySelectorAll('button')].some(b=>b.textContent==='Assign distribution'&&!b.matches(':disabled'))`,'recorded '+status);
+  }
+ });
+ const list=await jar.req('/api/studio/v1/admin/commissions?coachId='+users.coach.id);assert.equal(list.status,200);
+ const distribution=list.body.items.find(r=>r.notes==='Visible manual commission points');assert.equal(distribution.status,'PAID');assert.equal(distribution.paidAmount,'100.01');
+ const own=new CookieJar();await own.login(users.coach.normalizedEmail,'198.51.100.94');
+ const ownDetail=await own.req('/api/studio/v1/coach/commissions/'+distribution.id);assert.equal(ownDetail.status,200);assert.equal(ownDetail.body.payments.length,2);assert(!JSON.stringify(ownDetail.body).includes('Private Admin'));assert(!JSON.stringify(ownDetail.body).includes('Private payment'));
+ assert.equal((await own.req('/api/studio/v1/admin/commissions')).status,403);
+ assert.equal((await own.req('/api/studio/v1/coach/commissions?coachId='+users.client.id)).status,400);
+ const denied=await jar.req('/api/studio/v1/admin/commissions',{method:'POST',origin:'https://untrusted.invalid',csrf,headers:{'x-studio-actor':users.admin.id,'idempotency-key':randomUUID()},body:{}});assert.equal(denied.status,403);
+ const count=await db.auditLog.count({where:{targetId:distribution.id,action:'COMMISSION_ASSIGNED'}});assert.equal(count,1);
 });

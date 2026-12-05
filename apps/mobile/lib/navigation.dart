@@ -35,6 +35,10 @@ List<StudioDestination> studioDestinations(
     ),
     StudioDestination(c.t('My Clients', 'عملائي'), Icons.people_outline),
     StudioDestination(c.t('Inbox', 'الإشعارات'), Icons.notifications_outlined),
+    StudioDestination(
+      c.t('Financial profile', 'الملف المالي'),
+      Icons.receipt_long_outlined,
+    ),
   ],
 };
 

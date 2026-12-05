@@ -180,9 +180,5 @@ export class DeferredController {
     throw failure(409, 'WORKFLOW_NOT_ENABLED');
   }
 
-  @Get('admin/commissions') @RequireAction('commission.read')
-  @ApiConflictResponse({ description: 'Admin-only boundary, no commission records in Foundation' })
-  commissions() {
-    throw failure(409, 'WORKFLOW_NOT_ENABLED');
-  }
+
 }

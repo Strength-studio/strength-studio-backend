@@ -76,6 +76,10 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+  COMMISSION_ASSIGNED
+  COMMISSION_REVISED
+  COMMISSION_PAYMENT_RECORDED
+  COMMISSION_PAYMENT_REVERSED
   ATTENDANCE_POLICY_EVENT
  REPORT_EXPORTED
  BOOKING_CHANGE_REQUESTED
@@ -148,6 +152,7 @@ enum AuditAction {
 }
 
 enum AuditTarget {
+  COMMISSION_DISTRIBUTION
   ATTENDANCE_POLICY_RECORD
  OPERATIONAL_EXPORT
  BOOKING_CHANGE_REQUEST
@@ -959,6 +964,7 @@ model AttendanceVerification {
   @@index([adminId])
   @@index([bookingId])
   @@map("attendance_verification")
+  @@index([verifiedAt(sort: Desc), id(sort: Desc)], map: "commission_verified_attendance_cursor")
 }
 
 model EntitlementEntry {

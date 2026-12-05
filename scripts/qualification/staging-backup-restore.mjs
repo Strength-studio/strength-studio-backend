@@ -185,6 +185,19 @@ try {
     VALUES (${auditRow.id}::uuid, ${clientUser.id}::uuid, 'BOOKING', ${randomUUID()}::uuid, 'IN_APP', 'PENDING')
   `;
 
+  // Manual commission records are private financial facts and must survive an encrypted/sanitized restore.
+  const commissionCoach=await srcDbClient.user.findFirstOrThrow({where:{role:'COACH',accountState:'ACTIVE'}});
+  const commissionId=randomUUID();
+  async function commissionRecord(operation,revision,payload,action){
+    const event=await srcDbClient.auditLog.create({data:{actorId:adminUser.id,action,targetType:'COMMISSION_DISTRIBUTION',targetId:commissionId,requestId:randomUUID(),reason:'Synthetic backup qualification',redactedDetails:{operation}}});
+    const recordId=randomUUID();const [r]=await srcDbClient.$queryRaw`SELECT public.studio_commission_write(${adminUser.id}::uuid,${operation},${commissionId}::uuid,${revision}::integer,${JSON.stringify(payload)}::jsonb,${event.id}::uuid,${recordId}::uuid) AS result`;
+    assert.equal(r.result,'OK');return recordId;
+  }
+  await commissionRecord('assign',0,{coachId:commissionCoach.id,amount:'100.01',periodStart:'2026-11-01',periodEnd:'2026-11-30',notes:'Synthetic private distribution'},'COMMISSION_ASSIGNED');
+  const reversedPayment=await commissionRecord('pay',1,{amount:'40.01',paidAt:new Date(Date.now()-1000).toISOString(),reference:'Synthetic manual payout',notes:'Synthetic Coach-visible payment'},'COMMISSION_PAYMENT_RECORDED');
+  await commissionRecord('reverse',2,{paymentId:reversedPayment},'COMMISSION_PAYMENT_REVERSED');
+  await commissionRecord('pay',3,{amount:'20.00',paidAt:new Date(Date.now()-1000).toISOString(),reference:'Synthetic corrected payout',notes:''},'COMMISSION_PAYMENT_RECORDED');
+
   // 3. Execute real backup while another connection commits after the dump snapshot.
   const usersBeforeBackup = await srcDbClient.user.count();
   const backupEnv = {
@@ -306,6 +319,12 @@ try {
   rstDbClient = new PrismaClient({ datasourceUrl: rstMigUrl.href });
   assert.equal(await rstDbClient.user.count(), usersBeforeBackup, 'E3-B01: restored users must match the dump snapshot');
   assert.equal(await rstDbClient.user.findUnique({ where: { id: backupOut.concurrentUserId } }), null, 'E3-B01: later source commit must not leak into restored snapshot');
+  const [restoredCommission]=await rstDbClient.$queryRaw`SELECT public.studio_commission_read(${adminUser.id}::uuid,NULL,${commissionId}::uuid,25,NULL) AS value`;
+  assert.equal(restoredCommission.value.amount,'100.01');assert.equal(restoredCommission.value.paidAmount,'20.00');assert.equal(restoredCommission.value.status,'PARTIALLY_PAID');
+  assert.equal(restoredCommission.value.payments.length,2);assert.equal(restoredCommission.value.payments.filter(p=>p.reversedAt!==null).length,1);assert.equal(restoredCommission.value.history.length,1);
+  const restoredApi=new PrismaClient({datasourceUrl:rstApiUrl.href});
+  try{await assert.rejects(restoredApi.$queryRaw`SELECT * FROM commission_private.distribution`,e=>e.meta?.code==='42501');}finally{await restoredApi.$disconnect();}
+
   const [{ activeSessions, unconsumedTokens, openChallenges, preservedConsumed, pendingOutbox }] = await rstDbClient.$queryRaw`
     SELECT
       (SELECT count(*)::int FROM public.auth_session WHERE revoked_at IS NULL) AS "activeSessions",

@@ -246,7 +246,7 @@ test('both activation routes and commission reads stay Admin-only even with a st
   await expectStatus(409, membership + '/activate', { method: 'POST', access: sessions.admin.accessToken });
   await expectStatus(400, membership + '/activate-exception', { method: 'POST', access: sessions.admin.accessToken, body: { reason: ' ' } });
   await expectStatus(409, membership + '/activate-exception', { method: 'POST', access: sessions.admin.accessToken, body: { reason: 'Test reason' } });
-  await expectStatus(409, '/admin/commissions', { access: sessions.admin.accessToken });
+  await expectStatus(200, '/admin/commissions', { access: sessions.admin.accessToken });
 });
 
 test('concurrent idempotent publication commits one revision, one result, and one audit record', async () => {
@@ -3772,7 +3772,7 @@ test('Next.js BFF keeps tokens server-side and enforces origin, CSRF, rotation a
     }
     const me = await browser('/api/studio/v1/me');
     assert.equal((await me.json()).id, users.other.id);
-    assert.equal((await browser('/api/studio/v1/admin/commissions')).status, 404);
+    assert.equal((await browser('/api/studio/v1/admin/commissions')).status, 403);
     const oldRefresh = jar.get('__Host-ss_refresh');
     const csrf = (await (await browser('/api/session/csrf')).json()).csrfToken;
     assert.equal((await browser('/api/session/refresh', { method: 'POST', origin: dashboard })).status, 403);
@@ -3799,6 +3799,10 @@ async function legacySessionType(database, {data}) {
 
 
 test('explicit Staff booking delegation preserves audit attribution and schedule cancellation can safely reject pending changes',async()=>{
+ const priorUsers=users,priorSessions=sessions;users={...users};sessions={...sessions};
+ const passwordHash=await hashPassword(password);
+ for(const role of ['admin','staff','client']){const r=role.toUpperCase();users[role]=await migrator.user.create({data:{normalizedEmail:randomUUID()+'@delegation.invalid',role:r,accountState:'ACTIVE',emailVerifiedAt:new Date(),passwordHash,...(r==='CLIENT'?{client:{create:{displayName:'Delegated test Client'}}}:{})}});sessions[role]=await app.get(Sessions).login(users[role].normalizedEmail,password);}
+ try{
  const f=await bookingFixture(), session=await f.session(), membership=await f.membership();
  const grants=['booking.read','booking.assist','booking.approve','booking.cancel.decide'];
  for(const a of grants)await expectStatus(204,`/staff-grants/${users.staff.id}/${a}`,grantOptions(true));
@@ -3818,4 +3822,5 @@ test('explicit Staff booking delegation preserves audit attribution and schedule
  await expectStatus(204,'/scheduling/sessions/'+next.id+'/cancel',write({expectedRevision:next.revision,reason:'Authorized schedule cancellation'}));
  assert.equal((await migrator.bookingChangeDecision.findUniqueOrThrow({where:{requestId:changeId}})).decision,'REJECTED');
  await expectStatus(204,`/staff-grants/${users.staff.id}/schedule.manage`,grantOptions(false));
+ }finally{users=priorUsers;sessions=priorSessions;}
 });
