@@ -12,19 +12,19 @@ export type Action =
   | { kind: 'clone' | 'edit' | 'publish'; offer: PackageDetail; version: DraftVersion }
   | { kind: 'archive'; offer: PackageDetail }
   | { kind: 'createType' }
-  | { kind: 'archiveType'; sessionType: SessionType };
+  | { kind: 'editType' | 'archiveType'; sessionType: SessionType };
 
 const titles = {
   create: 'Create package', clone: 'Create successor draft', edit: 'Edit draft', publish: 'Publish version',
-  archive: 'Archive package', createType: 'Create session type', archiveType: 'Archive session type',
+  archive: 'Archive package', createType: 'Create session type', editType: 'Edit session type', archiveType: 'Archive session type',
 };
 const labels = {
   create: 'Create draft', clone: 'Create draft', edit: 'Save draft', publish: 'Publish version',
-  archive: 'Archive package', createType: 'Create session type', archiveType: 'Archive session type',
+  archive: 'Archive package', createType: 'Create session type', editType: 'Edit session type', archiveType: 'Archive session type',
 };
 const done = {
   create: 'Package draft created.', clone: 'Successor draft created.', edit: 'Draft saved.', publish: 'Version published.',
-  archive: 'Package archived.', createType: 'Session type created.', archiveType: 'Session type archived.',
+  archive: 'Package archived.', createType: 'Session type created.', editType: 'Session type updated.', archiveType: 'Session type archived.',
 };
 
 function TermsFields({ initial, types }: { initial?: DraftVersion; types: SessionType[] | null }) {
@@ -121,6 +121,7 @@ export function CatalogDialog({ actorId, action, types, onClose, onComplete, onE
       if (failure instanceof CatalogError) {
         if (failure.status === 401) onExpired();
         if (failure.status === 503) setRetry(intent);
+        if (failure.status === 409 && action.kind === 'editType') setBlocked(true);
         if (failure.status === 409 && offer) {
           setBlocked(true);
           try { setConflict(await packageDetail(offer.id)); }
@@ -171,9 +172,16 @@ export function CatalogDialog({ actorId, action, types, onClose, onComplete, onE
         case 'createType': {
           const name = String(data.get('name') ?? '').trim();
           if (!name) throw new Error('Enter a session-type name.');
-          intent = newWrite('session-types', { code, name, mode: data.get('mode') });
+          intent = newWrite('session-types', { code, name, mode: data.get('mode'), description: String(data.get('description') ?? '') });
           break;
         }
+        case 'editType':
+          if (!reason) throw new Error('Enter a reason for changing this session type.');
+          intent = newWrite('session-types/' + action.sessionType.id, {
+            expectedRevision: action.sessionType.revision ?? 1, name: String(data.get('name') ?? '').trim(),
+            description: String(data.get('description') ?? ''), reason,
+          }, 'PATCH');
+          break;
         case 'archiveType':
           intent = newWrite('session-types/' + action.sessionType.id + '/archive', reason ? { reason } : {});
           break;
@@ -224,7 +232,15 @@ export function CatalogDialog({ actorId, action, types, onClose, onComplete, onE
         </>}
         {action.kind === 'createType' && <>
           <label>Name<input name="name" required maxLength={120} /></label>
+          <label>Description<textarea name="description" maxLength={2000} rows={3} /></label>
           <label>Mode<select name="mode"><option value="INDIVIDUAL">INDIVIDUAL</option><option value="GROUP">GROUP</option></select></label>
+        </>}
+        {action.kind === 'editType' && <>
+          <p>{action.sessionType.code} · Revision {action.sessionType.revision ?? 1}</p>
+          <label>Name<input name="name" defaultValue={action.sessionType.name} required maxLength={120} autoFocus /></label>
+          <label>Description<textarea name="description" defaultValue={action.sessionType.description ?? ''} maxLength={2000} rows={3} /></label>
+          <label>Reason<textarea name="reason" required maxLength={500} rows={2} /></label>
+          <p className="muted">Scheduled duration is configured in Scheduling. Minimum duration is configured in Attendance policy. Existing attendance keeps its recorded policy.</p>
         </>}
         {action.kind === 'archiveType' && <>
           <p><strong>{action.sessionType.name}</strong> will no longer be selectable or eligible for new publication. Issued versions retain its label.</p>

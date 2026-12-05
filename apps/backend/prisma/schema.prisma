@@ -446,6 +446,8 @@ model PackageVersion {
 }
 
 model SessionType {
+  description String @default("") @db.VarChar(2000)
+  revision Int @default(1)
   id          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   code        String                      @unique(map: "session_type_code_key") @db.VarChar(40)

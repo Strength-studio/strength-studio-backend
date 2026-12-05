@@ -1,5 +1,6 @@
 export type Account = { id: string; email: string; role: string; permissions?: string[] };
-export type SessionType = { id: string; code: string; name: string; mode: 'INDIVIDUAL' | 'GROUP' };
+export type SessionType = { id: string; code: string; name: string; mode: 'INDIVIDUAL' | 'GROUP'; description?: string; revision?: number };
+export type ManagedSessionType = SessionType & { archivedAt: string | null; minimumMinutes: number | null; schedulingSettings: { durationMinutes: number; bufferMinutes: number; groupCapacity: number | null } | null };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 export type Terms = {
   name: string; description: string; price: string; kind: 'TIME' | 'SESSION';
@@ -32,6 +33,7 @@ const messages: Record<string, string> = {
   CATALOG_VERSION_ISSUED: 'This version has already been issued. Its terms are read-only.',
   CATALOG_PACKAGE_ARCHIVED: 'This package has been archived and can no longer be changed.',
   CATALOG_CODE_EXISTS: 'That code already exists. Use a unique code.',
+  SESSION_TYPE_CHANGED: 'This session type changed. Close and reopen it to review the latest revision.',
   SESSION_TYPE_ARCHIVED: 'This session type has already been archived.',
   INVALID_SESSION_TYPE: 'An eligible session type is missing or archived. Review the active types.',
   INVALID_SESSION_ALLOWANCE: 'Session packages require a positive allowance. Time packages cannot have an allowance.',
@@ -120,6 +122,17 @@ export async function activeTypes() {
   let cursor: string | null = null;
   do {
     const page: Page<SessionType> = await get(pagedPath('session-types', 100, cursor));
+    types.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return types;
+}
+
+export async function managedTypes() {
+  const types: ManagedSessionType[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<ManagedSessionType> = await get(pagedPath('session-types/management', 100, cursor));
     types.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);

@@ -846,3 +846,69 @@ test('disabled push capability relay stays honest and cannot enroll native devic
   assert.equal(result.status, 404);
   assert(!JSON.stringify(result.body).includes(token));
 });
+
+
+test('Admin edits session-type metadata in Chrome with immutable lost-response retry and retains inactive history', async () => {
+  const jar = new CookieJar();
+  const csrf = await jar.login(users.admin.normalizedEmail, '198.51.100.81');
+  const suffix = randomBytes(4).toString('hex').toUpperCase();
+  const name = 'Editable type ' + suffix, updated = 'Updated type ' + suffix;
+  const created = await jar.req('/api/studio/v1/session-types', {
+    method: 'POST', origin: dashboardOrigin, csrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { code: 'EDIT-' + suffix, name, description: 'Original description', mode: 'GROUP' },
+  });
+  assert.equal(created.status, 201);
+  const id = created.body.sessionTypeId;
+  await withChrome(dashboardOrigin, 'Session type configuration', async browser => {
+    for (const [k,v] of jar.map) await browser.setCookie(dashboardOrigin, `${k}=${v}`);
+    await browser.go('/');
+    await browser.until(`[...document.querySelectorAll('nav button')].some(b => b.textContent === 'Session types')`, 'Admin session-type navigation');
+    await browser.evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent === 'Session types').click()`);
+    await browser.until(`[...document.querySelectorAll('button')].some(b => b.getAttribute('aria-label') === ${JSON.stringify('Edit ' + name)})`, 'editable metadata row');
+    await browser.evaluate(`(() => {
+      window.__metadataAttempts = [];
+      const original = window.fetch.bind(window); let loseOnce = true;
+      window.fetch = async (url, init) => {
+        if (url === ${JSON.stringify('/api/studio/v1/session-types/' + id)} && init?.method === 'PATCH') {
+          window.__metadataAttempts.push({ key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+          const response = await original(url, init);
+          if (loseOnce && response.ok) { loseOnce = false; throw new TypeError('Synthetic lost metadata acknowledgement'); }
+          return response;
+        }
+        return original(url, init);
+      };
+      [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify('Edit ' + name)}).click();
+    })()`);
+    await browser.until(`document.querySelector('input[name=name]')?.value === ${JSON.stringify(name)}`, 'metadata edit form');
+    await browser.evaluate(`(() => {
+      const form = document.querySelector('input[name=name]').form;
+      form.elements.namedItem('name').value = ${JSON.stringify(updated)};
+      form.elements.namedItem('description').value = 'Updated description';
+      form.elements.namedItem('reason').value = 'Studio metadata acceptance';
+      form.requestSubmit();
+    })()`);
+    await browser.until(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Retry same request')`, 'lost-result immutable retry');
+    await browser.evaluate(`(() => {
+      document.querySelector('input[name=name]').value = 'Edited after lost response';
+      [...document.querySelectorAll('button')].find(b => b.textContent === 'Retry same request').click();
+    })()`);
+    await browser.until(`document.body.textContent.includes('Session type updated.') && [...document.querySelectorAll('button')].some(b => b.getAttribute('aria-label') === ${JSON.stringify('Archive ' + updated)})`, 'confirmed metadata update');
+    const attempts = await browser.evaluate('window.__metadataAttempts');
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[0], attempts[1]);
+    assert.equal(attempts[0].body.name, updated);
+    await browser.evaluate(`[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify('Archive ' + updated)}).click()`);
+    await browser.until(`document.querySelector('textarea[name=reason]')`, 'archive confirmation');
+    await browser.evaluate(`(() => { const form = document.querySelector('textarea[name=reason]').form; form.elements.namedItem('reason').value = 'Deactivate without deleting history'; form.requestSubmit(); })()`);
+    await browser.until(`document.body.textContent.includes('Session type archived.') && ![...document.querySelectorAll('button')].some(b => b.getAttribute('aria-label') === ${JSON.stringify('Edit ' + updated)})`, 'inactive metadata preserved');
+    await browser.until(`document.body.textContent.includes(${JSON.stringify(updated)}) && document.body.textContent.includes('Inactive')`, 'refreshed inactive history row');
+  });
+  const saved = await db.sessionType.findUnique({ where: { id } });
+  assert.equal(saved.name, updated);
+  assert.equal(saved.description, 'Updated description');
+  assert(saved.archivedAt);
+  assert.equal(saved.revision, 3);
+  const events = await db.auditLog.findMany({ where: { targetId: id, action: 'CATALOG_REFERENCE_CHANGED' } });
+  assert.equal(events.filter(e => e.redactedDetails.operation === 'edited').length, 1);
+});

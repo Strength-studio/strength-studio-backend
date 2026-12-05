@@ -4214,7 +4214,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTypePageDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4250,6 +4257,100 @@
         },
         "responses": {
           "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Public catalog"
+        ]
+      }
+    },
+    "/api/v1/session-types/management": {
+      "get": {
+        "operationId": "CatalogController_managedSessionTypes",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Use the nextCursor from the preceding page",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedSessionTypePageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Public catalog"
+        ]
+      }
+    },
+    "/api/v1/session-types/{sessionTypeId}": {
+      "patch": {
+        "operationId": "CatalogController_editSessionType",
+        "parameters": [
+          {
+            "name": "sessionTypeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSessionTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
             "description": ""
           }
         },
@@ -9689,6 +9790,188 @@
           "expectedCurrentVersionId"
         ]
       },
+      "SessionTypeViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "INDIVIDUAL",
+              "GROUP"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "mode",
+          "description",
+          "revision"
+        ]
+      },
+      "SessionTypePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionTypeViewDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "SchedulingDefaultsViewDto": {
+        "type": "object",
+        "properties": {
+          "durationMinutes": {
+            "type": "number"
+          },
+          "bufferMinutes": {
+            "type": "number"
+          },
+          "groupCapacity": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "durationMinutes",
+          "bufferMinutes",
+          "groupCapacity"
+        ]
+      },
+      "ManagedSessionTypeViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "INDIVIDUAL",
+              "GROUP"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "archivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "minimumMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "schedulingSettings": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SchedulingDefaultsViewDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "mode",
+          "description",
+          "revision",
+          "archivedAt",
+          "minimumMinutes",
+          "schedulingSettings"
+        ]
+      },
+      "ManagedSessionTypePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedSessionTypeViewDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "EditSessionTypeDto": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "name",
+          "description",
+          "reason"
+        ]
+      },
       "CreateSessionTypeDto": {
         "type": "object",
         "properties": {
@@ -9699,6 +9982,10 @@
           "name": {
             "type": "string",
             "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
           },
           "mode": {
             "type": "string",

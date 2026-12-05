@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import {
-  Account, activeTypes, AuditEvent, capability, CatalogError, currentVersion, dateTime, errorText, get, money, Offer,
+  Account, activeTypes, managedTypes, AuditEvent, capability, CatalogError, currentVersion, dateTime, errorText, get, money, Offer,
   PackageDetail, packageDetail, Page, pagedPath, SessionType, Version, zeroPrice,
 } from '../../lib/catalog';
 import { Action, CatalogDialog } from './actions';
@@ -233,19 +233,21 @@ function PublishedCatalog({ onExpired }: Expiry) {
 }
 
 function SessionTypesView({ onExpired, onAction }: Expiry & { onAction: (action: Action) => void }) {
-  const types = useRead(activeTypes, onExpired);
+  const types = useRead(managedTypes, onExpired);
   return <>
-    <PageHeading eyebrow="Catalog settings" title="Session types" description="Manage the classifications available to new package drafts.">
+    <PageHeading eyebrow="Catalog settings" title="Session types" description="Manage names, descriptions and active status. Configure scheduled and minimum durations for each type.">
       <button className="button primary" type="button" onClick={() => onAction({ kind: 'createType' })}><Icon name="plus" /> New session type</button>
     </PageHeading>
     {!types.value ? <ReadState error={types.error} onRetry={types.reload} label="Loading session types…" /> : <section className="panel">
-      <header className="panel-heading"><div><h2>Active session types</h2><p className="muted">Archived types remain in issued package history.</p></div></header>
+      <header className="panel-heading"><div><h2>Session type configuration</h2><p className="muted">Inactive types and issued history remain available. <a href="/scheduling">Scheduling duration</a> · <a href="/attendance">Minimum duration and charging policy</a></p></div></header>
       {types.value.length ? <ul className="reference-list">{types.value.map(type => <li key={type.id}>
-        <span className="row-icon"><Icon name="layers" /></span><div><strong>{type.name}</strong><span className="code">{type.code}</span></div>
-        <span className="chip">{type.mode}</span>
+        <span className="row-icon"><Icon name="layers" /></span><div><strong>{type.name}</strong><span className="code">{type.code}</span><p>{type.description}</p><small>Scheduled duration: {type.schedulingSettings?.durationMinutes == null ? 'Pending configuration' : type.schedulingSettings.durationMinutes + ' min'} · Minimum duration: {type.minimumMinutes == null ? 'Pending configuration' : type.minimumMinutes + ' min'}</small></div>
+        <span className="chip">{type.archivedAt ? 'Inactive' : type.mode}</span>
+        {!type.archivedAt && <><button type="button" className="button secondary" aria-label={'Edit ' + type.name}
+          onClick={() => onAction({ kind: 'editType', sessionType: type })}>Edit</button>
         <button type="button" className="button secondary" aria-label={'Archive ' + type.name}
-          onClick={() => onAction({ kind: 'archiveType', sessionType: type })}><Icon name="archive" /> Archive</button>
-      </li>)}</ul> : <div className="empty">No active session types. Create one to prepare packages for publication.</div>}
+          onClick={() => onAction({ kind: 'archiveType', sessionType: type })}><Icon name="archive" /> Archive</button></>}
+      </li>)}</ul> : <div className="empty">No session types. Create one to prepare packages for publication.</div>}
     </section>}
   </>;
 }

@@ -7,6 +7,8 @@ export function catalogRoute(method: Method, parts: string[]) {
   if (root === 'session-types') {
     if (parts.length === 1 && method === 'GET') return 'types';
     if (parts.length === 1 && method === 'POST') return 'typeCreated';
+    if (parts.length === 2 && id === 'management' && method === 'GET') return 'managedTypes';
+    if (parts.length === 2 && uuid.test(id) && method === 'PATCH') return 'empty';
     if (parts.length === 3 && method === 'POST' && uuid.test(id) && section === 'archive') return 'empty';
   }
   if (root !== 'packages') return null;
@@ -35,7 +37,7 @@ export function catalogRoute(method: Method, parts: string[]) {
 }
 
 type Route = NonNullable<ReturnType<typeof catalogRoute>>;
-const paged = new Set<Route>(['types', 'published', 'management', 'detail', 'audit']);
+const paged = new Set<Route>(['types', 'managedTypes', 'published', 'management', 'detail', 'audit']);
 
 export function catalogQuery(route: Route, input: URLSearchParams) {
   const query = new URLSearchParams();
@@ -102,7 +104,7 @@ function list(value: unknown, project: (item: unknown) => object) {
 const offerFields = ['id', 'code', 'archivedAt'];
 const versionFields = ['id', 'packageId', 'version', 'name', 'description', 'price', 'currency', 'kind',
   'validityDays', 'sessionAllowance', 'publishedAt'];
-const typeFields = ['id', 'code', 'name', 'mode'];
+const typeFields = ['id', 'code', 'name', 'mode', 'description', 'revision'];
 const sessionType = (value: unknown) => fields(value, typeFields);
 
 function version(value: unknown, management = false) {
@@ -122,6 +124,10 @@ export function catalogResponse(route: Route, value: unknown) {
     case 'versionCreated': return fields(body, ['versionId']);
     case 'typeCreated': return fields(body, ['sessionTypeId']);
     case 'types': return page(sessionType);
+    case 'managedTypes': return page(item => ({
+      ...fields(item, [...typeFields, 'archivedAt', 'minimumMinutes']),
+      schedulingSettings: record(item).schedulingSettings === null ? null : fields(record(item).schedulingSettings, ['durationMinutes', 'bufferMinutes', 'groupCapacity']),
+    }));
     case 'published': return page(item => version(item));
     case 'version': return version(body);
     case 'management': return page(item => {
@@ -151,7 +157,7 @@ const codes = new Set([
   'UNAUTHENTICATED', 'FORBIDDEN', 'INVALID_INPUT', 'PAYLOAD_TOO_LARGE', 'INVALID_CATALOG_CURSOR',
   'CATALOG_VERSION_NOT_FOUND', 'CATALOG_PACKAGE_NOT_FOUND', 'SESSION_TYPE_NOT_FOUND', 'NOT_FOUND',
   'CATALOG_CURRENT_VERSION_CHANGED', 'CATALOG_DRAFT_CHANGED', 'CATALOG_VERSION_ISSUED', 'CATALOG_PACKAGE_ARCHIVED',
-  'CATALOG_CODE_EXISTS', 'CATALOG_CONFLICT', 'SESSION_TYPE_ARCHIVED', 'INVALID_SESSION_TYPE', 'INVALID_SESSION_ALLOWANCE',
+  'CATALOG_CODE_EXISTS', 'CATALOG_CONFLICT', 'SESSION_TYPE_CHANGED', 'SESSION_TYPE_ARCHIVED', 'INVALID_SESSION_TYPE', 'INVALID_SESSION_ALLOWANCE',
   'EMPTY_CATALOG_EDIT', 'CATALOG_ELIGIBILITY_REQUIRED', 'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_KEY_REUSED',
   'COACH_SCHEDULE_CONFLICT', 'COACH_NOT_ELIGIBLE', 'INVALID_GROUP_CAPACITY', 'SCHEDULING_SETTINGS_REQUIRED',
   'INVALID_SCHEDULE_WINDOW', 'INVALID_SCHEDULE_CURSOR', 'INVALID_SCHEDULE_END', 'SCHEDULE_START_IN_PAST',
