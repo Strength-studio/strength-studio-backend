@@ -255,6 +255,9 @@ export function assertConfigSafeForRuntime(config: Config): void {
 }
 
 export function loadConfig(env = process.env): Config {
+  if (env.PUSH_TRANSPORT && env.PUSH_TRANSPORT !== 'disabled') {
+    throw new Error('PUSH_TRANSPORT must remain disabled until a provider is selected and commissioned');
+  }
   const appEnv = resolveAppEnv(env);
   const isProd = appEnv === 'production' || env.NODE_ENV === 'production';
 

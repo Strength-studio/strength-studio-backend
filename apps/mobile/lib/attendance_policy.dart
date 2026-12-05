@@ -441,8 +441,8 @@ class _AttendancePolicyScreenState extends State<AttendancePolicyScreen> {
                           ),
                           (
                             'smsEnabled',
-                            'SMS (provider unavailable)',
-                            'رسائل نصية (المزود غير متاح)',
+                            'SMS (optional; provider unavailable)',
+                            'رسائل نصية اختيارية (المزود غير متاح)',
                           ),
                         ])
                           CheckboxListTile(

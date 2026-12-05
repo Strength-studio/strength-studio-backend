@@ -821,3 +821,28 @@ test('E3-05: Staff receipt survives navigation and a later rejected retry withou
     assert.equal(await browser.evaluate(`sessionStorage.getItem(${JSON.stringify('studio-staff-payment-pending:'+users.staffGranted.id)})`),null);
   });
 });
+
+
+test('disabled push capability relay stays honest and cannot enroll native device tokens through the browser', async () => {
+  const empty = new CookieJar();
+  assert.equal((await empty.req('/api/studio/v1/notifications/push')).status, 401);
+  const jar = new CookieJar();
+  const csrf = await jar.login(users.admin.normalizedEmail, '198.51.100.80');
+  const capability = await jar.req('/api/studio/v1/notifications/push');
+  assert.equal(capability.status, 200);
+  assert.equal(capability.body.provider, 'UNSELECTED');
+  assert.equal(capability.body.registration, 'DISABLED');
+  assert.equal(capability.body.delivery, 'PAUSED');
+  assert.equal(capability.body.nativeSdkConfigured, false);
+  assert.equal(capability.body.requiredForPublicRelease, true);
+  assert.equal(capability.body.smsRequiredForPublicRelease, false);
+  assert.equal((await jar.req('/api/studio/v1/notifications/push?userId=' + users.client.id)).status, 400);
+  const token = 'synthetic-native-token-not-for-browser-enrollment';
+  const result = await jar.req('/api/studio/v1/notifications/push/registrations', {
+    method: 'POST', origin: dashboardOrigin, csrf,
+    headers: { 'idempotency-key': randomUUID(), 'x-studio-actor': users.admin.id },
+    body: { installationId: randomUUID(), platform: 'IOS', token },
+  });
+  assert.equal(result.status, 404);
+  assert(!JSON.stringify(result.body).includes(token));
+});

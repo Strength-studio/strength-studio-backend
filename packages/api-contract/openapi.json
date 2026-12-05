@@ -1124,6 +1124,70 @@
         ]
       }
     },
+    "/api/v1/notifications/push": {
+      "get": {
+        "operationId": "NotificationController_pushCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushCapabilitiesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/push/registrations": {
+      "post": {
+        "operationId": "NotificationController_registerPush",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushRegistrationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/api/v1/notifications/preferences": {
       "get": {
         "operationId": "NotificationController_preferences",
@@ -7780,6 +7844,73 @@
         "required": [
           "decision",
           "reason"
+        ]
+      },
+      "PushCapabilitiesDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "UNSELECTED"
+            ]
+          },
+          "registration": {
+            "type": "string",
+            "enum": [
+              "DISABLED"
+            ]
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "PAUSED"
+            ]
+          },
+          "nativeSdkConfigured": {
+            "type": "boolean"
+          },
+          "requiredForPublicRelease": {
+            "type": "boolean"
+          },
+          "smsRequiredForPublicRelease": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "registration",
+          "delivery",
+          "nativeSdkConfigured",
+          "requiredForPublicRelease",
+          "smsRequiredForPublicRelease"
+        ]
+      },
+      "PushRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "IOS",
+              "ANDROID"
+            ]
+          },
+          "token": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 16,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "installationId",
+          "platform",
+          "token"
         ]
       },
       "PreferenceDto": {

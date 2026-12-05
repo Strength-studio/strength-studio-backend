@@ -39,6 +39,8 @@ jobs:
       - run: python -m pip install -r infra/backup/requirements.txt
       - run: python -m unittest discover -s infra/backup
       - run: python -m unittest discover -s scripts/ci
+      - run: python -m unittest discover -s scripts/release
+      - run: python scripts/release/mobile_readiness.py --api-base-url https://studio.example.invalid/api/v1/
       - run: pnpm verify
       - name: Dashboard HTTP and Chrome regression
         run: |
@@ -224,7 +226,7 @@ jobs:
 
   ios-compile:
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: apps/mobile
@@ -236,5 +238,24 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - name: Record native toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
+          flutter --version
       - run: flutter build ios --simulator --debug --no-codesign --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
       - run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
+      - name: Build unsigned qualification archive (no IPA or provisioning)
+        run: flutter build ipa --release --no-codesign --dart-define=API_BASE_URL=https://studio.example.invalid/api/v1/
+      - name: Package unsigned archive and exact-source manifest
+        run: python3 ../../scripts/release/package_ios_qualification.py
+      - name: Preserve unsigned iOS qualification artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-unsigned-qualification-${{ github.sha }}
+          path: |
+            apps/mobile/build/ios/strength-studio-unsigned.xcarchive.tar.gz
+            apps/mobile/build/ios/qualification-manifest.json
+          if-no-files-found: error
+          retention-days: 14

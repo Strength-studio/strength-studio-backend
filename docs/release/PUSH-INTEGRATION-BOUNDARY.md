@@ -1,0 +1,20 @@
+# Disabled push integration boundary
+
+Latest user decision (2026-12-05): **keep provider selection open and prepare the disabled boundary**. First public release still requires operational in-app, email and push; SMS is optional. No SDK/provider account, APNs identity, token, secret or paid resource is provisioned.
+
+## Current executable behavior
+
+- `GET /api/v1/notifications/push` requires a current active session and reports provider UNSELECTED, registration DISABLED, delivery PAUSED, nativeSdkConfigured=false, push required and SMS optional. Its typed DTO contains no device token, recipient address or private notification content. Dashboard BFF permits this read with no query parameters and projects only allowed fields.
+- Native-only `POST /api/v1/notifications/push/registrations` validates bounded write-only token/installation/platform fields and stable key/current authentication, then returns409 PUSH_PROVIDER_UNSELECTED. No token/idempotency entry/provider job is stored. Extra target-user/query fields are rejected. Dashboard does not expose token enrollment.
+- The only production `PushTransport` is `DisabledPushBoundary`; `send()` returns PAUSED and a null provider message ID. The existing worker preserves preferences and PAUSED/SUPPRESSED states and cannot manufacture delivered push. A PUSH_TRANSPORT environment value other than disabled fails startup; there is no hidden opt-in.
+- Mobile retains honest unavailable preferences; no native SDK, notification permission prompt, APNs entitlement, background handler or device registration is enabled. No provider delivery or physical lifecycle test is claimed.
+
+## Required adapter/lifecycle contract after owner selection
+
+The selected studio-owned provider must supply an implementation behind the transport boundary, not a new attendance/finance workflow. Persist encrypted device addresses with current account/session/installation ownership; never accept a userId from a Client enrollment body. Rebind/refresh using a current authenticated session and an installation capability, invalidate on provider rejection/logout/account switch/account disablement, support distinct devices, and prevent late old-account callbacks from claiming the new identity. Secure-storage and token-retention rules must be reviewed against the selected SDK.
+
+Request OS permission only after explicit user intent and enabled server/provider capability. Apply Client preferences and existing mandatory-category rules before claims and again at final acknowledgement. Use stable outbox-derived idempotency, bounded whole-request deadlines, capped retries/leases and provider evidence identifiers. Separate provider acceptance from actual device receipt; no PAUSED/SUPPRESSED job can become delivered without the selected adapter's real supported evidence. No private evidence/commission details belong in lock-screen payloads. Taps carry only an opaque scoped resource and reauthorize through the API after foreground/restore; no token or capability in a URL. Test multi-device and wrong-account taps, revoked sessions, permission denial, refresh/logout races, invalid tokens, retry/lost acknowledgement and no business mutation on notification failure.
+
+Apple delivery requires APNs ownership/capability and actual signed-device acceptance. Android requires an approved FCM configuration. The provider remains an owner decision; do not infer studio Firebase ownership from the architecture. Current interfaces and disabled admission are prepared; persistent device registry, selected-provider SDK/adapter and live lifecycle/delivery remain **BLOCKED_PROVIDER_UNSELECTED**, not implemented production features.
+
+Tests cover unavailable capability/admission, authentication/query/body boundaries, no enrollment storage, preferences, worker PAUSED state and absence of invented provider evidence. These are local/CI synthetic boundary tests, not APNs/FCM or hardware tests. The provider decision and real commissioning remain in the final owner-input register.

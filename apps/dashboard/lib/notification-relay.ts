@@ -16,7 +16,7 @@ function fields(p: string[], method: string): string[] | null {
   if (
     method === 'GET' &&
     (p.length === 1 ||
-      (p.length === 2 && ['preferences', 'failures'].includes(p[1])))
+      (p.length === 2 && ['preferences', 'failures', 'push'].includes(p[1])))
   )
     return [];
   if (method === 'POST' && p.length === 2 && p[1] === 'preferences')
@@ -30,6 +30,8 @@ function fields(p: string[], method: string): string[] | null {
   return null;
 }
 const safe = [
+  'provider', 'registration', 'delivery', 'nativeSdkConfigured',
+  'requiredForPublicRelease', 'smsRequiredForPublicRelease',
   'items',
   'id',
   'category',
@@ -80,7 +82,7 @@ export async function notificationRelay(r: NextRequest, p: string[]) {
   for (const [k, v] of r.nextUrl.searchParams) {
     if (
       r.method !== 'GET' ||
-      p[1] === 'preferences' ||
+      ['preferences', 'push'].includes(p[1]) ||
       query.has(k) ||
       !(
         (k === 'after' && uuid.test(v)) ||

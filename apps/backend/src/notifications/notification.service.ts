@@ -21,6 +21,7 @@ import { audit } from '../platform/audit';
 import { failure } from '../platform/http';
 import { InboxQuery, PreferenceDto } from './notification.dto';
 import { notificationText } from './templates';
+import { DisabledPushBoundary } from './push-boundary';
 type Job = {
   id: string;
   recipient_id: string;
@@ -41,6 +42,7 @@ export interface TestNotificationTransport {
 }
 @Injectable()
 export class Notifications {
+  private readonly push = new DisabledPushBoundary();
   constructor(
     private readonly db: Database,
     private readonly sessions: Sessions,
@@ -121,6 +123,21 @@ export class Notifications {
         policy: 'M23-D03',
         mandatoryCategoriesConfigured: false,
       };
+    });
+  }
+  async pushCapabilities(a: AccessContext) {
+    return this.db.command(async (tx) => {
+      await this.own(tx, a);
+      return this.push.capabilities();
+    });
+  }
+  async registerPush(a: AccessContext, key: string | undefined) {
+    if (!key || !/^[a-zA-Z0-9._-]{1,128}$/.test(key))
+      throw failure(400, 'INVALID_IDEMPOTENCY_KEY');
+    return this.db.command(async (tx) => {
+      await this.own(tx, a);
+      // No token is persisted or enqueued while the provider remains unselected.
+      return this.push.register();
     });
   }
   async setPreferences(
@@ -364,6 +381,14 @@ export class Notifications {
       (job.channel==='PUSH'&&!preference?.pushEnabled)||(job.channel==='SMS'&&!preference?.smsEnabled);
     let success = false,
       paused = !['IN_APP','EMAIL'].includes(job.channel);
+    if (!suppressed && job.channel === 'PUSH') {
+      const acceptance = await this.push.send({
+        deduplicationKey: job.id, recipientId: job.recipient_id,
+        category: job.category, resourceId: job.resource_id,
+      });
+      // An unavailable adapter cannot manufacture delivery or provider evidence.
+      paused = acceptance.outcome === 'PAUSED';
+    }
     if (!suppressed && job.channel === 'EMAIL') {
       if (!effectiveTransport) paused = true;
       else {

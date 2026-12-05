@@ -10,10 +10,11 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiHeader, ApiTags, ApiOkResponse } from '@nestjs/swagger';
 import { RequireAction, StudioRequest, failure } from '../platform/http';
 import { EmptyOnboardingQuery } from '../onboarding/onboarding.dto';
 import { Notifications } from './notification.service';
+import { PushCapabilitiesDto, PushRegistrationDto } from './push.dto';
 import {
   InboxQuery,
   InboxReadDto,
@@ -33,6 +34,22 @@ export class NotificationController {
     @Query() q: InboxQuery,
   ) {
     return this.service.list(r.access!, q);
+  }
+  @Get('push') @RequireAction('account.self')
+  @ApiOkResponse({ type: PushCapabilitiesDto })
+  pushCapabilities(@Req() r: StudioRequest, @Query() q: EmptyOnboardingQuery) {
+    return this.service.pushCapabilities(r.access!);
+  }
+  @Post('push/registrations') @RequireAction('account.self')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  registerPush(
+    @Req() r: StudioRequest,
+    @Body() d: PushRegistrationDto,
+    @Headers('idempotency-key') k: string | undefined,
+    @Query() q: EmptyOnboardingQuery,
+  ) {
+    write(r);
+    return this.service.registerPush(r.access!, k);
   }
   @Get('preferences') @RequireAction('account.self') preferences(
     @Req() r: StudioRequest,

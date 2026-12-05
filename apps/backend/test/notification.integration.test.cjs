@@ -169,3 +169,40 @@ test('default application instance cannot dispatch or replay real delivery',asyn
 test('runtime cannot edit immutable notification source or delete inbox history',async()=>{
  const job=await event();await service().dispatch();await assert.rejects(runtime.notificationOutbox.update({where:{id:job.id},data:{recipientId:users.OTHER.id}}));await assert.rejects(runtime.notificationOutbox.delete({where:{id:job.id}}));await assert.rejects(runtime.notificationInbox.delete({where:{id:job.id}}));
 });
+
+
+test('unselected push has authenticated capabilities, rejects token enrollment without storage, and never reports provider delivery', async () => {
+  const unauthenticated = await fetch(base + '/notifications/push');
+  assert.equal(unauthenticated.status, 401);
+  for (const role of ['ADMIN', 'STAFF', 'COACH', 'CLIENT']) {
+    const capability = await ok(200, '/notifications/push', undefined, role);
+    assert.equal(capability.provider, 'UNSELECTED');
+    assert.equal(capability.registration, 'DISABLED');
+    assert.equal(capability.delivery, 'PAUSED');
+    assert.equal(capability.nativeSdkConfigured, false);
+    assert.equal(capability.requiredForPublicRelease, true);
+    assert.equal(capability.smsRequiredForPublicRelease, false);
+  }
+  const before = await db.notificationOutbox.count();
+  const token = 'synthetic-device-token-not-provider-evidence';
+  const data = { installationId: randomUUID(), platform: 'IOS', token };
+  const key = randomUUID();
+  for (let i = 0; i < 2; i++) {
+    const rejected = await req('/notifications/push/registrations', data, 'CLIENT', key);
+    assert.equal(rejected.status, 409);
+    assert.equal(rejected.body.code, 'PUSH_PROVIDER_UNSELECTED');
+    assert(!JSON.stringify(rejected.body).includes(token));
+  }
+  assert.equal((await req('/notifications/push/registrations', { ...data, userId: users.OTHER.id }, 'CLIENT')).status, 400);
+  assert.equal((await req('/notifications/push?userId=' + users.OTHER.id, undefined, 'CLIENT')).status, 400);
+  assert.equal(await db.notificationOutbox.count(), before);
+  await ok(204, '/notifications/preferences', { locale: 'en', emailEnabled: false, pushEnabled: true }, 'CLIENT');
+  const job = await event(users.CLIENT.id, 'ATTENDANCE', 'PUSH');
+  await service().dispatch(100);
+  const stored = await db.notificationOutbox.findUnique({ where: { id: job.id } });
+  assert.equal(stored.state, 'PAUSED');
+  assert.equal(await db.notificationInbox.count({ where: { id: job.id } }), 0);
+  assert(!JSON.stringify(stored).includes(token));
+  const capabilities = await ok(200, '/notifications/push', undefined, 'CLIENT');
+  assert.equal(capabilities.delivery, 'PAUSED');
+});
