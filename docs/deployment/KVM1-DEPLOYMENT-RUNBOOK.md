@@ -27,9 +27,23 @@ dc() { docker compose -f compose.production.yml --env-file /etc/strength-studio/
 dc up -d --no-build --wait postgres
 ```
 
-5. **Before first migration**, create and rehearse an encrypted pre-schema backup of the proven-empty database using [backup instructions](KVM1-BACKUP-RESTORE.md). Existing data must use its matching original release backup tool and a populated rehearsal. Record actual successful restore time; set backup commissioning confirmation and owner deployment attestation only after the corresponding actions/approval occurred.
+5. Prepare `.venv-backup` with pinned backup requirements and PostgreSQL17 client PATH now (before using the backup wrapper). **Before first migration**, create and rehearse an encrypted pre-schema backup of the proven-empty database using [backup instructions](KVM1-BACKUP-RESTORE.md). Existing data must use its matching original release backup tool and a populated rehearsal. Record actual successful restore time; set backup commissioning confirmation and owner deployment attestation only after the corresponding actions/approval occurred.
 6. `dc --profile maintenance run --rm --no-deps migrate` explicitly applies migrations. Abort on any nonzero status; never resolve/retry blindly. See [migration runbook](KVM1-DATABASE-MIGRATION.md). Startup/restart does not migrate.
 7. Bootstrap the first Admin once with `apps/backend/dist/production-bootstrap.js` in the migrator container, production confirmation/expected DB/email and a read-only private password-file mount. Use the exact environment names listed in the environment reference and validated by `apps/backend/src/production-bootstrap.ts`. Run the bootstrap as UID 0 only to read the root-owned mounted file; it is not the steady runtime user. Never put the password in argv; remove the one-use file after secure handover. A repeat must fail without resetting an Admin.
+   Future authorized bootstrap command (replace only the non-secret DB/email placeholders; password stays in its root-owned0600 file):
+
+```sh
+dc --profile maintenance run --rm --no-deps --user 0:0 \
+  -v /etc/strength-studio/first-admin-password:/run/secrets/bootstrap-password:ro \
+  -e APP_ENV=production -e PRODUCTION_BOOTSTRAP_CONFIRMED=true \
+  -e PRODUCTION_BOOTSTRAP_EXPECTED_DB='<approved-db>' \
+  -e PRODUCTION_BOOTSTRAP_ADMIN_EMAIL='<owner-mailbox>' \
+  -e PRODUCTION_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap-password \
+  migrate node apps/backend/dist/production-bootstrap.js
+```
+
+   The example uses angle-bracket placeholders and must be edited before shell execution. With capabilities dropped, the container user must match the private mounted file's owner; the real host procedure uses root/root. The CI fixture instead explicitly uses its host owner's UID/GID and passed without restoring capability bypass.
+
 8. Create `.venv-backup`, install pinned `infra/backup/requirements.txt`, ensure PostgreSQL 17 client PATH in systemd, and install reviewed production/backup unit and timer files. Do not enable/start the production unit until its read-only `--require-authorized` preflight succeeds. Start with workflow flags false. Production unit uses `--no-build`; no surprise compile or automatic migration is permitted.
 9. Verify internal readiness, HTTPS edge, secure BFF cookies, authorized sign-in, unknown-host rejection, cert renewal, backup restore, SMTP delivery/bounce/retry and owner business values. Confirm scope before independently enabling attendance/notifications/workers; push remains disabled. Public/store release stays blocked by the acceptance register.
 

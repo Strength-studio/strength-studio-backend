@@ -1,0 +1,85 @@
+{
+  "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "runId": 47564744384,
+  "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384",
+  "conclusion": "success",
+  "tests": {
+    "backendUnit": 47,
+    "backendPostgresIntegration": 294,
+    "dashboardHTTPChrome": 106,
+    "flutter": 104,
+    "backupPython": 18,
+    "ciBuildRetryPython": 4,
+    "opsPreflightPython": 4,
+    "releaseHelpersPython": 8
+  },
+  "uniqueTotal": 585,
+  "jobs": [
+    {
+      "name": "verify",
+      "databaseId": 145813850642,
+      "conclusion": "success",
+      "startedAt": "2026-12-05T20:19:47Z",
+      "completedAt": "2026-12-05T20:25:12Z",
+      "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384/job/145813850642"
+    },
+    {
+      "name": "staging-assets",
+      "databaseId": 145813850888,
+      "conclusion": "success",
+      "startedAt": "2026-12-05T20:19:47Z",
+      "completedAt": "2026-12-05T20:27:15Z",
+      "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384/job/145813850888"
+    },
+    {
+      "name": "ios-compile",
+      "databaseId": 145813850930,
+      "conclusion": "success",
+      "startedAt": "2026-12-05T20:19:48Z",
+      "completedAt": "2026-12-05T20:40:36Z",
+      "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384/job/145813850930"
+    },
+    {
+      "name": "c4-requalification",
+      "databaseId": 145813850932,
+      "conclusion": "success",
+      "startedAt": "2026-12-05T20:19:47Z",
+      "completedAt": "2026-12-05T20:22:45Z",
+      "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384/job/145813850932"
+    },
+    {
+      "name": "mobile",
+      "databaseId": 145813850974,
+      "conclusion": "success",
+      "startedAt": "2026-12-05T20:19:48Z",
+      "completedAt": "2026-12-05T20:25:38Z",
+      "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384/job/145813850974"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 15952785049,
+      "name": "ios-unsigned-qualification-43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "size_in_bytes": 43875978,
+      "created_at": "2026-12-05T20:40:30Z",
+      "expires_at": "2026-12-19T20:40:25Z",
+      "expired": false
+    },
+    {
+      "id": 15952185734,
+      "name": "server-security-43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "size_in_bytes": 820004,
+      "created_at": "2026-12-05T20:25:38Z",
+      "expires_at": "2026-12-19T20:25:37Z",
+      "expired": false
+    },
+    {
+      "id": 15951428480,
+      "name": "android-qualification-43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "size_in_bytes": 167868435,
+      "created_at": "2026-12-05T20:25:33Z",
+      "expires_at": "2026-12-19T20:25:24Z",
+      "expired": false
+    }
+  ]
+}

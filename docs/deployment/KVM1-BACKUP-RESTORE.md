@@ -10,7 +10,7 @@ Production backup is triple-gated by `APP_ENV=production`, `STUDIO_BACKUP_SCOPE=
 
 ## Before first schema migration
 
-Use the private operator environment (never shell-source an env file) and run the production backup wrapper once with `STUDIO_BACKUP_PRE_SCHEMA=true`. Supply the same flag when restoring that archive. The signed manifest binds this mode and the tool proves **zero non-system relations/functions/types** before dumping and after restoring. It refuses existing application objects. Result is `VERIFIED_PRE_SCHEMA_RESTORE`, never an application-health claim. Never persist this flag in the normal timer. A normal signed archive cannot use this mode to skip integrity/ACL verification.
+Create the backup venv and install pinned requirements **before** the first rehearsal. Use the private operator environment (never shell-source an env file) and run the production backup wrapper once with `STUDIO_BACKUP_PRE_SCHEMA=true`. Supply the same flag when restoring that archive. The signed manifest binds this mode and the tool proves **zero non-system relations/functions/types** before dumping and after restoring. It refuses existing application objects. Result is `VERIFIED_PRE_SCHEMA_RESTORE`, never an application-health claim. Never persist this flag in the normal timer. A normal signed archive cannot use this mode to skip integrity/ACL verification.
 
 ## Safe rehearsal and recovery
 
@@ -19,6 +19,18 @@ A future authorized recovery operator provides the protected environment with `S
 ```sh
 python infra/backup/studio_backup.py restore --archive /private/selected.bak.gcm --post-restore-sanitize
 ```
+
+For a concrete host invocation, put the required recovery variables from the environment reference in a root-owned 0600 `/etc/strength-studio/recovery.env` outside Git. This includes the exact private source DSN, scope/confirmations/key path, archive cap, and the explicit pre-schema flag only when applicable. Use an approved private editor; no URL/password in shell history. Load it through systemd rather than sourcing it:
+
+```sh
+systemd-run --wait --pipe --collect \
+  --property=WorkingDirectory=/opt/strength-studio \
+  --property=EnvironmentFile=/etc/strength-studio/recovery.env \
+  /opt/strength-studio/.venv-backup/bin/python infra/backup/studio_backup.py \
+  restore --archive /private/selected.bak.gcm --post-restore-sanitize
+```
+
+Ensure PostgreSQL17 clients are on that unit's PATH. Use the actual approved archive path; do not paste a credential URI into argv. For an authorized empty pre-migration backup, the same transient-unit pattern can load `production.env`, add `--setenv=STUDIO_BACKUP_PRE_SCHEMA=true`, and invoke `scripts/ops/production-backup.py`. This starts a real host operation only when separately authorized; it has not been executed here.
 
 The default target is randomized and dropped after verification. To retain a **separate** sanitized staging recovery target, use `--target-db strength_studio_restore_staging_<unique>` plus `--keep-target --post-restore-sanitize`, in the explicitly scoped environment. Production-scoped tool targets must satisfy its own protected name checks; no source overwrite is permitted. Kept targets require sanitization. Sanitization revokes sessions/refresh credentials, consumes recovery/verification tokens and onboarding challenges, and pauses/fails pending outbound work. Never send real notifications from a rehearsal. Confirm current verifier accepts source schema; use original release verifier for historical archives, then upgrade the separate target to current code.
 

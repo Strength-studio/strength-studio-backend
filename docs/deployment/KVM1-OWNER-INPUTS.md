@@ -18,7 +18,7 @@ The authoritative cross-platform input register is [ACCEPTANCE-REGISTER.md](../r
 | Off-host destination/quota/transport identity/independent key escrow and restored-copy evidence | Studio owner/operator | BLOCKED |
 | Backup retention budgets, log retention, recovery targets and actual restore window | Studio owner/operator | BLOCKED; no RPO/RTO invented |
 | Monitoring/alert recipient, capacity/load threshold approval, support contact/response target | Studio owner/operator | BLOCKED |
-| Review all final fixable/unfixed image findings and remediation/acceptance | Technical team + owner | NOT_TESTED until final reports; no blanket risk acceptance |
+| Review all final fixable/unfixed image findings and remediation/acceptance | Technical team + owner | BLOCKED for production acceptance; final image scans and vendor triage are recorded in IMAGE-SECURITY-FINDINGS.md; no blanket risk acceptance |
 | Physical Android/iOS acceptance, signing/store/privacy/reviewer assets | Studio/release operator | BLOCKED/NOT_TESTED; no signing/publication authorized |
 
 Next safe step after repository qualification is owner review of the final report and this register. Live connection/deployment, provider provisioning, signing and store actions need separate explicit authorization. Do not request a password, token, keystore or certificate in chat.

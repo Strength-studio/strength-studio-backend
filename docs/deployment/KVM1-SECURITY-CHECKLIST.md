@@ -13,7 +13,7 @@ Date: 2026-12-05 (Africa/Cairo). Repository preparation only. No live VPS, DNS, 
 | Database | private network; runtime separate from owner; reporting/worker ACL checks; bounded connections | host firewall/SSH/patching explicitly authorized |
 | Containers | nonroot Backend/Dashboard/migrator, dropped capabilities; no-new-privileges; bounded memory/logs; patched pinned base derivatives | preserve artifact IDs; review scanner findings; no host builds |
 | Upload/evidence | authorized private DB evidence, validation/digest/access audit; backup covers content | retention/legal handling approval; device picker/share acceptance |
-| Secrets | private external env/key files; no committed production config; rejected baked secret ENV; no raw provider errors | secure handover, escrow, rotation owner; no credentials in chat |
+| Secrets | private external env/key files; PostgreSQL17 psql reads the role password via getenv instead of argv; no committed production config; rejected baked secret ENV; no raw provider errors | secure handover, escrow, rotation owner; no credentials in chat |
 | Logs/errors | structured redaction; Nginx omits query/headers/referrer/body; PG parameters/errors restricted; public health sanitized | host/journal retention and private incident access |
 | Notifications | durable in-app/SMTP boundary; TLS required; worker retry/drain controls; push disabled | verified SMTP delivery/bounce; mandatory push provider/device acceptance |
 | Recovery | encrypted/authenticated snapshot backups, bounded restore, ACL/financial/evidence checks and sanitization | independent off-host copy/key restore; measured RPO/RTO |

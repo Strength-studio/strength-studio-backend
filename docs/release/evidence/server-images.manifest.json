@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "schemaMigration": "20261205131000_account_deletion_requests",
+  "createdAt": "2026-12-05T20:25:01.650780+00:00",
+  "archive": "strength-studio-server-43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc.tar.gz",
+  "sha256": "8e1f968cb1a9dec66656371afe158d8fe477dfb3e06b2007a53438b19efb3024",
+  "images": [
+    {
+      "reference": "strength-studio/backend:43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "imageId": "sha256:351879307bc23bddb359de08e750428db09563a16ba0ea9ee4034365fd35592f",
+      "architecture": "amd64",
+      "os": "linux",
+      "user": "node",
+      "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc"
+    },
+    {
+      "reference": "strength-studio/dashboard:43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "imageId": "sha256:3425b5ceb8fc33daaa2b68dc60395c183fcbdbc347b04c23b6e6b494951b1a28",
+      "architecture": "amd64",
+      "os": "linux",
+      "user": "node",
+      "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc"
+    },
+    {
+      "reference": "strength-studio/migrator:43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "imageId": "sha256:a0cc3308c96e2d9cad0aec5c9a97ac4932b8b60305cee876695ca3131c461f52",
+      "architecture": "amd64",
+      "os": "linux",
+      "user": "node",
+      "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc"
+    },
+    {
+      "reference": "strength-studio/postgres:43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "imageId": "sha256:05a0b669d69ba776f0a91bbe7648dbed9a7f7bf5661d933eda48cfc17d3b6cfb",
+      "architecture": "amd64",
+      "os": "linux",
+      "user": "",
+      "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc"
+    },
+    {
+      "reference": "strength-studio/nginx:43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+      "imageId": "sha256:f7b71b2b8d7edff830775ca6d91373798c888f012c00f3f4c15df962a961837b",
+      "architecture": "amd64",
+      "os": "linux",
+      "user": "",
+      "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc"
+    }
+  ],
+  "includesProductionConfiguration": false,
+  "signed": false,
+  "deploymentPerformed": false
+}

@@ -1,0 +1,38 @@
+{
+  "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "scanner": "0.77.0",
+  "images": [
+    {
+      "image": "backend",
+      "highCritical": 17,
+      "fixAvailable": 0,
+      "unfixed": 17
+    },
+    {
+      "image": "dashboard",
+      "highCritical": 17,
+      "fixAvailable": 0,
+      "unfixed": 17
+    },
+    {
+      "image": "migrator",
+      "highCritical": 17,
+      "fixAvailable": 0,
+      "unfixed": 17
+    },
+    {
+      "image": "postgres",
+      "highCritical": 94,
+      "fixAvailable": 0,
+      "unfixed": 94
+    },
+    {
+      "image": "nginx",
+      "highCritical": 0,
+      "fixAvailable": 0,
+      "unfixed": 0
+    }
+  ],
+  "gate": "PASS",
+  "scope": "fixed HIGH/CRITICAL; unfixed findings require release risk review"
+}

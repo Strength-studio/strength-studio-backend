@@ -1,0 +1,22 @@
+{
+  "toolchain": {
+    "xcode": "Xcode 26.3\nBuild version 17C529",
+    "iosSdk": "26.2",
+    "archiveSdk": "iphoneos26.2",
+    "currentSdkFloorPassed": true
+  },
+  "minimumOSVersion": "15.0",
+  "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "artifact": "strength-studio-unsigned.xcarchive.tar.gz",
+  "sha256": "397dfd73f1781870616568c81a58e4fd68dda6e14b50ecebc9e7fe79749ccaa4",
+  "bundleId": "com.strengthstudio.strengthStudio",
+  "version": "1.0.0",
+  "buildNumber": "1",
+  "pubspecLockSha256": "cca76ec1b8f4a84ecfdac394d5875cbdacdbc569f96fa24f8dc82de11bf16f73",
+  "apiOrigin": "https://studio.example.invalid/api/v1/",
+  "signing": "DISABLED",
+  "ipaGenerated": false,
+  "distributionReady": false,
+  "physicalDevices": "NOT_TESTED",
+  "providerDelivery": "NOT_TESTED"
+}

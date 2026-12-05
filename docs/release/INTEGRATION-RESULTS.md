@@ -1,5 +1,7 @@
 # Integration results — Stage One
 
+This is the historical Stage One record. Current consolidated source, full qualification and launch blockers are in [FINAL-READINESS-REPORT.md](FINAL-READINESS-REPORT.md);later approved commissions, account lifecycle and43-migration release work supersede earlier scope exclusions.
+
 Status: **PASS_WITH_EXTERNAL_DEPENDENCIES** for source consolidation and completed regressions; **BLOCKED** for Android build qualification after two Maven Central HTTP429 dependency-download failures. The five-job release gate is not passed. Repository/PR inventory is complete and the valid work is consolidated without replaying already incorporated PRs.
 
 - Verified published start: `afd825f1ffc2282b934e93d3c41c5e07b3971c5c`.

@@ -1,0 +1,259 @@
+{
+  "checkedAt": "2026-12-05T20:40:04.473459+00:00",
+  "existingPrs": [
+    {
+      "number": 6,
+      "state": "open",
+      "draft": true,
+      "headSha": "af755f81a2f24385766b85d0bfec58cfd338841f",
+      "baseSha": "1fb9c220a4f234f3eb21d87019376b95b7635c7a",
+      "unchanged": true
+    },
+    {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "headSha": "bde69eb17a4bfee25bdf00e023df7d8b014985bc",
+      "baseSha": "1fb9c220a4f234f3eb21d87019376b95b7635c7a",
+      "unchanged": true
+    },
+    {
+      "number": 8,
+      "state": "open",
+      "draft": true,
+      "headSha": "e1bd6b48a55e5e61259a9c924a2ef0227f9f684b",
+      "baseSha": "1fb9c220a4f234f3eb21d87019376b95b7635c7a",
+      "unchanged": true
+    },
+    {
+      "number": 9,
+      "state": "open",
+      "draft": true,
+      "headSha": "c2cfab8438b67743098ebe86ea0c219d42876ef4",
+      "baseSha": "e1bd6b48a55e5e61259a9c924a2ef0227f9f684b",
+      "unchanged": true
+    },
+    {
+      "number": 10,
+      "state": "open",
+      "draft": true,
+      "headSha": "5ba3e8cce1170f2076bf148eaca969a060132de2",
+      "baseSha": "c2cfab8438b67743098ebe86ea0c219d42876ef4",
+      "unchanged": true
+    },
+    {
+      "number": 11,
+      "state": "open",
+      "draft": true,
+      "headSha": "d091c306f096fd456cee867ab00770ce24e2fa19",
+      "baseSha": "5ba3e8cce1170f2076bf148eaca969a060132de2",
+      "unchanged": true
+    },
+    {
+      "number": 12,
+      "state": "open",
+      "draft": true,
+      "headSha": "fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af",
+      "baseSha": "d091c306f096fd456cee867ab00770ce24e2fa19",
+      "unchanged": true
+    },
+    {
+      "number": 13,
+      "state": "open",
+      "draft": true,
+      "headSha": "d546467d44da787ae3db697bf4351a8c484c08ad",
+      "baseSha": "fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af",
+      "unchanged": true
+    },
+    {
+      "number": 14,
+      "state": "open",
+      "draft": true,
+      "headSha": "3bbcd0918e54493165a7b402d8eb7cac5503568f",
+      "baseSha": "d546467d44da787ae3db697bf4351a8c484c08ad",
+      "unchanged": true
+    },
+    {
+      "number": 15,
+      "state": "open",
+      "draft": true,
+      "headSha": "3699cd8b2c1896488929e982cb18073c3cde6985",
+      "baseSha": "3bbcd0918e54493165a7b402d8eb7cac5503568f",
+      "unchanged": true
+    },
+    {
+      "number": 16,
+      "state": "open",
+      "draft": true,
+      "headSha": "68ca2cde8997bbc8b80fdb7c7e3fb935fa95d228",
+      "baseSha": "3699cd8b2c1896488929e982cb18073c3cde6985",
+      "unchanged": true
+    },
+    {
+      "number": 17,
+      "state": "open",
+      "draft": true,
+      "headSha": "cf6103e1b65ebf64be78f89d66ffc1be27068a14",
+      "baseSha": "68ca2cde8997bbc8b80fdb7c7e3fb935fa95d228",
+      "unchanged": true
+    },
+    {
+      "number": 18,
+      "state": "open",
+      "draft": true,
+      "headSha": "041fca0fd829fb2b5dc0529e211285e040e7916c",
+      "baseSha": "cf6103e1b65ebf64be78f89d66ffc1be27068a14",
+      "unchanged": true
+    },
+    {
+      "number": 19,
+      "state": "open",
+      "draft": true,
+      "headSha": "072e9a6475ddc5502d6095d71c2cb42441875e45",
+      "baseSha": "041fca0fd829fb2b5dc0529e211285e040e7916c",
+      "unchanged": true
+    },
+    {
+      "number": 20,
+      "state": "open",
+      "draft": true,
+      "headSha": "afd825f1ffc2282b934e93d3c41c5e07b3971c5c",
+      "baseSha": "072e9a6475ddc5502d6095d71c2cb42441875e45",
+      "unchanged": true
+    }
+  ],
+  "changes": [],
+  "additionalOpenPrs": [],
+  "originalS18DiffSha256": "8ade909f30d81b0d4f9b015c74520a5ea4a684323decbacce739ac09fa9901a4",
+  "originalS18DiffUnchanged": true,
+  "allPrNumbers": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "ownedDisposableDatabaseStopped": true,
+  "reviewHistoryCounts": [
+    {
+      "number": 6,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 7,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 8,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 9,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 10,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 11,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 12,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 13,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 14,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 15,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 16,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 17,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 18,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 19,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    },
+    {
+      "number": 20,
+      "reviews": 0,
+      "comments": 0,
+      "unresolvedThreads": 0,
+      "reviewHistoryCountsUnchanged": true
+    }
+  ]
+}
