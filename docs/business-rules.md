@@ -90,3 +90,79 @@ Use the [scoped FK and ownership map](data-dictionary.md#scoped-foreign-keys-and
 - Exercise every denied commission surface in the [permission matrix](permission-matrix.md). Lose Redis after enqueue and restore from backup with delivery disabled.
 
 Reference: [PostgreSQL explicit locking](https://www.postgresql.org/docs/current/explicit-locking.html), [range exclusions](https://www.postgresql.org/docs/current/rangetypes.html).
+
+## Implemented S5 accounting boundary — 29 November 2026
+
+The owner's M2/M3 mission authorizes ATTENDED verification and atomic rejection
+of insufficient/ineligible entitlement. For this initial scope current expiry,
+suspension/termination and the full served interval/type must all be eligible;
+service-time-only late-expiry exceptions remain disabled. SESSION verification
+consumes exactly one unit from the Booking's immutable Membership; TIME consumes
+none. Production capture/deadline and other O-09 exception gates remain closed.
+
+Balances derive only from append-only entitlement entries. Activation creates
+one frozen initial grant tied to its activation audit. Evidence-matching legacy
+grants are adopted; missing/mismatched sources are quarantined, with zero usable
+units and an explicit review flag. No historical attendance is auto-verified.
+Expiry changes usability without deleting units; an approved extension uses the
+existing lifecycle contract. Explicit adjustments/reversals retain original facts.
+
+Confirmation headroom = ledger balance minus confirmed, non-cancelled-session
+Bookings without a verification. Verification replaces one outstanding commitment
+with one consumption; it never counts both. Occupancy remains independent.
+All writes use Membership-before-session locks, post-lock validation and database
+time; decision/debit/audit/idempotency commit atomically. Deferred SQL constraints
+reject a SESSION verification without its debit. Domain uniqueness survives HTTP
+retry expiry. Runtime roles cannot update/delete verification/ledger records.
+
+## Implemented S6 installment boundary
+
+Admin records an explicitly agreed full installment schedule before allocating
+funds. Its sum equals the frozen purchase price; original amounts/dates are
+immutable. A reasoned Admin date revision changes only the effective due date.
+No automatic allocation or installment rewrite. All payment allocations bind the
+exact Client/Purchase and, for scheduled purchases, an explicit installment.
+Settlement counts once; both receipt and target caps apply under locks. An amount
+becomes overdue on the Riyadh day after its effective due date only while unpaid.
+SAR 0 issuance cannot receive positive allocation. Separate financial and service
+corrections remain explicit; no installment action grants or consumes sessions.
+
+## 30 November 2026 — M2 financial integrity
+
+Verification preserves receipt evidence; a separate explicit Admin authorization is
+required before new spending. Receipt identity claims retain their reviewed issuer
+scope across correction. Money is derived from immutable source-linked postings,
+with serialized Client/SAR source and target caps. Credit conversion is explicit;
+manual credit remains noncash/non-expiring. Refund approval reserves availability,
+execution is claimed once, uncertain outcomes retain holds, and only proven external
+payout/return evidence posts cash effects. Corrections and finance never implicitly
+change Membership, Booking, attendance, entitlement or commission. See
+[money source/effect contract](milestone-2-financial-contract.md).
+
+## M3 notification policy
+
+Only M23-D03 approved event categories/recipients enqueue. Operational in-app
+messages remain available; locale and optional email preference do not authorize
+real delivery. Mandatory category lists, retention, reminder cadence and production
+SMTP/sender decisions remain open. Dispatch is at least once with fenced state and
+unique inbox insertion; no exactly-once external delivery is promised.
+
+## M3 Client booking requests
+
+Own requests remain PENDING without a seat/unit reservation until Admin approval.
+Cancellation/rescheduling requests leave original Bookings untouched. Admin rejection
+changes no service state; approval atomically rechecks exact Membership/lifecycle,
+future valid session, attendance and capacity, retaining original evidence. Rescheduling
+uses the same Membership and creates the explicit confirmed replacement; failures
+preserve the original and undecided request. No waitlist, hold or automatic change.
+
+## M3 operational reporting boundary
+
+Operational queues link persisted workflow states to their existing decision screen;
+a queue never approves, charges, consumes, pays or repairs. Reports distinguish
+recorded/verified/authorized receipts, purchase settlement, spendable unapplied funds,
+credit, refund holds, actual/returned payout and debt. Receipts are not revenue.
+Unknown frozen prices require review and are excluded from known sums. Ledger totals
+span all Membership statuses and do not claim current usability. Admin exports are
+immutable bounded snapshots with explicit reasons and current-actor downloads.
+Production delivery, attendance deadlines and recovery readiness remain owner gates.

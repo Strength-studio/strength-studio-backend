@@ -6,12 +6,13 @@ export type PurchaseFunding = {
   purchaseId: string;
   currency: 'SAR';
   purchasePrice: string;
+  effectiveObligationAmount?:string;
   allocatedAmount: string;
   remainingAmount: string;
   fundingStatus: typeof fundingStatuses[number];
 };
 
-export const membershipStatuses = ['NOT_CREATED', 'PENDING_ACTIVATION', 'ACTIVE', 'EXPIRED', 'INELIGIBLE'] as const;
+export const membershipStatuses = ['NOT_CREATED', 'PENDING_ACTIVATION', 'ACTIVE', 'EXPIRED', 'SUSPENDED', 'TERMINATED', 'SCHEDULED', 'INELIGIBLE'] as const;
 
 export type MembershipState = {
   membershipId: string | null;

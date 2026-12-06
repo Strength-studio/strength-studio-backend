@@ -95,3 +95,64 @@ erDiagram
 - **Private commission audit is a distinct access surface.** Commission records, distributions, and their audit use a restricted schema. Staff profiles do not need a separate table. Waitlist can use the participant model if enabled. A general ledger, branch entity, and push device registration are outside the initial build.
 
 See [business rules](business-rules.md) for states and locks, and [permissions](permission-matrix.md) for access boundaries.
+
+## Implemented S5 relationships
+
+```mermaid
+erDiagram
+ MEMBERSHIP ||--o{ ENTITLEMENT_ENTRY : derives_balance
+ AUDIT_LOG ||--o| ENTITLEMENT_ENTRY : authorizes_initial_grant
+ BOOKING ||--o| ATTENDANCE_VERIFICATION : verifies_once
+ ATTENDANCE_REVISION ||--o| ATTENDANCE_VERIFICATION : exact_revision
+ MEMBERSHIP ||--o{ ATTENDANCE_VERIFICATION : exact_booking_source
+ ATTENDANCE_VERIFICATION ||--o| ENTITLEMENT_ENTRY : consumes_for_SESSION
+ ENTITLEMENT_ENTRY o|--o| ENTITLEMENT_ENTRY : exact_reversal
+```
+
+The immutable activation audit bridges legacy sources. Missing/mismatched grants
+remain quarantined. Original allowance is evidence, not an independent balance.
+
+## Implemented S6 relationships
+
+```mermaid
+erDiagram
+ PURCHASE ||--o| INSTALLMENT_PLAN : records_agreed_schedule
+ INSTALLMENT_PLAN ||--|{ INSTALLMENT : freezes_originals
+ INSTALLMENT ||--o{ INSTALLMENT_DUE_REVISION : preserves_changes
+ INSTALLMENT o|--o{ PAYMENT_ALLOCATION : targets_exact_installment
+ PURCHASE ||--o{ PAYMENT_ALLOCATION : counts_settlement_once
+```
+
+## 30 November 2026 — M2 money provenance
+
+Client → finance account → payment → independent authorization → allocation →
+purchase/optional installment. Payment → CASH credit lot; Admin grant → MANUAL
+credit lot. Both lots have immutable application/decrease/inverse entries. Correction
+request → Admin initiation → decision → exact compensation; each decision retains
+the immutable original. Payment/optional CASH lot → refund case → reservation →
+single execution claim → observed resolution → payout entry → capped returned-cash
+entry. `financial_posting` combines these original sources once. No finance relation
+automatically mutates service entitlement.
+
+## M3 notification flow
+
+Approved source audit → recipient/channel outbox → fenced worker lease → own inbox
+and atomic delivery acknowledgement, or bounded failure/reasoned replay. Email is
+paused; supplied internal-test transports receive stable deduplication identities
+and safe templates only. Notifications never drive business state changes.
+
+## M3 Client booking change flow
+
+Own Client → exact Membership + session → pending Booking → separate Admin approval.
+Active Booking → immutable Client change request → Admin decision → atomic original
+cancellation/optional exact-Membership replacement. Reasons, source and decision
+history persist; service changes emit safe approved notifications with no money effect.
+
+## M3 operations center
+
+An active Admin creates an `OperationalExport` linked to one `REPORT_EXPORTED` audit
+and its original bounded projection. Downloads retain that actor relationship.
+Read-only queues join booking/change, attendance, Membership, receipt, installment,
+financial correction/refund and notification sources. Reports reuse the same
+canonical financial positions as command validation; no duplicate balance store is
+introduced. Disposable encrypted recovery preserves these sources and their ACLs.

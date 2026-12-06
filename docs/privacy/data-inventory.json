@@ -1,0 +1,3869 @@
+{
+  "version": 1,
+  "classificationStatus": "PENDING_OWNER_APPROVAL",
+  "scope": "Source metadata only; no live records or personal values",
+  "schemaMigration": "20261205131000_account_deletion_requests",
+  "tables": [
+    {
+      "name": "commission_private.distribution",
+      "columns": [
+        "id",
+        "created_at",
+        "coach_id",
+        "revision"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "coach_id": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "commission_private.distribution_revision",
+      "columns": [
+        "id",
+        "distribution_id",
+        "revision",
+        "amount",
+        "period_start",
+        "period_end",
+        "notes",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "distribution_id": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "period_start": "CONTEXT_LINKABLE_VIA_RECORD",
+        "period_end": "CONTEXT_LINKABLE_VIA_RECORD",
+        "notes": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "commission_private.payment",
+      "columns": [
+        "id",
+        "distribution_id",
+        "amount",
+        "paid_at",
+        "reference",
+        "notes",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "distribution_id": "LINKABLE_IDENTIFIER",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "paid_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reference": "LINKABLE_IDENTIFIER",
+        "notes": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "commission_private.payment_reversal",
+      "columns": [
+        "id",
+        "payment_id",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.account_deletion_acknowledgement",
+      "columns": [
+        "id",
+        "created_at",
+        "request_id",
+        "actor_id",
+        "audit_id",
+        "reason"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "request_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT"
+      }
+    },
+    {
+      "name": "public.account_deletion_request",
+      "columns": [
+        "id",
+        "created_at",
+        "user_id",
+        "audit_id"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "user_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.app_user",
+      "columns": [
+        "id",
+        "created_at",
+        "normalized_email",
+        "role",
+        "account_state",
+        "password_hash",
+        "email_verified_at"
+      ],
+      "categories": [
+        "PROFILE",
+        "AUTHENTICATION",
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "normalized_email": "DIRECT_IDENTIFIER",
+        "role": "CONTEXT_LINKABLE_VIA_RECORD",
+        "account_state": "CONTEXT_LINKABLE_VIA_RECORD",
+        "password_hash": "CREDENTIAL_OR_CAPABILITY",
+        "email_verified_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_batch",
+      "columns": [
+        "id",
+        "actor_id",
+        "audit_id",
+        "selections",
+        "created_at",
+        "expires_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "selections": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "expires_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_batch_result",
+      "columns": [
+        "id",
+        "batch_id",
+        "booking_id",
+        "result",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "batch_id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "result": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_dispute",
+      "columns": [
+        "id",
+        "booking_id",
+        "verification_id",
+        "client_id",
+        "reason",
+        "explanation",
+        "late_exception_reason",
+        "created_at",
+        "due_at"
+      ],
+      "categories": [
+        "DISPUTE_EVIDENCE"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "verification_id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "explanation": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "late_exception_reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "due_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_evidence",
+      "columns": [
+        "id",
+        "dispute_id",
+        "actor_id",
+        "audit_id",
+        "content_hash",
+        "media_type",
+        "bytes",
+        "content",
+        "created_at"
+      ],
+      "categories": [
+        "DISPUTE_EVIDENCE"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "dispute_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "content_hash": "LINKABLE_IDENTIFIER",
+        "media_type": "CONTEXT_LINKABLE_VIA_RECORD",
+        "bytes": "CONTEXT_LINKABLE_VIA_RECORD",
+        "content": "PRIVATE_EVIDENCE_BYTES",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_participant",
+      "columns": [
+        "booking_id",
+        "scheduled_session_id"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "scheduled_session_id": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.attendance_policy_event",
+      "columns": [
+        "id",
+        "booking_id",
+        "revision_id",
+        "dispute_id",
+        "actor_id",
+        "audit_id",
+        "kind",
+        "data",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY",
+        "DISPUTE_EVIDENCE"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "revision_id": "LINKABLE_IDENTIFIER",
+        "dispute_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "data": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_policy_version",
+      "columns": [
+        "id",
+        "actor_id",
+        "audit_id",
+        "policy",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "policy": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_reminder",
+      "columns": [
+        "key",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "key": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_review_decision",
+      "columns": [
+        "id",
+        "revision_id",
+        "admin_id",
+        "decision",
+        "reason",
+        "decided_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "revision_id": "LINKABLE_IDENTIFIER",
+        "admin_id": "LINKABLE_IDENTIFIER",
+        "decision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "decided_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.attendance_revision",
+      "columns": [
+        "id",
+        "booking_id",
+        "revision",
+        "outcome",
+        "submitted_by_id",
+        "submitted_at",
+        "correction_of_verification_id",
+        "details"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "outcome": "CONTEXT_LINKABLE_VIA_RECORD",
+        "submitted_by_id": "LINKABLE_IDENTIFIER",
+        "submitted_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "correction_of_verification_id": "LINKABLE_IDENTIFIER",
+        "details": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.attendance_verification",
+      "columns": [
+        "id",
+        "booking_id",
+        "revision_id",
+        "membership_id",
+        "admin_id",
+        "schedule_revision",
+        "verified_at",
+        "policy_ref",
+        "debit_units",
+        "details"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "revision_id": "LINKABLE_IDENTIFIER",
+        "membership_id": "LINKABLE_IDENTIFIER",
+        "admin_id": "LINKABLE_IDENTIFIER",
+        "schedule_revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "verified_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "policy_ref": "CONTEXT_LINKABLE_VIA_RECORD",
+        "debit_units": "CONTEXT_LINKABLE_VIA_RECORD",
+        "details": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.audit_log",
+      "columns": [
+        "id",
+        "created_at",
+        "actor_id",
+        "action",
+        "target_type",
+        "target_id",
+        "request_id",
+        "reason",
+        "redacted_details"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "action": "CONTEXT_LINKABLE_VIA_RECORD",
+        "target_type": "CONTEXT_LINKABLE_VIA_RECORD",
+        "target_id": "LINKABLE_IDENTIFIER",
+        "request_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "redacted_details": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.auth_session",
+      "columns": [
+        "id",
+        "created_at",
+        "user_id",
+        "expires_at",
+        "revoked_at"
+      ],
+      "categories": [
+        "AUTHENTICATION"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "user_id": "LINKABLE_IDENTIFIER",
+        "expires_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "revoked_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.auth_token",
+      "columns": [
+        "id",
+        "created_at",
+        "user_id",
+        "session_id",
+        "purpose",
+        "digest",
+        "expires_at",
+        "consumed_at"
+      ],
+      "categories": [
+        "AUTHENTICATION"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "user_id": "LINKABLE_IDENTIFIER",
+        "session_id": "LINKABLE_IDENTIFIER",
+        "purpose": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "digest": "CREDENTIAL_OR_CAPABILITY",
+        "expires_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "consumed_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.booking",
+      "columns": [
+        "id",
+        "client_id",
+        "scheduled_session_id",
+        "membership_id",
+        "status",
+        "created_at",
+        "updated_at",
+        "current_verification_id"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "scheduled_session_id": "LINKABLE_IDENTIFIER",
+        "membership_id": "LINKABLE_IDENTIFIER",
+        "status": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "updated_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "current_verification_id": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.booking_change_decision",
+      "columns": [
+        "id",
+        "request_id",
+        "decision",
+        "replacement_booking_id",
+        "actor_id",
+        "reason",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "request_id": "LINKABLE_IDENTIFIER",
+        "decision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "replacement_booking_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.booking_change_request",
+      "columns": [
+        "id",
+        "booking_id",
+        "client_id",
+        "kind",
+        "target_session_id",
+        "reason",
+        "audit_id",
+        "created_at",
+        "policy_snapshot"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "booking_id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "target_session_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "policy_snapshot": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.client_coach_assignment",
+      "columns": [
+        "id",
+        "client_id",
+        "coach_id",
+        "assigned_by",
+        "assigned_at",
+        "reason",
+        "ended_at",
+        "ended_by",
+        "end_reason"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "coach_id": "LINKABLE_IDENTIFIER",
+        "assigned_by": "LINKABLE_IDENTIFIER",
+        "assigned_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "ended_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "ended_by": "LINKABLE_IDENTIFIER",
+        "end_reason": "POTENTIAL_PERSONAL_FREE_TEXT"
+      }
+    },
+    {
+      "name": "public.client_onboarding",
+      "columns": [
+        "user_id",
+        "created_at",
+        "created_by",
+        "revision",
+        "revoked_at",
+        "completed_at",
+        "origin"
+      ],
+      "categories": [
+        "AUTHENTICATION"
+      ],
+      "fieldClasses": {
+        "user_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_by": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "revoked_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "completed_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "origin": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.client_profile",
+      "columns": [
+        "user_id",
+        "created_at",
+        "display_name"
+      ],
+      "categories": [
+        "PROFILE"
+      ],
+      "fieldClasses": {
+        "user_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "display_name": "DIRECT_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.coach_profile",
+      "columns": [
+        "user_id",
+        "created_at",
+        "display_name"
+      ],
+      "categories": [
+        "PROFILE"
+      ],
+      "fieldClasses": {
+        "user_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "display_name": "DIRECT_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.complimentary_acceptance",
+      "columns": [
+        "id",
+        "agreement_method",
+        "agreement_evidence",
+        "purpose",
+        "purchase_id"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "agreement_method": "CONTEXT_LINKABLE_VIA_RECORD",
+        "agreement_evidence": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "purpose": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "purchase_id": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.correction_decision",
+      "columns": [
+        "id",
+        "correction_id",
+        "decision",
+        "actor_id",
+        "reason",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "correction_id": "LINKABLE_IDENTIFIER",
+        "decision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.correction_initiation",
+      "columns": [
+        "id",
+        "correction_id",
+        "actor_id",
+        "reason",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "correction_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.credit_lot",
+      "columns": [
+        "id",
+        "client_id",
+        "kind",
+        "payment_id",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.entitlement_entry",
+      "columns": [
+        "id",
+        "membership_id",
+        "client_id",
+        "kind",
+        "units",
+        "source_key",
+        "activation_audit_id",
+        "verification_id",
+        "reverses_id",
+        "actor_id",
+        "audit_id",
+        "policy_ref",
+        "reason",
+        "created_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "membership_id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "units": "CONTEXT_LINKABLE_VIA_RECORD",
+        "source_key": "LINKABLE_IDENTIFIER",
+        "activation_audit_id": "LINKABLE_IDENTIFIER",
+        "verification_id": "LINKABLE_IDENTIFIER",
+        "reverses_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "policy_ref": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.finance_account",
+      "columns": [
+        "client_id",
+        "currency",
+        "lock_version",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "client_id": "LINKABLE_IDENTIFIER",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "lock_version": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.finance_entry",
+      "columns": [
+        "id",
+        "client_id",
+        "currency",
+        "kind",
+        "amount",
+        "payment_id",
+        "credit_lot_id",
+        "purchase_id",
+        "installment_id",
+        "refund_id",
+        "resolution_id",
+        "original_allocation_id",
+        "original_entry_id",
+        "correction_id",
+        "bucket",
+        "source_key",
+        "reason",
+        "evidence_ref",
+        "evidence_exception_reason",
+        "effective_at",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "credit_lot_id": "LINKABLE_IDENTIFIER",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "installment_id": "LINKABLE_IDENTIFIER",
+        "refund_id": "LINKABLE_IDENTIFIER",
+        "resolution_id": "LINKABLE_IDENTIFIER",
+        "original_allocation_id": "LINKABLE_IDENTIFIER",
+        "original_entry_id": "LINKABLE_IDENTIFIER",
+        "correction_id": "LINKABLE_IDENTIFIER",
+        "bucket": "CONTEXT_LINKABLE_VIA_RECORD",
+        "source_key": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "evidence_ref": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "evidence_exception_reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "effective_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.financial_correction",
+      "columns": [
+        "id",
+        "client_id",
+        "kind",
+        "amount",
+        "payment_id",
+        "allocation_id",
+        "original_entry_id",
+        "purchase_id",
+        "installment_id",
+        "actor_id",
+        "evidence_ref",
+        "evidence_exception_reason",
+        "reason",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "allocation_id": "LINKABLE_IDENTIFIER",
+        "original_entry_id": "LINKABLE_IDENTIFIER",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "installment_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "evidence_ref": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "evidence_exception_reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.idempotency_key",
+      "columns": [
+        "id",
+        "created_at",
+        "actor_id",
+        "operation",
+        "key",
+        "request_digest",
+        "expires_at",
+        "result_status",
+        "result_reference"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "operation": "CONTEXT_LINKABLE_VIA_RECORD",
+        "key": "LINKABLE_IDENTIFIER",
+        "request_digest": "LINKABLE_IDENTIFIER",
+        "expires_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "result_status": "CONTEXT_LINKABLE_VIA_RECORD",
+        "result_reference": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.installment",
+      "columns": [
+        "id",
+        "plan_id",
+        "purchase_id",
+        "sequence",
+        "original_due_on",
+        "scheduled_amount",
+        "currency",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "plan_id": "LINKABLE_IDENTIFIER",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "sequence": "CONTEXT_LINKABLE_VIA_RECORD",
+        "original_due_on": "CONTEXT_LINKABLE_VIA_RECORD",
+        "scheduled_amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.installment_due_revision",
+      "columns": [
+        "id",
+        "installment_id",
+        "revision",
+        "due_on",
+        "reason",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "installment_id": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "due_on": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.installment_plan",
+      "columns": [
+        "id",
+        "purchase_id",
+        "actor_id",
+        "agreement_evidence",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "agreement_evidence": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.membership",
+      "columns": [
+        "id",
+        "created_at",
+        "status",
+        "purchase_id",
+        "activated_at",
+        "valid_from",
+        "valid_through",
+        "initial_session_allowance",
+        "effective_valid_through",
+        "lifecycle_revision",
+        "resume_on",
+        "suspended_from",
+        "terminated_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "status": "CONTEXT_LINKABLE_VIA_RECORD",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "activated_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "valid_from": "CONTEXT_LINKABLE_VIA_RECORD",
+        "valid_through": "CONTEXT_LINKABLE_VIA_RECORD",
+        "initial_session_allowance": "CONTEXT_LINKABLE_VIA_RECORD",
+        "effective_valid_through": "CONTEXT_LINKABLE_VIA_RECORD",
+        "lifecycle_revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "resume_on": "CONTEXT_LINKABLE_VIA_RECORD",
+        "suspended_from": "CONTEXT_LINKABLE_VIA_RECORD",
+        "terminated_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.membership_lifecycle_event",
+      "columns": [
+        "id",
+        "membership_id",
+        "revision",
+        "kind",
+        "actor_id",
+        "reason",
+        "created_at",
+        "result"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "membership_id": "LINKABLE_IDENTIFIER",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "result": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.membership_suspension",
+      "columns": [
+        "id",
+        "membership_id",
+        "starts_on",
+        "resume_on"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "membership_id": "LINKABLE_IDENTIFIER",
+        "starts_on": "CONTEXT_LINKABLE_VIA_RECORD",
+        "resume_on": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.notification_inbox",
+      "columns": [
+        "id",
+        "recipient_id",
+        "read_at",
+        "created_at"
+      ],
+      "categories": [
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "recipient_id": "LINKABLE_IDENTIFIER",
+        "read_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.notification_outbox",
+      "columns": [
+        "id",
+        "audit_id",
+        "recipient_id",
+        "category",
+        "template_version",
+        "resource_id",
+        "channel",
+        "state",
+        "attempts",
+        "available_at",
+        "lease_id",
+        "lease_until",
+        "failure_code",
+        "delivered_at",
+        "created_at"
+      ],
+      "categories": [
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "recipient_id": "LINKABLE_IDENTIFIER",
+        "category": "CONTEXT_LINKABLE_VIA_RECORD",
+        "template_version": "CONTEXT_LINKABLE_VIA_RECORD",
+        "resource_id": "LINKABLE_IDENTIFIER",
+        "channel": "CONTEXT_LINKABLE_VIA_RECORD",
+        "state": "CONTEXT_LINKABLE_VIA_RECORD",
+        "attempts": "CONTEXT_LINKABLE_VIA_RECORD",
+        "available_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "lease_id": "LINKABLE_IDENTIFIER",
+        "lease_until": "CONTEXT_LINKABLE_VIA_RECORD",
+        "failure_code": "CONTEXT_LINKABLE_VIA_RECORD",
+        "delivered_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.notification_preference",
+      "columns": [
+        "user_id",
+        "locale",
+        "email_enabled",
+        "updated_at",
+        "in_app_enabled",
+        "push_enabled",
+        "sms_enabled"
+      ],
+      "categories": [
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "user_id": "LINKABLE_IDENTIFIER",
+        "locale": "CONTEXT_LINKABLE_VIA_RECORD",
+        "email_enabled": "CONTEXT_LINKABLE_VIA_RECORD",
+        "updated_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "in_app_enabled": "CONTEXT_LINKABLE_VIA_RECORD",
+        "push_enabled": "CONTEXT_LINKABLE_VIA_RECORD",
+        "sms_enabled": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.onboarding_challenge",
+      "columns": [
+        "id",
+        "created_at",
+        "user_id",
+        "purpose",
+        "revision",
+        "replacement",
+        "digest",
+        "expires_at",
+        "consumed_at",
+        "revoked_at"
+      ],
+      "categories": [
+        "AUTHENTICATION"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "user_id": "LINKABLE_IDENTIFIER",
+        "purpose": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "replacement": "CONTEXT_LINKABLE_VIA_RECORD",
+        "digest": "CREDENTIAL_OR_CAPABILITY",
+        "expires_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "consumed_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "revoked_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.onboarding_delivery",
+      "columns": [
+        "id",
+        "created_at",
+        "challenge_id",
+        "ciphertext",
+        "attempts",
+        "available_at",
+        "lease_id",
+        "lease_until",
+        "accepted_at",
+        "failed_at"
+      ],
+      "categories": [
+        "AUTHENTICATION",
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "challenge_id": "LINKABLE_IDENTIFIER",
+        "ciphertext": "CREDENTIAL_OR_CAPABILITY",
+        "attempts": "CONTEXT_LINKABLE_VIA_RECORD",
+        "available_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "lease_id": "LINKABLE_IDENTIFIER",
+        "lease_until": "CONTEXT_LINKABLE_VIA_RECORD",
+        "accepted_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "failed_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.operational_export",
+      "columns": [
+        "id",
+        "actor_id",
+        "audit_id",
+        "kind",
+        "content",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL",
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "content": "SENSITIVE_EXPORT_SNAPSHOT",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.package",
+      "columns": [
+        "id",
+        "created_at",
+        "code",
+        "archived_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "code": "CONTEXT_LINKABLE_VIA_RECORD",
+        "archived_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.package_version",
+      "columns": [
+        "id",
+        "created_at",
+        "package_id",
+        "version",
+        "based_on_version_id",
+        "name",
+        "description",
+        "price",
+        "currency",
+        "kind",
+        "validity_days",
+        "session_allowance",
+        "draft_revision",
+        "published_at",
+        "superseded_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "package_id": "LINKABLE_IDENTIFIER",
+        "version": "CONTEXT_LINKABLE_VIA_RECORD",
+        "based_on_version_id": "LINKABLE_IDENTIFIER",
+        "name": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "description": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "price": "CONTEXT_LINKABLE_VIA_RECORD",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "kind": "CONTEXT_LINKABLE_VIA_RECORD",
+        "validity_days": "CONTEXT_LINKABLE_VIA_RECORD",
+        "session_allowance": "CONTEXT_LINKABLE_VIA_RECORD",
+        "draft_revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "published_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "superseded_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.package_version_session_type",
+      "columns": [
+        "package_version_id",
+        "session_type_id"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "package_version_id": "LINKABLE_IDENTIFIER",
+        "session_type_id": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.payment",
+      "columns": [
+        "id",
+        "intake_id",
+        "client_id",
+        "recorded_by",
+        "amount",
+        "currency",
+        "method",
+        "status",
+        "received_at",
+        "created_at",
+        "reference",
+        "evidence",
+        "verified_by",
+        "verified_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "intake_id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "recorded_by": "LINKABLE_IDENTIFIER",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "method": "CONTEXT_LINKABLE_VIA_RECORD",
+        "status": "CONTEXT_LINKABLE_VIA_RECORD",
+        "received_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reference": "LINKABLE_IDENTIFIER",
+        "evidence": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "verified_by": "LINKABLE_IDENTIFIER",
+        "verified_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.payment_allocation",
+      "columns": [
+        "id",
+        "payment_id",
+        "purchase_id",
+        "amount",
+        "currency",
+        "allocated_by",
+        "created_at",
+        "installment_id",
+        "posting_key"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "purchase_id": "LINKABLE_IDENTIFIER",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "allocated_by": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "installment_id": "LINKABLE_IDENTIFIER",
+        "posting_key": "LINKABLE_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.payment_authorization",
+      "columns": [
+        "id",
+        "payment_id",
+        "actor_id",
+        "audit_id",
+        "evidence_exception_reason",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "evidence_exception_reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.payment_identity_claim",
+      "columns": [
+        "id",
+        "namespace_id",
+        "identifier",
+        "payment_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "namespace_id": "LINKABLE_IDENTIFIER",
+        "identifier": "LINKABLE_IDENTIFIER",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.policy_revision",
+      "columns": [
+        "id",
+        "created_at",
+        "studio_id",
+        "version",
+        "effective_at",
+        "approved_by",
+        "timezone",
+        "default_currency",
+        "rules"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "studio_id": "LINKABLE_IDENTIFIER",
+        "version": "CONTEXT_LINKABLE_VIA_RECORD",
+        "effective_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "approved_by": "LINKABLE_IDENTIFIER",
+        "timezone": "CONTEXT_LINKABLE_VIA_RECORD",
+        "default_currency": "CONTEXT_LINKABLE_VIA_RECORD",
+        "rules": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.purchase",
+      "columns": [
+        "id",
+        "created_at",
+        "client_id",
+        "package_version_id",
+        "type",
+        "accepted_by",
+        "accepted_at",
+        "terms"
+      ],
+      "categories": [
+        "FINANCIAL",
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "package_version_id": "LINKABLE_IDENTIFIER",
+        "type": "CONTEXT_LINKABLE_VIA_RECORD",
+        "accepted_by": "LINKABLE_IDENTIFIER",
+        "accepted_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "terms": "STRUCTURED_DATA_REQUIRES_CONTENT_REVIEW"
+      }
+    },
+    {
+      "name": "public.receipt_namespace",
+      "columns": [
+        "id",
+        "code",
+        "label",
+        "method",
+        "actor_id",
+        "audit_id",
+        "created_at",
+        "disabled_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "code": "CONTEXT_LINKABLE_VIA_RECORD",
+        "label": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "method": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "disabled_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.recovery_delivery",
+      "columns": [
+        "id",
+        "created_at",
+        "token_id",
+        "ciphertext",
+        "attempts",
+        "available_at",
+        "lease_id",
+        "lease_until",
+        "accepted_at",
+        "failed_at"
+      ],
+      "categories": [
+        "AUTHENTICATION",
+        "NOTIFICATIONS_CONTACT"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "token_id": "LINKABLE_IDENTIFIER",
+        "ciphertext": "CREDENTIAL_OR_CAPABILITY",
+        "attempts": "CONTEXT_LINKABLE_VIA_RECORD",
+        "available_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "lease_id": "LINKABLE_IDENTIFIER",
+        "lease_until": "CONTEXT_LINKABLE_VIA_RECORD",
+        "accepted_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "failed_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.refund_case",
+      "columns": [
+        "id",
+        "client_id",
+        "payment_id",
+        "credit_lot_id",
+        "bucket",
+        "requested_amount",
+        "reason",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "client_id": "LINKABLE_IDENTIFIER",
+        "payment_id": "LINKABLE_IDENTIFIER",
+        "credit_lot_id": "LINKABLE_IDENTIFIER",
+        "bucket": "CONTEXT_LINKABLE_VIA_RECORD",
+        "requested_amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.refund_decision",
+      "columns": [
+        "id",
+        "refund_id",
+        "decision",
+        "amount",
+        "reason",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "refund_id": "LINKABLE_IDENTIFIER",
+        "decision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.refund_execution",
+      "columns": [
+        "id",
+        "refund_id",
+        "claim_token",
+        "method",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "refund_id": "LINKABLE_IDENTIFIER",
+        "claim_token": "CREDENTIAL_OR_CAPABILITY",
+        "method": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.refund_resolution",
+      "columns": [
+        "id",
+        "refund_id",
+        "state",
+        "actual_amount",
+        "payout_at",
+        "payout_namespace",
+        "evidence_ref",
+        "evidence_exception_reason",
+        "reason",
+        "actor_id",
+        "audit_id",
+        "created_at"
+      ],
+      "categories": [
+        "FINANCIAL"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "refund_id": "LINKABLE_IDENTIFIER",
+        "state": "CONTEXT_LINKABLE_VIA_RECORD",
+        "actual_amount": "CONTEXT_LINKABLE_VIA_RECORD",
+        "payout_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "payout_namespace": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "evidence_ref": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "evidence_exception_reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "reason": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "actor_id": "LINKABLE_IDENTIFIER",
+        "audit_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.scheduled_session",
+      "columns": [
+        "id",
+        "session_type_id",
+        "coach_id",
+        "starts_at",
+        "ends_at",
+        "buffer_minutes",
+        "capacity",
+        "revision",
+        "created_at",
+        "updated_at",
+        "cancelled_at",
+        "cancellation_reason"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "session_type_id": "LINKABLE_IDENTIFIER",
+        "coach_id": "LINKABLE_IDENTIFIER",
+        "starts_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "ends_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "buffer_minutes": "CONTEXT_LINKABLE_VIA_RECORD",
+        "capacity": "CONTEXT_LINKABLE_VIA_RECORD",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "updated_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "cancelled_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "cancellation_reason": "POTENTIAL_PERSONAL_FREE_TEXT"
+      }
+    },
+    {
+      "name": "public.scheduling_settings",
+      "columns": [
+        "session_type_id",
+        "duration_minutes",
+        "buffer_minutes",
+        "group_capacity"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "session_type_id": "LINKABLE_IDENTIFIER",
+        "duration_minutes": "CONTEXT_LINKABLE_VIA_RECORD",
+        "buffer_minutes": "CONTEXT_LINKABLE_VIA_RECORD",
+        "group_capacity": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.session_attendance",
+      "columns": [
+        "scheduled_session_id",
+        "served_coach_id",
+        "served_starts_at",
+        "served_session_type_id",
+        "served_ends_at"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "scheduled_session_id": "LINKABLE_IDENTIFIER",
+        "served_coach_id": "LINKABLE_IDENTIFIER",
+        "served_starts_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "served_session_type_id": "LINKABLE_IDENTIFIER",
+        "served_ends_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.session_type",
+      "columns": [
+        "id",
+        "created_at",
+        "code",
+        "name",
+        "mode",
+        "archived_at",
+        "description",
+        "revision"
+      ],
+      "categories": [
+        "SERVICE_HISTORY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "code": "CONTEXT_LINKABLE_VIA_RECORD",
+        "name": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "mode": "CONTEXT_LINKABLE_VIA_RECORD",
+        "archived_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "description": "POTENTIAL_PERSONAL_FREE_TEXT",
+        "revision": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.staff_grant",
+      "columns": [
+        "id",
+        "created_at",
+        "staff_user_id",
+        "permission",
+        "changed_by",
+        "revoked_at",
+        "approved_at"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "staff_user_id": "LINKABLE_IDENTIFIER",
+        "permission": "CONTEXT_LINKABLE_VIA_RECORD",
+        "changed_by": "LINKABLE_IDENTIFIER",
+        "revoked_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "approved_at": "CONTEXT_LINKABLE_VIA_RECORD"
+      }
+    },
+    {
+      "name": "public.staff_profile",
+      "columns": [
+        "user_id",
+        "created_at",
+        "display_name"
+      ],
+      "categories": [
+        "PROFILE"
+      ],
+      "fieldClasses": {
+        "user_id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "display_name": "DIRECT_IDENTIFIER"
+      }
+    },
+    {
+      "name": "public.studio_settings",
+      "columns": [
+        "id",
+        "created_at",
+        "singleton_key",
+        "active_policy_id"
+      ],
+      "categories": [
+        "AUDIT_SECURITY"
+      ],
+      "fieldClasses": {
+        "id": "LINKABLE_IDENTIFIER",
+        "created_at": "CONTEXT_LINKABLE_VIA_RECORD",
+        "singleton_key": "CONTEXT_LINKABLE_VIA_RECORD",
+        "active_policy_id": "LINKABLE_IDENTIFIER"
+      }
+    }
+  ],
+  "foreignKeys": [
+    {
+      "source": "commission_private.distribution",
+      "target": "public.coach_profile",
+      "columns": [
+        "coach_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.distribution_revision",
+      "target": "commission_private.distribution",
+      "columns": [
+        "distribution_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.distribution_revision",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.distribution_revision",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment",
+      "target": "commission_private.distribution",
+      "columns": [
+        "distribution_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment_reversal",
+      "target": "commission_private.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment_reversal",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "commission_private.payment_reversal",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.account_deletion_acknowledgement",
+      "target": "public.account_deletion_request",
+      "columns": [
+        "request_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.account_deletion_acknowledgement",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.account_deletion_acknowledgement",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.account_deletion_request",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.account_deletion_request",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_batch",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_batch",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_batch_result",
+      "target": "public.attendance_batch",
+      "columns": [
+        "batch_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_batch_result",
+      "target": "public.booking",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_dispute",
+      "target": "public.attendance_verification",
+      "columns": [
+        "verification_id",
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id",
+        "booking_id"
+      ],
+      "deleteAction": "a"
+    },
+    {
+      "source": "public.attendance_dispute",
+      "target": "public.attendance_verification",
+      "columns": [
+        "verification_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_dispute",
+      "target": "public.booking",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_dispute",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_evidence",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_evidence",
+      "target": "public.attendance_dispute",
+      "columns": [
+        "dispute_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_evidence",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_participant",
+      "target": "public.booking",
+      "columns": [
+        "booking_id",
+        "scheduled_session_id"
+      ],
+      "targetColumns": [
+        "id",
+        "scheduled_session_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_participant",
+      "target": "public.session_attendance",
+      "columns": [
+        "scheduled_session_id"
+      ],
+      "targetColumns": [
+        "scheduled_session_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_event",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_event",
+      "target": "public.attendance_dispute",
+      "columns": [
+        "dispute_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_event",
+      "target": "public.attendance_revision",
+      "columns": [
+        "revision_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_event",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_event",
+      "target": "public.booking",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_version",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_policy_version",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_reminder",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_review_decision",
+      "target": "public.app_user",
+      "columns": [
+        "admin_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_review_decision",
+      "target": "public.attendance_revision",
+      "columns": [
+        "revision_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_revision",
+      "target": "public.app_user",
+      "columns": [
+        "submitted_by_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_revision",
+      "target": "public.attendance_participant",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "booking_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_revision",
+      "target": "public.attendance_verification",
+      "columns": [
+        "correction_of_verification_id",
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id",
+        "booking_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.app_user",
+      "columns": [
+        "admin_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.attendance_revision",
+      "columns": [
+        "revision_id",
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id",
+        "booking_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.attendance_revision",
+      "columns": [
+        "revision_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.booking",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.booking",
+      "columns": [
+        "booking_id",
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id",
+        "membership_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.attendance_verification",
+      "target": "public.membership",
+      "columns": [
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.audit_log",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.auth_session",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.auth_token",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.auth_token",
+      "target": "public.auth_session",
+      "columns": [
+        "session_id",
+        "user_id"
+      ],
+      "targetColumns": [
+        "id",
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking",
+      "target": "public.attendance_verification",
+      "columns": [
+        "current_verification_id",
+        "id"
+      ],
+      "targetColumns": [
+        "id",
+        "booking_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking",
+      "target": "public.attendance_verification",
+      "columns": [
+        "current_verification_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking",
+      "target": "public.membership",
+      "columns": [
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking",
+      "target": "public.scheduled_session",
+      "columns": [
+        "scheduled_session_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_decision",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_decision",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_decision",
+      "target": "public.booking",
+      "columns": [
+        "replacement_booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_decision",
+      "target": "public.booking_change_request",
+      "columns": [
+        "request_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_request",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_request",
+      "target": "public.booking",
+      "columns": [
+        "booking_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_request",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.booking_change_request",
+      "target": "public.scheduled_session",
+      "columns": [
+        "target_session_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_coach_assignment",
+      "target": "public.app_user",
+      "columns": [
+        "assigned_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_coach_assignment",
+      "target": "public.app_user",
+      "columns": [
+        "ended_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_coach_assignment",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_coach_assignment",
+      "target": "public.coach_profile",
+      "columns": [
+        "coach_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_onboarding",
+      "target": "public.app_user",
+      "columns": [
+        "created_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_onboarding",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.client_profile",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.coach_profile",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.complimentary_acceptance",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_decision",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_decision",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_decision",
+      "target": "public.financial_correction",
+      "columns": [
+        "correction_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_initiation",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_initiation",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.correction_initiation",
+      "target": "public.financial_correction",
+      "columns": [
+        "correction_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.credit_lot",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.credit_lot",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.credit_lot",
+      "target": "public.finance_account",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "client_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.credit_lot",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.attendance_verification",
+      "columns": [
+        "verification_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.audit_log",
+      "columns": [
+        "activation_audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.entitlement_entry",
+      "columns": [
+        "reverses_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.entitlement_entry",
+      "target": "public.membership",
+      "columns": [
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_account",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.credit_lot",
+      "columns": [
+        "credit_lot_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.finance_account",
+      "columns": [
+        "client_id",
+        "currency"
+      ],
+      "targetColumns": [
+        "client_id",
+        "currency"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.finance_entry",
+      "columns": [
+        "original_entry_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.financial_correction",
+      "columns": [
+        "correction_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.installment",
+      "columns": [
+        "installment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.installment",
+      "columns": [
+        "installment_id",
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id",
+        "purchase_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.payment_allocation",
+      "columns": [
+        "original_allocation_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.refund_case",
+      "columns": [
+        "refund_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.finance_entry",
+      "target": "public.refund_resolution",
+      "columns": [
+        "resolution_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.finance_account",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "client_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.finance_entry",
+      "columns": [
+        "original_entry_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.installment",
+      "columns": [
+        "installment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.installment",
+      "columns": [
+        "installment_id",
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id",
+        "purchase_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.payment_allocation",
+      "columns": [
+        "allocation_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.financial_correction",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.idempotency_key",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment",
+      "target": "public.installment_plan",
+      "columns": [
+        "plan_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment",
+      "target": "public.installment_plan",
+      "columns": [
+        "plan_id",
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id",
+        "purchase_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_due_revision",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_due_revision",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_due_revision",
+      "target": "public.installment",
+      "columns": [
+        "installment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_plan",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_plan",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.installment_plan",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.membership",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.membership_lifecycle_event",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.membership_lifecycle_event",
+      "target": "public.membership",
+      "columns": [
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.membership_suspension",
+      "target": "public.membership",
+      "columns": [
+        "membership_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.notification_inbox",
+      "target": "public.app_user",
+      "columns": [
+        "recipient_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.notification_inbox",
+      "target": "public.notification_outbox",
+      "columns": [
+        "id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.notification_outbox",
+      "target": "public.app_user",
+      "columns": [
+        "recipient_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.notification_outbox",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.notification_preference",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.onboarding_challenge",
+      "target": "public.client_onboarding",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.onboarding_delivery",
+      "target": "public.onboarding_challenge",
+      "columns": [
+        "challenge_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.operational_export",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.operational_export",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.package_version",
+      "target": "public.package",
+      "columns": [
+        "package_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.package_version",
+      "target": "public.package_version",
+      "columns": [
+        "package_id",
+        "based_on_version_id"
+      ],
+      "targetColumns": [
+        "package_id",
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.package_version_session_type",
+      "target": "public.package_version",
+      "columns": [
+        "package_version_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.package_version_session_type",
+      "target": "public.session_type",
+      "columns": [
+        "session_type_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment",
+      "target": "public.app_user",
+      "columns": [
+        "recorded_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment",
+      "target": "public.app_user",
+      "columns": [
+        "verified_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_allocation",
+      "target": "public.app_user",
+      "columns": [
+        "allocated_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_allocation",
+      "target": "public.installment",
+      "columns": [
+        "installment_id",
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id",
+        "purchase_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_allocation",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_allocation",
+      "target": "public.purchase",
+      "columns": [
+        "purchase_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_authorization",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_authorization",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_authorization",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_identity_claim",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.payment_identity_claim",
+      "target": "public.receipt_namespace",
+      "columns": [
+        "namespace_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.policy_revision",
+      "target": "public.app_user",
+      "columns": [
+        "approved_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.policy_revision",
+      "target": "public.studio_settings",
+      "columns": [
+        "studio_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.purchase",
+      "target": "public.app_user",
+      "columns": [
+        "accepted_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.purchase",
+      "target": "public.client_profile",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.purchase",
+      "target": "public.package_version",
+      "columns": [
+        "package_version_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.receipt_namespace",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.receipt_namespace",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.recovery_delivery",
+      "target": "public.auth_token",
+      "columns": [
+        "token_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_case",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_case",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_case",
+      "target": "public.credit_lot",
+      "columns": [
+        "credit_lot_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_case",
+      "target": "public.finance_account",
+      "columns": [
+        "client_id"
+      ],
+      "targetColumns": [
+        "client_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_case",
+      "target": "public.payment",
+      "columns": [
+        "payment_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_decision",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_decision",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_decision",
+      "target": "public.refund_case",
+      "columns": [
+        "refund_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_execution",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_execution",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_execution",
+      "target": "public.refund_case",
+      "columns": [
+        "refund_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_resolution",
+      "target": "public.app_user",
+      "columns": [
+        "actor_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_resolution",
+      "target": "public.audit_log",
+      "columns": [
+        "audit_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.refund_resolution",
+      "target": "public.refund_case",
+      "columns": [
+        "refund_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.scheduled_session",
+      "target": "public.coach_profile",
+      "columns": [
+        "coach_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.scheduled_session",
+      "target": "public.session_type",
+      "columns": [
+        "session_type_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.scheduling_settings",
+      "target": "public.session_type",
+      "columns": [
+        "session_type_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.session_attendance",
+      "target": "public.coach_profile",
+      "columns": [
+        "served_coach_id"
+      ],
+      "targetColumns": [
+        "user_id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.session_attendance",
+      "target": "public.scheduled_session",
+      "columns": [
+        "scheduled_session_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.session_attendance",
+      "target": "public.session_type",
+      "columns": [
+        "served_session_type_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.staff_grant",
+      "target": "public.app_user",
+      "columns": [
+        "changed_by"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.staff_grant",
+      "target": "public.app_user",
+      "columns": [
+        "staff_user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.staff_profile",
+      "target": "public.app_user",
+      "columns": [
+        "user_id"
+      ],
+      "targetColumns": [
+        "id"
+      ],
+      "deleteAction": "r"
+    },
+    {
+      "source": "public.studio_settings",
+      "target": "public.policy_revision",
+      "columns": [
+        "active_policy_id",
+        "id"
+      ],
+      "targetColumns": [
+        "id",
+        "studio_id"
+      ],
+      "deleteAction": "r"
+    }
+  ]
+}

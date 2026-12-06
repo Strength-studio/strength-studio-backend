@@ -5,6 +5,7 @@ import { activeTypes, CatalogError, CatalogWrite, dateTime, get, newWrite, Page,
 import type { Coach, ScheduledSession, Settings } from '../../lib/scheduling';
 
 const messages: Record<string, string> = {
+  ACTOR_CHANGED: 'Your signed-in account changed. Reload this page before continuing.',
   COACH_SCHEDULE_CONFLICT: 'This coach already has a session or a post-session buffer during that time.',
   COACH_NOT_ELIGIBLE: 'Select an active, verified coach.',
   SCHEDULED_SESSION_CHANGED: 'This session changed. Reload the schedule before editing it again.',
@@ -33,7 +34,7 @@ function schedulePath(filters: Filters, after?: string) {
   return prefix + 'sessions?' + query;
 }
 
-export function ScheduleWorkspace() {
+export function ScheduleWorkspace({ actorId }: { actorId: string }) {
   const [filters, setFilters] = useState(initialFilters);
   const [types, setTypes] = useState<SessionType[]>([]);
   const [coaches, setCoaches] = useState<Coach[]>([]);
@@ -116,7 +117,7 @@ export function ScheduleWorkspace() {
       if (pending.current?.path !== path || pending.current.body !== JSON.stringify(payload)) {
         pending.current = newWrite(path, payload, method);
       }
-      await write(pending.current);
+      await write(pending.current, undefined, { 'X-Studio-Actor': actorId });
       pending.current = null;
       setEditor(undefined);
       setNotice(feedback);

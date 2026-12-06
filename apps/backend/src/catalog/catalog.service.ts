@@ -1,3 +1,4 @@
+import { loadAttendancePolicy } from '../attendance-policy/repository';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, PackageKind, PackageVersion, Prisma, Role } from '@prisma/client';
 import { AccessContext, lockIdentity, Sessions } from '../identity/session.service';
@@ -7,7 +8,7 @@ import { Database, databaseTime, Transaction } from '../platform/database';
 import { failure } from '../platform/http';
 import {
   ArchivePackageDto, ArchiveSessionTypeDto, CatalogPageDto, CreatePackageDto, CreateSessionTypeDto,
-  CreateVersionDto, EditVersionDto, PackageTermsDto, PublishVersionDto,
+  CreateVersionDto, EditVersionDto, EditSessionTypeDto, PackageTermsDto, PublishVersionDto,
 } from './catalog.dto';
 
 type CatalogWrite = { access: AccessContext; requestId: string; key?: string };
@@ -142,9 +143,43 @@ export class CatalogService {
   async listSessionTypes(query: CatalogPageDto) {
     const rows = await this.db.sessionType.findMany({
       where: { archivedAt: null, id: query.after ? { gt: query.after } : undefined },
-      orderBy: { id: 'asc' }, take: query.limit + 1, select: typeFields,
+      orderBy: { id: 'asc' }, take: query.limit + 1, select: { ...typeFields, description: true, revision: true },
     });
     return page(rows, query.limit, row => row.id);
+  }
+
+  async managedSessionTypes(access: AccessContext, query: CatalogPageDto) {
+    return this.db.command(async tx => {
+      await lockIdentity(tx, access.userId, access.sessionId);
+      await this.requireAdmin(tx, access);
+      const current = await loadAttendancePolicy(tx);
+      const rows = await tx.sessionType.findMany({
+        where: { id: query.after ? { gt: query.after } : undefined },
+        orderBy: { id: 'asc' }, take: query.limit + 1,
+        select: { ...typeFields, description: true, revision: true, archivedAt: true,
+          schedulingSettings: { select: { durationMinutes: true, bufferMinutes: true, groupCapacity: true } } },
+      });
+      return page(rows.map(row => ({ ...row, minimumMinutes: current.policy.minimumMinutes[row.id] ?? null })), query.limit, row => row.id);
+    });
+  }
+
+  async editSessionType(ctx: CatalogWrite, sessionTypeId: string, dto: EditSessionTypeDto) {
+    await this.run(ctx, 'session-type.edit', [sessionTypeId, dto], async tx => {
+      await this.requireAdmin(tx, ctx.access);
+      await tx.$queryRaw`SELECT id FROM public.session_type WHERE id=${sessionTypeId}::uuid FOR NO KEY UPDATE`;
+      const before = await tx.sessionType.findUnique({ where: { id: sessionTypeId } });
+      if (!before) throw failure(404, 'SESSION_TYPE_NOT_FOUND');
+      if (before.archivedAt) throw failure(409, 'SESSION_TYPE_ARCHIVED');
+      if (before.revision !== dto.expectedRevision) throw failure(409, 'SESSION_TYPE_CHANGED');
+      const after = await tx.sessionType.update({ where: { id: sessionTypeId },
+        data: { name: dto.name, description: dto.description, revision: { increment: 1 } } });
+      await audit(tx, { actorId: ctx.access.userId, requestId: ctx.requestId,
+        action: AuditAction.CATALOG_REFERENCE_CHANGED, targetType: AuditTarget.SESSION_TYPE, targetId: sessionTypeId,
+        reason: dto.reason, redactedDetails: { operation: 'edited',
+          old: { name: before.name, description: before.description, revision: before.revision },
+          new: { name: after.name, description: after.description, revision: after.revision } } });
+      return { status: 204 };
+    }, async tx => { await this.requireAdmin(tx, ctx.access); });
   }
 
   async createPackage(ctx: CatalogWrite, dto: CreatePackageDto) {
@@ -244,10 +279,12 @@ export class CatalogService {
   }
 
   async createSessionType(ctx: CatalogWrite, dto: CreateSessionTypeDto) {
-    const data = { code: dto.code, name: dto.name, mode: dto.mode };
-    const outcome = await this.run(ctx, 'session-type.create', [data], async tx => {
+    const data = { code: dto.code, name: dto.name, mode: dto.mode, description: dto.description ?? '' };
+    const legacyCompatibleArgs = { code: dto.code, name: dto.name, mode: dto.mode,
+      ...(dto.description !== undefined ? { description: dto.description } : {}) };
+    const outcome = await this.run(ctx, 'session-type.create', [legacyCompatibleArgs], async tx => {
       const type = await tx.sessionType.create({ data, select: { id: true } });
-      await this.typeEvent(tx, ctx, type.id, 'created');
+      await this.typeEvent(tx, ctx, type.id, 'created', undefined, { ...data, revision: 1 });
       return { status: 201, reference: type.id };
     }, async tx => { await this.requireAdmin(tx, ctx.access); });
     return { sessionTypeId: outcome.reference };
@@ -260,7 +297,7 @@ export class CatalogService {
       if (!type) throw failure(404, 'SESSION_TYPE_NOT_FOUND');
       if (type.archived_at) throw failure(409, 'SESSION_TYPE_ARCHIVED');
       await this.requireAdmin(tx, ctx.access);
-      await tx.sessionType.update({ where: { id: sessionTypeId }, data: { archivedAt: await databaseTime(tx) } });
+      await tx.sessionType.update({ where: { id: sessionTypeId }, data: { archivedAt: await databaseTime(tx), revision: { increment: 1 } } });
       await this.typeEvent(tx, ctx, sessionTypeId, 'archived', dto.reason);
       return { status: 204 };
     }, async tx => { await this.requireAdmin(tx, ctx.access); });
@@ -356,8 +393,8 @@ export class CatalogService {
       targetType: AuditTarget.PACKAGE, targetId: packageId, redactedDetails, reason });
   }
 
-  private typeEvent(tx: Transaction, ctx: CatalogWrite, sessionTypeId: string, operation: 'created' | 'archived', reason?: string) {
+  private typeEvent(tx: Transaction, ctx: CatalogWrite, sessionTypeId: string, operation: 'created' | 'archived', reason?: string, snapshot?: Prisma.InputJsonObject) {
     return audit(tx, { actorId: ctx.access.userId, requestId: ctx.requestId, action: AuditAction.CATALOG_REFERENCE_CHANGED,
-      targetType: AuditTarget.SESSION_TYPE, targetId: sessionTypeId, redactedDetails: { operation }, reason });
+      targetType: AuditTarget.SESSION_TYPE, targetId: sessionTypeId, redactedDetails: { operation, ...(snapshot ? { snapshot } : {}) }, reason });
   }
 }

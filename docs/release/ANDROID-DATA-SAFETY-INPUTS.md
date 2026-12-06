@@ -1,0 +1,20 @@
+# Android Data Safety declaration inputs
+
+Date: 2026-12-05. This technical data map is input to the owner's final [Google Play Data Safety declaration](https://support.google.com/googleplay/android-developer/answer/10787469), not a submitted or approved declaration. Confirm categories/required-versus-optional usage against final build, selected providers and published retention policy. No ads/tracking/analytics/push SDK is currently integrated; future SDK/provider selection requires a new review.
+
+| Data/function | Current behavior/purpose | Technical storage/recipient | Declaration input |
+|---|---|---|---|
+| Name/email/user ID and role | Registration, invitation, authentication, account management | Studio API/PostgreSQL; transactional email recipient/provider | Personal info/account identifiers, linked to account; required for service |
+| Membership/purchase/installment/payment/refund records | Studio purchase accounting and entitlement operations | Studio API/private DB; authorized Admin/explicit Staff | Financial/purchase data linked to account; no card-processing SDK or in-app automated transfer |
+| Attendance/bookings/no-shows/disputes | Studio scheduling and fitness-session management | Studio API/private DB and authorized personnel | App activity and potentially fitness information; owner must disclose actual category/use |
+| Evidence images/PDFs/dispute text | Optional case evidence; audited authorized access | Private DB/evidence API; user-selected native share destination for PDFs | Photos/files/documents/other user content, potentially sensitive financial/health content |
+| Coach commission distributions/history | Read-only own assigned and paid amounts | Sealed commission schema; Admin and subject Coach only | Linked financial/employment-context data; no automatic earnings formula |
+| Notification inbox/read state | In-app communication/service operations | DB; SMTP provider for enabled email | App activity/service communications; provider sharing classification needs contractual review |
+| Session/refresh credentials | Authentication and revocation | Access token in memory; refresh token in OS secure storage, server session | Security/account management; never analytics/advertising use |
+| IP/request and audited command metadata | Abuse prevention, security and traceability | Bounded server logs/audit; no URL query/body/authorization logging | Review diagnostics/identifiers as applicable; no invented analytics collection |
+| Account deletion request/acknowledgement | Request tracking and Admin receipt | Audited append-only DB | Actual deletion processing/retention remains BLOCKED; do not answer erasure complete |
+| Push token/advertising ID/location/contacts/microphone | Not collected by an integrated feature | No selected push SDK/token registry | Do not invent data collection; re-review if provider/capabilities change |
+
+Transport uses HTTPS with Android cleartext disabled; Backend-to-SMTP uses verified TLS/STARTTLS. Native auto-backup/data extraction are disabled to protect credentials. The OS file selector avoids broad storage/photo-library permissions. PDF sharing deliberately hands selected evidence bytes to the user's chosen application; explain that handoff and test cancellation/temp-file handling. No camera/microphone/location permission is requested by current native manifest. Internet permission is present; Android 13 POST_NOTIFICATIONS is absent because no native push delivery is enabled.
+
+Record whether each final provider is a service processor versus a third-party data recipient using the applicable Play definitions and real contracts; no unsupported claim of 'no sharing' is preselected. Publish studio support/privacy/account-deletion URLs and exact retention exceptions before submission. Do not invent retention periods or processing SLAs. Request/acknowledgement must not be described as completed erasure. Both actual erasure engineering and owner policy acceptance are required for this store gate.

@@ -1,0 +1,11 @@
+# Integration strategy
+
+Authoritative initial inspection: [baseline report](INITIAL-BASELINE-REPORT.md). Latest product authority: [master assignment](MASTER-ASSIGNMENT-2026-12-05.md), which supersedes earlier commission exclusion and SMS launch-gate statements.
+
+Use one isolated branch `codex/master-integration-release-20261205` at published verified S18 `afd825f1ffc2282b934e93d3c41c5e07b3971c5c`. It already preserves all open PR6–20 heads and their dependency chain. Do not merge or replay those PRs again. Commit initial inventory before application changes, then apply the exact captured six-file continuation with `git apply --check` and a traceable forward commit. The original S18 diff and all historical worktrees/PRs remain intact.
+
+Preserve36 existing migration files/checksums and add only forward migrations for genuinely missing requirements. Keep policy, financial/entitlement ledger and audit history immutable. Update readiness schema contract, backup parity/sanitation and app projections together with new domains. No destructive conflict resolution, force push, resets, cleans, stashes, protected-PR changes or deployment is permitted.
+
+Qualify Stage1 exact source through all applicable backend, browser, Flutter/native, populated upgrade, security and encrypted restore/Compose gates. A new branch push may run the existing CI; it does not authorize a PR merge or live operation. Report reviewed source SHA separately from a documentation-only attestation commit. Native/provider/device/production evidence remains separate. Retain a single integration branch for later ordered stages; do not create duplicate feature branches or unnecessary PRs.
+
+Ordered reviewable stages:1 integration/qualification;2 iOS configuration, secure signing preparation and push;3 current business rules (session types, permissions, commissions);4 KVM1 package;5 Android release;6 integrated regression/security/native qualification. Do not progress implementation past failed foundational gates. Credential-dependent operations remain disabled while independent repository work continues. Final statuses use PASS, PASS_WITH_EXTERNAL_DEPENDENCIES, BLOCKED, FAIL or NOT_TESTED; no blocked item is passed.

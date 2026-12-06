@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import {
-  Account, activeTypes, AuditEvent, capability, CatalogError, currentVersion, dateTime, errorText, get, money, Offer,
+  Account, activeTypes, managedTypes, AuditEvent, capability, CatalogError, currentVersion, dateTime, errorText, get, money, Offer,
   PackageDetail, packageDetail, Page, pagedPath, SessionType, Version, zeroPrice,
 } from '../../lib/catalog';
 import { Action, CatalogDialog } from './actions';
@@ -233,19 +233,21 @@ function PublishedCatalog({ onExpired }: Expiry) {
 }
 
 function SessionTypesView({ onExpired, onAction }: Expiry & { onAction: (action: Action) => void }) {
-  const types = useRead(activeTypes, onExpired);
+  const types = useRead(managedTypes, onExpired);
   return <>
-    <PageHeading eyebrow="Catalog settings" title="Session types" description="Manage the classifications available to new package drafts.">
+    <PageHeading eyebrow="Catalog settings" title="Session types" description="Manage names, descriptions and active status. Configure scheduled and minimum durations for each type.">
       <button className="button primary" type="button" onClick={() => onAction({ kind: 'createType' })}><Icon name="plus" /> New session type</button>
     </PageHeading>
     {!types.value ? <ReadState error={types.error} onRetry={types.reload} label="Loading session types…" /> : <section className="panel">
-      <header className="panel-heading"><div><h2>Active session types</h2><p className="muted">Archived types remain in issued package history.</p></div></header>
+      <header className="panel-heading"><div><h2>Session type configuration</h2><p className="muted">Inactive types and issued history remain available. <a href="/scheduling">Scheduling duration</a> · <a href="/attendance">Minimum duration and charging policy</a></p></div></header>
       {types.value.length ? <ul className="reference-list">{types.value.map(type => <li key={type.id}>
-        <span className="row-icon"><Icon name="layers" /></span><div><strong>{type.name}</strong><span className="code">{type.code}</span></div>
-        <span className="chip">{type.mode}</span>
+        <span className="row-icon"><Icon name="layers" /></span><div><strong>{type.name}</strong><span className="code">{type.code}</span><p>{type.description}</p><small>Scheduled duration: {type.schedulingSettings?.durationMinutes == null ? 'Pending configuration' : type.schedulingSettings.durationMinutes + ' min'} · Minimum duration: {type.minimumMinutes == null ? 'Pending configuration' : type.minimumMinutes + ' min'}</small></div>
+        <span className="chip">{type.archivedAt ? 'Inactive' : type.mode}</span>
+        {!type.archivedAt && <><button type="button" className="button secondary" aria-label={'Edit ' + type.name}
+          onClick={() => onAction({ kind: 'editType', sessionType: type })}>Edit</button>
         <button type="button" className="button secondary" aria-label={'Archive ' + type.name}
-          onClick={() => onAction({ kind: 'archiveType', sessionType: type })}><Icon name="archive" /> Archive</button>
-      </li>)}</ul> : <div className="empty">No active session types. Create one to prepare packages for publication.</div>}
+          onClick={() => onAction({ kind: 'archiveType', sessionType: type })}><Icon name="archive" /> Archive</button></>}
+      </li>)}</ul> : <div className="empty">No session types. Create one to prepare packages for publication.</div>}
     </section>}
   </>;
 }
@@ -293,6 +295,20 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
           aria-current={item === currentTab ? 'page' : undefined} onClick={() => { setTab(item); setNotice(''); }}>
           <Icon name={tabs[item].icon} />{tabs[item].name}</button>)}
         {clientAccess.value && <Link href="/clients" prefetch={false}><Icon name="users" /> Clients</Link>}
+        {admin && <a href="/team"><Icon name="users" /> Team and assignments</a>}
+        <a href="/notifications"><Icon name="file" /> Notifications</a>
+        {admin && <><a href="/operations-center"><Icon name="file" /> Operations center</a><a href="/attendance"><Icon name="file" /> Attendance</a><a href="/bookings"><Icon name="file" /> Bookings</a><a href="/booking-workflows"><Icon name="file" /> Booking change review</a><a href="/entitlements"><Icon name="file" /> Session entitlements</a><a href="/finance"><Icon name="file" /> Receivables and installments</a><a href="/financial-integrity"><Icon name="file" /> Credit, refunds and reconciliation</a></>}
+        {!admin && account.permissions?.includes('FINANCE_READ') && <a href="/finance">Receivables and installments</a>}
+        {!admin && account.permissions?.some(p=>['MEMBERSHIP_MANAGE','MEMBERSHIP_ACTIVATE'].includes(p)) && <a href="/memberships">Memberships</a>}
+        {!admin && account.permissions?.includes('SCHEDULE_READ') && <a href="/scheduling">Scheduling</a>}
+        {!admin && account.permissions?.includes('BOOKING_READ') && <a href="/bookings">Booking management</a>}
+        {!admin && account.permissions?.includes('BOOKING_APPROVE') && <a href="/booking-workflows">Booking change review</a>}
+        {!admin&&account.permissions?.includes('ATTENDANCE_VERIFY')&&<a href="/attendance"><Icon name="file"/> Attendance</a>}
+        {!admin && account.permissions?.includes('PAYMENT_RECORD') && <a href="/commercial"><Icon name="file" /> Record payment</a>}
+        {!admin && account.permissions?.some(p => ['PAYMENT_CORRECTION_REQUEST','FINANCE_READ'].includes(p)) && <a href="/financial-integrity"><Icon name="file" /> Payment corrections</a>}
+        {admin && <a href="/memberships"><Icon name="file" /> Memberships</a>}
+        {admin && <a href="/account-requests">Account requests</a>}
+        {admin && <a href="/commissions"><Icon name="file" /> Coach commissions</a>}
         {admin && <a href="/commercial"><Icon name="file" /> Purchase operations</a>}
         {admin && <a href="/scheduling"><Icon name="file" /> Scheduling</a>}
         {admin && <a href="/purchase-funding"><Icon name="file" /> Purchase funding</a>}
@@ -330,7 +346,7 @@ export function CatalogDashboard({ account, busy, sessionNotice, onSignOut, onEx
                 : <SessionTypesView key={generation} onExpired={onExpired} onAction={show} />}
       </div>
     </main>
-    {dialog && <CatalogDialog action={dialog.action} types={dialog.types} onExpired={onExpired} onComplete={changed}
+    {dialog && <CatalogDialog actorId={account.id} action={dialog.action} types={dialog.types} onExpired={onExpired} onComplete={changed}
       onClose={reload => { setDialog(undefined); if (reload) refresh(); }} />}
   </div>;
 }

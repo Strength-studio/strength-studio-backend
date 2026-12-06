@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpException, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AccountState, AuditAction, AuditTarget, Role } from '@prisma/client';
@@ -8,7 +8,7 @@ import { Database, databaseTime } from '../platform/database';
 import { CurrentAccess, failure, Public, RequireAction, StudioRequest } from '../platform/http';
 import { AccessEvents } from './access-events';
 import { ExceptionDto, GrantDto, LoginDto, LogoutDto, RefreshDto, TokenPairDto } from './identity.dto';
-import { staffPermissions } from './permissions';
+import { allStaffPermissions, effectiveStaffPermissionSet, legacyStaffActions, staffPermissions } from './permissions';
 import { AccessContext, Sessions } from './session.service';
 
 @ApiTags('Identity')
@@ -33,9 +33,22 @@ export class AuthController {
   // Either credential may revoke its own session. No refresh rotation is needed just to log out.
   @Post('logout') @Public() @HttpCode(204)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
+  async logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
     if (req.headers.authorization) {
-      return this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
+      // Cryptographically verify Bearer signature/claims even when expired; forged/malformed
+      // Authorization headers are rejected immediately and never fall back to refreshToken.
+      const verified = this.sessions.parseAccess(req.headers.authorization, { ignoreExpiration: true });
+      try {
+        return await this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
+      } catch (error) {
+        if (dto?.refreshToken && error instanceof HttpException && error.getStatus() === 401) {
+          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId, {
+            userId: verified.userId,
+            sessionId: verified.sessionId,
+          });
+        }
+        throw error;
+      }
     }
     if (dto?.refreshToken) return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId);
     throw failure(401, 'UNAUTHENTICATED');
@@ -46,19 +59,7 @@ export class AuthController {
     return this.sessions.socketTicket(access);
   }
 
-  @Post('register') @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiConflictResponse({ description: 'Onboarding and recovery policy pending (O-02)' })
-  register() {
-    throw failure(409, 'ONBOARDING_POLICY_PENDING');
-  }
 
-  @Post('reset-password') @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiConflictResponse({ description: 'Recovery policy pending (O-02)' })
-  resetPassword() {
-    throw failure(409, 'ONBOARDING_POLICY_PENDING');
-  }
 }
 
 @ApiTags('Accounts')
@@ -71,7 +72,20 @@ export class AccountsController {
   @Get('me') @RequireAction('account.self')
   async me(@CurrentAccess() access: AccessContext) {
     const { user } = await this.sessions.authorize(this.db, access, ['account.self']);
-    return { id: user.id, email: user.normalizedEmail, role: user.role };
+    return {
+      id: user.id,
+      email: user.normalizedEmail,
+      role: user.role,
+      ...(user.role === Role.STAFF
+        ? {
+            // ADV-12: Expose only effective active Staff permissions; dormant legacy rows are hidden and non-effective.
+            permissions: user.grants
+              .map((g) => g.permission)
+              .filter((p) => effectiveStaffPermissionSet.has(p))
+              .sort(),
+          }
+        : {}),
+    };
   }
 
   @Get('users/:id') @RequireAction('user.manage', 'client.manage')
@@ -117,7 +131,10 @@ export class AccountsController {
   async grant(@Param('id', ParseUUIDPipe) id: string, @Param('permission') action: string, @Body() dto: GrantDto,
     @Headers('idempotency-key') key: string | undefined, @CurrentAccess() access: AccessContext, @Req() req: StudioRequest) {
     const targetId = id.toLowerCase();
-    const permission = staffPermissions.get(action);
+    // ADV-12: Reject granting dormant permissions, while allowing Admins to revoke pre-existing legacy dormant grants.
+    const permission = dto.enabled
+      ? staffPermissions.get(action)
+      : allStaffPermissions.get(action);
     if (!permission) throw failure(400, 'INVALID_STAFF_PERMISSION');
     const outcome = await this.commands.run({
       access, action: 'staff.grant.manage', key, args: [targetId, action, dto.enabled], targetUser: targetId,
@@ -128,11 +145,13 @@ export class AccountsController {
       write: async tx => {
         const where = { staffUserId_permission: { staffUserId: targetId, permission } };
         const previous = await tx.staffGrant.findUnique({ where });
-        if (dto.enabled !== (!!previous && previous.revokedAt === null)) {
+        const legacy = (legacyStaffActions as readonly string[]).includes(action);
+        const wasEffective = !!previous && previous.revokedAt === null && (legacy || previous.approvedAt !== null);
+        if (dto.enabled !== wasEffective || (!dto.enabled && previous?.revokedAt === null)) {
           const now = await databaseTime(tx);
           const row = await tx.staffGrant.upsert({
-            where, create: { staffUserId: targetId, permission, changedById: access.userId },
-            update: { revokedAt: dto.enabled ? null : now, changedById: access.userId },
+            where, create: { staffUserId: targetId, permission, changedById: access.userId, approvedAt: dto.enabled ? now : null, revokedAt: dto.enabled ? null : now },
+            update: { revokedAt: dto.enabled ? null : now, changedById: access.userId, approvedAt: dto.enabled ? now : previous?.approvedAt },
           });
           await audit(tx, { actorId: access.userId, action: AuditAction.STAFF_GRANT_CHANGED, targetType: AuditTarget.STAFF_GRANT,
             targetId: row.id, requestId: req.requestId, redactedDetails: { permission: action, enabled: dto.enabled } });
@@ -161,9 +180,5 @@ export class DeferredController {
     throw failure(409, 'WORKFLOW_NOT_ENABLED');
   }
 
-  @Get('admin/commissions') @RequireAction('commission.read')
-  @ApiConflictResponse({ description: 'Admin-only boundary, no commission records in Foundation' })
-  commissions() {
-    throw failure(409, 'WORKFLOW_NOT_ENABLED');
-  }
+
 }

@@ -105,6 +105,11 @@ export class CreateSessionTypeDto {
   @IsString() @IsNotEmpty() @MaxLength(120)
   name!: string;
 
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString() @MaxLength(2000)
+  description?: string;
+
   @ApiProperty({ enum: SessionTypeMode })
   @IsEnum(SessionTypeMode)
   mode!: SessionTypeMode;
@@ -121,4 +126,42 @@ export class CatalogPageDto {
   @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
   after?: string;
+}
+
+
+export class EditSessionTypeDto {
+  @ApiProperty({ minimum: 1 }) @IsInt() @Min(1) @Max(maxInt) expectedRevision!: number;
+  @ApiProperty({ maxLength: 120 }) @Transform(({ value }) => trimmed(value))
+  @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
+  @ApiProperty({ maxLength: 2000 }) @IsString() @MaxLength(2000) description!: string;
+  @ApiProperty({ maxLength: 500 }) @Transform(({ value }) => trimmed(value))
+  @IsString() @IsNotEmpty() @MaxLength(500) reason!: string;
+}
+
+
+export class SessionTypeViewDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() code!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: SessionTypeMode }) mode!: SessionTypeMode;
+  @ApiProperty() description!: string;
+  @ApiProperty({ minimum: 1 }) revision!: number;
+}
+export class SchedulingDefaultsViewDto {
+  @ApiProperty() durationMinutes!: number;
+  @ApiProperty() bufferMinutes!: number;
+  @ApiProperty({ type: Number, nullable: true }) groupCapacity!: number | null;
+}
+export class ManagedSessionTypeViewDto extends SessionTypeViewDto {
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) archivedAt!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) minimumMinutes!: number | null;
+  @ApiProperty({ type: SchedulingDefaultsViewDto, nullable: true }) schedulingSettings!: SchedulingDefaultsViewDto | null;
+}
+export class SessionTypePageDto {
+  @ApiProperty({ type: [SessionTypeViewDto] }) items!: SessionTypeViewDto[];
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) nextCursor!: string | null;
+}
+export class ManagedSessionTypePageDto {
+  @ApiProperty({ type: [ManagedSessionTypeViewDto] }) items!: ManagedSessionTypeViewDto[];
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) nextCursor!: string | null;
 }

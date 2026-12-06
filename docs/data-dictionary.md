@@ -114,3 +114,86 @@ For relationships that span more than one FK, resolve the following joins inside
 Commission records, distributions, and commission audit use a restricted schema owned by a non-runtime role. Review migration-time and default grants. PUBLIC and ordinary API, reporting, and worker roles cannot read the schema or inherit or assume the private role. The private API connection is available only to the authorized commission service. See [commission isolation](permission-matrix.md#commission-isolation).
 
 See [business rules](business-rules.md) for cross-row transactions and [permission matrix](permission-matrix.md) for role restrictions. References: [Prisma schema reference](https://www.prisma.io/docs/orm/v7/reference/prisma-schema-reference), [PostgreSQL constraints](https://www.postgresql.org/docs/current/ddl-constraints.html).
+
+## Implemented Milestone 1 account and lifecycle records
+
+The 29 November 2026 additive migrations add the following to the integrated S2-A/S1-C baseline. The [implementation tracker](milestone-1-business-operations.md) records validation and acceptance state.
+
+| Record | Ownership and integrity |
+|---|---|
+| `staff_profile` | Restrictive User FK, display name; new Staff provisioning creates the matching profile. Legacy Staff without a profile retain a nullable directory label until an explicit Admin profile edit |
+| `client_onboarding.origin` | Existing cases default to Admin Client provenance. Only self-registration has nullable creator; other origins retain an Admin creator. Public proof/setup relations remain unchanged |
+| `client_coach_assignment` | Restrictive Client/Coach/actor FKs; partial unique current pair permits multiple Coaches per Client. Reasoned closure is permanent and retains actor/time/evidence |
+| `recovery_delivery` | One encrypted pending message per purpose-bound AuthToken, bounded attempts and fenced leases; no plaintext proof storage |
+| `membership` lifecycle projection | Revised effective expiration, latest suspension/resumption, final termination and optimistic revision. Original activation, original validity and initial allowance are retained |
+| `membership_lifecycle_event` | Append-only reasoned actor/time/result history, unique Membership/revision |
+| `membership_suspension` | Retained local-date intervals; an open interval can close once. No rewriting/reopening or runtime deletion |
+
+Runtime grants remain narrow; reviewed SECURITY DEFINER functions handle fixed-role account insertion and proof-bound credentials. No general identity/password/verified-email write privilege, revenue record, session deduction or financial adjustment is introduced. [Operational migration notes](milestone-1-operations.md#api-and-database-contracts) describe upgrade and recovery boundaries.
+
+## Implemented S5 records
+
+`attendance_verification`: unique Booking, unique exact revision, exact Membership,
+Admin, schedule revision, verified timestamp and applied `M23-S5-ATTENDED-v1`.
+Restrictive composite FKs bind Booking/Membership and revision/Booking. One accepted
+verification per Booking; returned/reaffirmed revisions remain in original tables.
+
+`entitlement_entry`: Membership, signed integer units, kind, durable unique source
+key, actor, audit, policy, timestamp, conditional reason and exactly one typed
+activation/verification/original-reversal source. One initial grant per Membership,
+one debit per verification and one inverse per original. SQL enforces source
+shapes, activation provenance, same-Membership inverse and nonnegative aggregate
+under the Membership lock. A deferred constraint pairs verification and debit.
+Tables have SELECT/INSERT only for `studio_api`; reporting/worker/PUBLIC denied.
+
+## Implemented S6 records
+
+`installment_plan`: unique Purchase, agreeing evidence, creating Admin/audit/time.
+`installment`: plan/Purchase, immutable sequence/amount/SAR/original due date;
+restrictive composite plan/Purchase and allocation installment/Purchase FKs.
+`installment_due_revision`: immutable unique installment/revision, date, Admin,
+mandatory reason, audit and time. Original facts remain unchanged. Runtime has
+SELECT/INSERT only; deferred checks enforce a complete exact-total plan even for
+later inserts. `payment_allocation.installment_id` is optional for unscheduled
+purchases, required by the guarded workflow for scheduled ones. `installment_position`
+is a derived read view, not a mutable balance. No historical target is invented.
+
+## 30 November 2026 — M2 financial integrity additions
+
+`finance_account` is a serialization guard, with no mutable money balance.
+`receipt_namespace`, `payment_identity_claim` and `payment_authorization` preserve
+reviewed physical identity and independent spend authority. `credit_lot` preserves
+MANUAL/CASH origin; `financial_correction`, `correction_initiation` and
+`correction_decision` preserve formal approval. `refund_case`, `refund_decision`,
+`refund_execution` and `refund_resolution` retain reservations, claims and actual
+external outcomes. Immutable `finance_entry` records compensations/credit/payouts,
+source keys, actor, policy/audit correlation and original entry references.
+`financial_posting` is the canonical source-normalizing read view; `payment_position`,
+`credit_position`, `purchase_position`, `installment_position` and `refund_hold`
+derive conserved balances. Exact effects and recovery are in the financial contract.
+
+## M3 notification persistence
+
+`notification_outbox`: immutable audit/recipient/category/resource/version/channel,
+unique audit+recipient+channel, mutable bounded attempts and fenced lease/state.
+`notification_inbox`: unique delivered IN_APP source and own mutable read timestamp.
+`notification_preference`: own locale ar/en, optional email opt-in (transport paused).
+Restrictive FKs retain evidence. No credentials, arbitrary payloads or internal
+notes are copied into notifications.
+
+## M3 booking changes
+
+`booking_change_request`: immutable original Booking/Client, CANCEL or RESCHEDULE,
+optional exact target session, own reason and source audit. One undecided request is
+allowed per locked Booking. `booking_change_decision`: one immutable Admin decision
+and audit per request, optional unique exact replacement Booking. Deferred SQL pairing
+requires original cancellation and correct confirmed replacement on approval.
+
+## M3 operational exports and readiness
+
+`operational_export` is append-only: UUID, exporting Admin, unique exact audit link,
+QUEUES/REPORT/AUDIT kind, bounded JSON object (at most 1 MiB), creation timestamp.
+Runtime has SELECT/INSERT only. `studio_schema_readiness()` exposes only expected
+migration application, unfinished count and required-table presence; it does not
+grant runtime access to migration internals. Operational queue/report projections
+reuse canonical ledger/financial sources, not editable aggregate records.

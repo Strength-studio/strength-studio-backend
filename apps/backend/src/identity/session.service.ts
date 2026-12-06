@@ -1,3 +1,4 @@
+import { effectiveGrantWhere } from '../identity/permissions';
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AccountState, AuditAction, AuditTarget, Prisma, Role, TokenPurpose } from '@prisma/client';
@@ -22,7 +23,7 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 
 const identity = {
   id: true, normalizedEmail: true, role: true, accountState: true, emailVerifiedAt: true,
-  grants: { where: { revokedAt: null }, select: { permission: true } },
+  grants: { where: effectiveGrantWhere, select: { permission: true } },
 } satisfies Prisma.UserSelect;
 
 const sessionView = {
@@ -51,11 +52,12 @@ function unauthorized() {
 
 export async function lockIdentity(
   tx: Transaction, userId: string, sessionId?: string,
-  options: { targetUser?: string; exclusiveSession?: boolean; revokeTargetSessions?: boolean } = {},
+  options: { targetUser?: string; targetUsers?: string[]; exclusiveSession?: boolean; revokeTargetSessions?: boolean } = {},
 ) {
-  const userIds = [...new Set([userId, ...(options.targetUser ? [options.targetUser] : [])])].sort();
+  const targets = new Set([...(options.targetUser ? [options.targetUser] : []), ...(options.targetUsers ?? [])]);
+  const userIds = [...new Set([userId, ...targets])].sort();
   for (const id of userIds) {
-    if (id === options.targetUser) {
+    if (targets.has(id)) {
       await tx.$queryRaw`SELECT id FROM app_user WHERE id = ${id}::uuid FOR UPDATE`;
     } else {
       await tx.$queryRaw`SELECT id FROM app_user WHERE id = ${id}::uuid FOR SHARE`;
@@ -86,11 +88,11 @@ export class Sessions {
     this.jwt = new JwtService({ secret: config.signingKey });
   }
 
-  parseAccess(header?: string): AccessContext {
+  parseAccess(header?: string, options?: { ignoreExpiration?: boolean }): AccessContext {
     if (!header?.startsWith('Bearer ')) throw unauthorized();
     try {
       const claims = this.jwt.verify<{ sub: string; sid: string; exp: number }>(header.slice(7), {
-        algorithms: ['HS256'], issuer, audience,
+        algorithms: ['HS256'], issuer, audience, ignoreExpiration: options?.ignoreExpiration === true,
       });
       if (!uuid.test(claims.sub) || !uuid.test(claims.sid) || !Number.isInteger(claims.exp)) throw unauthorized();
       return { userId: claims.sub, sessionId: claims.sid, expiresAt: claims.exp * 1000 };
@@ -110,9 +112,10 @@ export class Sessions {
   }
 
   async login(email: string, password: string) {
-    if (this.passwordChecks >= 2) throw failure(429, 'AUTH_BUSY');
+    // F-17: Bounded Argon2id concurrency cap (4 x 19 MiB = ~76 MiB peak) avoids spurious 429 AUTH_BUSY during concurrent logins.
+    if (this.passwordChecks >= 4) throw failure(429, 'AUTH_BUSY');
     const user = await this.db.user.findUnique({ where: { normalizedEmail: email.trim().toLowerCase() } });
-    if (this.passwordChecks >= 2) throw failure(429, 'AUTH_BUSY');
+    if (this.passwordChecks >= 4) throw failure(429, 'AUTH_BUSY');
     this.passwordChecks++;
     let correct: boolean;
     try {
@@ -168,14 +171,17 @@ export class Sessions {
     this.events.revoke(access.userId, access.sessionId);
   }
 
-  async logoutWithRefresh(value: string, requestId: string) {
+  async logoutWithRefresh(value: string, requestId: string, expected?: { userId: string; sessionId: string }) {
     const candidate = await this.tokenCandidate(value, TokenPurpose.REFRESH);
+    if (expected && (candidate.userId !== expected.userId || candidate.sessionId !== expected.sessionId)) {
+      throw unauthorized();
+    }
     await this.db.command(async tx => {
       await lockIdentity(tx, candidate.userId, candidate.sessionId, { exclusiveSession: true });
       const token = await tx.authToken.findUnique({ where: { id: candidate.id } });
       const session = await tx.authSession.findUnique({ where: { id: candidate.sessionId }, select: sessionView });
       const now = await databaseTime(tx);
-      if (!token || !isCurrent(session, now) || token.expiresAt <= now) throw unauthorized();
+      if (!token || token.consumedAt || !isCurrent(session, now) || token.expiresAt <= now) throw unauthorized();
       await tx.authSession.update({ where: { id: session.id }, data: { revokedAt: now } });
       await audit(tx, { actorId: session.userId, action: AuditAction.SESSION_REVOKED, targetType: AuditTarget.AUTH_SESSION,
         targetId: session.id, requestId });

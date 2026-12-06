@@ -30,7 +30,13 @@ export class StudioController {
     const settings = await this.db.studioSettings.findUniqueOrThrow({
       where: { singletonKey: 'studio' }, select: { activePolicy: { select: policyFields } },
     });
-    return settings;
+    return {
+      ...settings,
+      operationalRuntime: {
+        ledgerCurrency: 'SAR',
+        businessTimezone: 'Asia/Riyadh',
+      },
+    };
   }
 
   @Put() @RequireAction('studio.configure') @HttpCode(200)
@@ -51,7 +57,7 @@ export class StudioController {
         const last = await tx.policyRevision.findFirst({ where: { studioId: settings.id }, orderBy: { version: 'desc' } });
         const revision = await tx.policyRevision.create({ data: {
           studioId: settings.id, version: (last?.version ?? 0) + 1, approvedById: access.userId,
-          timezone, defaultCurrency: dto.defaultCurrency, effectiveAt: await databaseTime(tx), rules: {},
+          timezone, defaultCurrency: dto.defaultCurrency, effectiveAt: await databaseTime(tx), rules: last?.rules ?? {},
         } });
         await tx.studioSettings.update({ where: { id: settings.id }, data: { activePolicyId: revision.id } });
         await audit(tx, { actorId: access.userId, action: AuditAction.STUDIO_POLICY_PUBLISHED,

@@ -390,3 +390,150 @@ password inputs on pagehide/BFCache restore. The API service response is for the
 proof holder/relay, not an ordinary account access credential.
 
 See [implementation, verification and rollback](s2a-onboarding-implementation.md).
+
+## Implemented Business & Membership Operations — 29 November 2026
+
+The [Milestone 1 operational contracts](milestone-1-operations.md) document the implemented registration-policy, self-registration, Client/Admin recovery, Team provisioning/profile/grant/history, Client–Coach assignment and Membership lifecycle routes. The generated [OpenAPI snapshot](../packages/api-contract/openapi.json) specifies their strict DTOs, conditional invitation disclosures, pagination and response shapes. This dated implementation supersedes earlier registration/recovery stubs while retaining initial Admin bootstrap and later finance/entitlement boundaries.
+
+Admin Membership detail includes a scoped page of upcoming/in-progress confirmed bookings. `GET memberships/:id/confirmed-bookings` supports `after` and `limit` to reach further records. The UI links each to the existing explicit booking-decision screen. A lifecycle conflict returns `CONFIRMED_BOOKINGS_REQUIRE_DECISION`; it performs no booking mutation. Purchase review links prefill the exact Purchase ID in the existing funding viewer.
+
+Activation accepts optional `startsOn` as a current/future Riyadh calendar date. Approval time and original validity are immutable. Derived states add `SCHEDULED`, `SUSPENDED` and `TERMINATED`; they never enable repeat activation. Activation also rechecks the Client’s current active state under its identity lock. Existing idempotency payload hashes remain compatible when `startsOn` is omitted.
+
+Team invitation envelopes retain the established `clientId` identifier field for compatibility with the shared setup UI; on these fixed-role Team routes it identifies the newly provisioned Staff/Coach user. Reissue returns 200 with a once-disclosed invitation, and revoke returns 204 with no body. No setup/recovery secret appears in ordinary directory, history or public acknowledgement responses.
+
+## Implemented S5 attendance verification and session ledger — 29 November 2026
+
+`GET /attendance/verification-queue` is Admin-only (`attendance.verify`). Filters:
+`status` (PENDING_REVIEW default, RETURNED, VERIFIED), Client/Coach/Membership UUID,
+`from` inclusive / `until` exclusive UTC timestamps and `limit` 1–100 / scoped
+`after` Booking cursor. It returns persisted revision/Booking/Membership context,
+server-clock eligibility and balance, source history links and capture availability.
+
+`POST /attendance/sessions/{sessionId}/participants/{bookingId}/verify` requires
+Admin, JSON, Idempotency-Key, expected schedule/revision and exact `membershipId`.
+Success 204 means decision, one SESSION debit (TIME: none), audit and retry result
+committed together. Latest pending ATTENDED only. Returned/unsubmitted/stale,
+cancelled, changed attribution, currently expired/suspended/terminated/scheduled,
+invalid service interval/type, missing initial grant or insufficient units fails
+atomically. No production configuration enables capture. Replaying the successful
+key returns the original result under current authorization; a new key cannot
+verify the same Booking twice. Return/reaffirmation history remains immutable;
+verified revisions cannot be returned/reaffirmed through ordinary commands.
+
+`GET /entitlements/memberships` and `GET /entitlements/memberships/{id}` use
+`entitlement.read`: Admin or own Client. List accepts optional Admin `clientId`
+and scoped cursor/limit. Detail paginates immutable entries and exposes original
+allowance, net verified usage, ledger balance, usable balance, lifecycle/validity
+and missing-grant review state. TIME has null numerical fields. Client responses
+exclude internal reasons, audit, agreement and financial information.
+
+`POST /entitlements/memberships/{id}/adjustments` requires Admin-only
+`entitlement.adjust`, signed nonzero integer `units`, `expectedBalance`, kind
+ADJUSTMENT/CORRECTION and reason. `POST .../{id}/entries/{entryId}/reverse`
+requires a reason and appends one exact same-Membership inverse; no duplicate
+or negative resulting balance. These are separate explicit service decisions,
+never automatic financial or attendance corrections. All writes require JSON,
+no query and Idempotency-Key; adjustments return 201 `{entryId}`.
+
+Dashboard `/attendance` provides the Admin queue, filters, immutable history,
+individual explicit confirmation and same-key recovery. `/entitlements` provides
+own Client views and Admin adjustments/reversals. No bulk verification is exposed.
+New relay writes require exact Origin/Host, session CSRF and actor binding, bounded
+JSON, exact path/method/query and current backend authorization. Account changes
+conceal the workspace and deny further commands.
+
+## Implemented S6 installments and receivables
+
+`GET /finance/purchases` (`finance.read`: Admin or own Client) accepts optional
+Admin `clientId`, `overdue=true|false`, limit/after. Returns bounded purchase summaries
+and backend `businessDate` in Riyadh. `GET /finance/purchases/{id}` returns current
+obligation/settlement/outstanding, at most 60 immutable installments with original
+and effective dates, statuses, latest five date revisions and paginated allocation
+history. `GET /finance/installments/{id}/history` provides complete cursor-paginated
+date revisions. Client responses omit internal reasons/actors/agreement evidence.
+
+Admin-only `installment.manage`: `POST /finance/purchases/{id}/installments`
+accepts `{installments:[{amount,dueOn}], agreementEvidence}` (1–60 lines, positive
+SAR strings, strict YYYY-MM-DD). Total must exactly match frozen positive price;
+no prior plan or allocated funds. Success 201 `{id}` identifies the immutable plan.
+`POST /finance/installments/{id}/due-date` accepts `{expectedRevision,dueOn,reason}`
+and appends a revision (initial expectedRevision 0). All writes require JSON,
+Idempotency-Key and no query; reasons are mandatory. No original value is updated.
+
+Existing `POST /payments/{id}/allocations` accepts optional `installmentId`.
+Scheduled purchases require it, and it must belong to the exact purchase. Receipt,
+purchase and installment caps serialize under receipt → purchase → installment
+locks; installment settlement is counted once in purchase funding. Positive
+allocation to a SAR 0 purchase is rejected. No automatic allocation, due-date
+change, Membership activation or service effect occurs. Overdue begins only when
+the effective due date precedes the backend Riyadh date and an amount remains.
+
+## Implemented M2 financial integrity (30 November 2026)
+
+Bearer/current-session rules apply. Every POST requires JSON, no query parameters
+and `Idempotency-Key`. Money is a positive exact SAR string; reasons are trimmed
+nonblank text up to 1,000 characters. See `integrity.dto.ts` and the generated
+OpenAPI for exact request fields; see the financial contract for source/effect rules.
+
+- `POST /payments/:id/authorize`: independent Admin receipt authorization;
+  `evidenceExceptionReason` is required for provisional identity.
+- `GET /finance/{payments,credit-lots,history,corrections,refunds}` and `/:id`:
+  bounded UUID cursor pages (`after`, `limit` up to 100, optional Admin `clientId`);
+  Clients receive own safe fields only; corrections are Admin-only.
+- `GET/POST /finance/receipt-namespaces`, `POST /:id/disable`: Admin identity scopes.
+- `POST /finance/clients/:id/credit`, `/payments/:id/convert-credit`,
+  `/credit-lots/:id/{apply,decrease}` and `/allocations/:id/reallocate`: explicit
+  Admin source-linked financial operations.
+- `POST /finance/correction-requests`: independently granted Staff requests;
+  `/corrections`, `/:id/initiate`, `/:id/decision`: separate Admin authority.
+- `POST /finance/refunds`, `/:id/{decision,execution,resolution,returned}`:
+  request/reserve/claim/reconcile/returned-cash journey; manual-credit cashout denied.
+- `GET /finance/reconciliation`: Admin-only independent source discrepancies/totals.
+
+The finite Dashboard relay projects safe response fields; its writes additionally
+require Origin/Host, CSRF and the exact current `X-Studio-Actor`. No external payout
+is initiated by these routes. Malformed historical purchase terms show
+`requiresReview:true` with null amounts; no value is invented.
+
+## M3 notification API (internal-test boundary)
+
+`GET /notifications` accepts bounded `after`, `limit` and optional `unread=true/false`
+and returns own safe `items,nextCursor,unreadCount`. `POST /notifications/:id/read`
+sets `{read:boolean}` with current session and retry key. `GET/POST
+/notifications/preferences` reads/sets `{locale:ar|en,emailEnabled:boolean}`.
+`GET /notifications/failures` is Admin-only; `POST /notifications/:id/replay`
+requires Admin, a reason and a failed IN_APP job in the explicitly enabled isolated
+test instance. Default dispatch and replay return NOTIFICATION_DELIVERY_PAUSED.
+Every POST requires JSON, no query fields, and Idempotency-Key. No external
+dispatch endpoint exists. Email remains paused. See the notification contract.
+
+## M3 own Client booking requests
+
+`GET /client-workflows/sessions` requires offset `from,until` (at most 90 days),
+bounded `limit,after`, and returns upcoming safe session capacity/Coach display
+without roster. `GET /client-workflows/sessions/:id/memberships` returns only the
+current Client's eligibility choices. `GET/POST /client-workflows/bookings` reads own
+history/requests a PENDING booking with exact `scheduledSessionId,membershipId`.
+`POST /client-workflows/bookings/:id/changes` accepts `kind:CANCEL|RESCHEDULE`,
+reason and exact `targetSessionId` for rescheduling only. `GET /client-workflows/changes`
+is own safe history. Admin alone reads `/pending-changes` and posts
+`/changes/:id/decision` with APPROVED/REJECTED and reason. Every POST requires JSON,
+no query parameters and retry key. Change approval uses the original exact Membership
+and commits all service/audit effects or none. See the Client booking contract.
+
+## M3 Admin operations center
+
+`GET /api/v1/operations/queues` accepts finite `kind`, canonical queue-scoped `after`
+and `limit` (1–100). `GET /operations/report` returns one persisted snapshot with SAR
+strings, lifecycle counts and visibly excluded invalid frozen purchase prices.
+`GET /operations/audit` exposes only allowlisted operational events/primitive fields;
+`GET /operations/readiness` distinguishes process/schema availability from paused
+external delivery and unattested production recovery. All require active Admin
+`operations.read`; explicit Staff grants do not activate these surfaces.
+
+`POST /operations/exports` requires Admin `operations.export`, Idempotency-Key,
+`type` (REPORT/QUEUES/AUDIT), reason and bounded query fields where applicable.
+The immutable audited JSON snapshot is returned by `GET /operations/exports/:id`
+only to the current exporting Admin. Retries return the original export. Dashboard
+`/operations-center` uses a finite same-origin relay and private attachment download.
+See [operations contract](milestone-3-operations-contract.md).

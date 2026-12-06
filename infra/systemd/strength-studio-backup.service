@@ -1,0 +1,12 @@
+[Unit]
+Description=Strength Studio Encrypted Production PostgreSQL Backup
+Requires=docker.service
+After=strength-studio-production.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/strength-studio
+EnvironmentFile=/etc/strength-studio/production.env
+ExecStart=/opt/strength-studio/.venv-backup/bin/python /opt/strength-studio/scripts/ops/production-backup.py
+PrivateTmp=true
+NoNewPrivileges=true

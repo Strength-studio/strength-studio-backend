@@ -1,3 +1,4 @@
+import {loadAttendancePolicy} from '../attendance-policy/repository';
 import { Injectable } from '@nestjs/common';
 import { AccountState, AuditAction, AuditTarget, Prisma, Role, ScheduledSession, SessionTypeMode } from '@prisma/client';
 import { AccessContext, Sessions } from '../identity/session.service';
@@ -149,7 +150,49 @@ export class SchedulingService {
         await tx.scheduledSession.update({ where: { id: sessionId }, data: {
           cancelledAt: now, cancellationReason: dto.reason, updatedAt: now, revision: { increment: 1 },
         } });
-        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId }, dto.reason);
+        // F-18: Close open booking change requests on bookings of this session or targeting this session.
+        // Preserve booking.status on the cancelled session so historical status and race semantics remain intact,
+        // while notification_enqueue() notifies all affected booked Clients via SCHEDULED_SESSION_CANCELLED.
+        const openChanges = await tx.bookingChangeRequest.findMany({
+          where: {
+            decision: null,
+            OR: [
+              { targetSessionId: sessionId },
+              { source: { scheduledSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } },
+            ],
+          },
+          select: { id: true, source: { select: { scheduledSessionId: true } } },
+        });
+        for (const change of openChanges) {
+          // ADV-06: Suppress BOOKING_CHANGE_DECIDED notification only when the client's source
+          // booking is on this cancelled session (already notified via SCHEDULED_SESSION_CANCELLED).
+          // When only the reschedule target session is cancelled, preserve BOOKING_CHANGE_DECIDED.
+          const sourceSessionCancelled = change.source.scheduledSessionId === sessionId;
+          const closeReason = sourceSessionCancelled
+            ? 'Superseded by scheduled session cancellation'
+            : 'Target session cancelled';
+          const closeEvent = await audit(tx, {
+            actorId: ctx.access.userId,
+            requestId: ctx.requestId,
+            action: AuditAction.BOOKING_CHANGE_DECIDED,
+            targetType: AuditTarget.BOOKING_CHANGE_REQUEST,
+            targetId: change.id,
+            reason: closeReason,
+            redactedDetails: sourceSessionCancelled
+              ? { decision: 'REJECTED', scheduledSessionCancelled: true }
+              : { decision: 'REJECTED', targetSessionCancelled: true },
+          });
+          await tx.bookingChangeDecision.create({
+            data: {
+              requestId: change.id,
+              decision: 'REJECTED',
+              actorId: ctx.access.userId,
+              reason: closeReason,
+              auditId: closeEvent.id,
+            },
+          });
+        }
+        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId,actorRole:(await tx.user.findUniqueOrThrow({where:{id:ctx.access.userId},select:{role:true}})).role,permission:'schedule.manage',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
         return { status: 204 };
       },
     });

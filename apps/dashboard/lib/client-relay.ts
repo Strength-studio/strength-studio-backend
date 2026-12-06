@@ -83,9 +83,9 @@ const project = { list: directory, detail, self: profile };
 const errorCodes = new Set(['UNAUTHENTICATED', 'FORBIDDEN', 'CLIENT_NOT_FOUND', 'INVALID_CLIENT_CURSOR',
   'INVALID_INPUT', 'RATE_LIMITED', 'INTERNAL_ERROR']);
 
-export async function readClientRoute<R extends ClientRoute>(route: R, path: string, token: string, query: URLSearchParams) {
+export async function readClientRoute<R extends ClientRoute>(route: R, path: string, token: string, query: URLSearchParams, forwardedFor?: string) {
   try {
-    const result = await api(path, 'GET', { token, query });
+    const result = await api(path, 'GET', { token, query, forwardedFor });
     if (result.ok) {
       const decode: (typeof project)[R] = project[route];
       const data = decode(await result.json(), query) as ReturnType<(typeof project)[R]>;

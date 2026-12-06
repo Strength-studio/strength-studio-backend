@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Strength Studio Encrypted Production Backup (03:15 Asia/Riyadh / 00:15 UTC)
+
+[Timer]
+OnCalendar=*-*-* 00:15:00 UTC
+RandomizedDelaySec=5m
+Persistent=true
+Unit=strength-studio-backup.service
+
+[Install]
+WantedBy=timers.target

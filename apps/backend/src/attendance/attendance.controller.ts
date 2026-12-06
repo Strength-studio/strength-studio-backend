@@ -3,7 +3,7 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbidden
   ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags,
   ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { failure, RequireAction, StudioRequest } from '../platform/http';
-import { AttendanceDetailDto, AttendanceHistoryDto, AttendanceQuery, ReaffirmAttendanceDto, ReturnAttendanceDto, SubmitAttendanceDto } from './attendance.dto';
+import { AttendanceDetailDto, AttendanceHistoryDto, AttendanceQuery, VerifyAttendanceDto, ReaffirmAttendanceDto, ReturnAttendanceDto, SubmitAttendanceDto } from './attendance.dto';
 import { AttendanceService } from './attendance.service';
 
 @ApiTags('Attendance')
@@ -17,7 +17,7 @@ export class AttendanceController {
 
   @Get(':sessionId') @RequireAction('attendance.read')
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
-  @ApiOperation({ summary: 'Read the confirmed roster and submitted attendance (Admin or assigned Coach)' })
+  @ApiOperation({ summary: 'Read the roster and submitted attendance (authorized reviewer or assigned Coach)' })
   @ApiOkResponse({ type: AttendanceDetailDto })
   @ApiBadRequestResponse({ description: 'Invalid session ID, query, or roster cursor' })
   detail(@Param('sessionId', ParseUUIDPipe) id: string, @Query() query: AttendanceQuery, @Req() req: StudioRequest) {
@@ -51,8 +51,8 @@ export class AttendanceController {
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
   @ApiParam({ name: 'bookingId', schema: { type: 'string', format: 'uuid' } })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
-  @ApiOperation({ summary: 'Reaffirm ATTENDED after reviewing the latest return reason (assigned Coach only)',
-    description: 'Appends an immutable revision; no editable attendance details or alternative outcomes. Production capture remains gated.' })
+  @ApiOperation({ summary: 'Correct and resubmit after reviewing the exact latest return (assigned Coach only)',
+    description: 'Appends approved attendance fields while retaining every previous revision.' })
   @ApiNoContentResponse() @ApiBadRequestResponse() @ApiConflictResponse()
   async reaffirm(@Param('sessionId', ParseUUIDPipe) id: string, @Param('bookingId', ParseUUIDPipe) bookingId: string,
     @Body() dto: ReaffirmAttendanceDto, @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
@@ -60,12 +60,21 @@ export class AttendanceController {
     await this.attendance.reaffirm({ access: req.access!, requestId: req.requestId, key }, id, bookingId, dto);
   }
 
+  @Post(':sessionId/participants/:bookingId/verify') @RequireAction('attendance.verify') @HttpCode(204)
+  @ApiParam({name:'sessionId',schema:{type:'string',format:'uuid'}}) @ApiParam({name:'bookingId',schema:{type:'string',format:'uuid'}})
+  @ApiHeader({name:'Idempotency-Key',required:true}) @ApiOperation({summary:'Verify the latest eligible revision under the captured policy (Admin or ATTENDANCE_VERIFY Staff)'})
+  @ApiNoContentResponse() @ApiBadRequestResponse() @ApiConflictResponse()
+  async verify(@Param('sessionId',ParseUUIDPipe)id:string,@Param('bookingId',ParseUUIDPipe)bookingId:string,@Body()dto:VerifyAttendanceDto,@Headers('idempotency-key')key:string|undefined,@Req()req:StudioRequest){
+    if(!req.is('application/json')||Object.keys(req.query).length)throw failure(400,'INVALID_INPUT');
+    await this.attendance.verify({access:req.access!,requestId:req.requestId,key},id,bookingId,dto);
+  }
+
   @Post(':sessionId/submit') @RequireAction('attendance.submit') @HttpCode(204)
   @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ApiOperation({
     summary: 'Submit attendance for explicitly selected confirmed participants (assigned Coach only)',
-    description: 'Requires database time at or after scheduled start. Production capture remains gated pending the O-09 deadline.',
+    description: 'Requires database time on or after scheduled start and approved outcome-specific evidence. Late submissions need a reason and separate Admin approval.',
   })
   @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'Invalid JSON, submission fields, duplicate bookings, or idempotency key' })
