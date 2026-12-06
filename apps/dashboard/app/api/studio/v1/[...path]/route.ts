@@ -44,7 +44,7 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
   const { path: parts } = await route.params;
   if (onboardingRoute(request.method, parts)) return onboardingRelay(request, parts);
   if (clientWriteRoute(request.method, parts) || parts[0] === 'users') return clientWriteRelay(request, parts);
-  if (parts[0] === 'purchases' && parts[1] === 'positive-price') return commercialRelay(request, parts);
+  if (parts[0] === 'purchases' && ['positive-price', 'complimentary'].includes(parts[1])) return commercialRelay(request, parts);
   if (parts[0] === 'payments') return commercialRelay(request, parts);
   if (parts[0] === 'purchases') return purchaseRelay(request, parts);
   const legacy = method === 'GET' && parts.length === 1 && parts[0] === 'me' ? 'me'
