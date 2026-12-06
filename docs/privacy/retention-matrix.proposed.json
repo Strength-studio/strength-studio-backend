@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "status": "PENDING_OWNER_APPROVAL",
+  "executionEnabled": false,
+  "governance": {
+    "approvalAuthority": "STUDIO_OWNER_OR_DESIGNATED_PRIVACY_AUTHORITY",
+    "approvalRecord": null,
+    "adminMayOverrideRetention": false,
+    "exceptionsRequireAuthorityApproval": true,
+    "auditEveryDecision": true
+  },
+  "categories": {
+    "PROFILE": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "AUTHENTICATION": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "FINANCIAL": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "SERVICE_HISTORY": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "DISPUTE_EVIDENCE": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "AUDIT_SECURITY": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    },
+    "NOTIFICATIONS_CONTACT": {
+      "status": "PENDING_OWNER_APPROVAL",
+      "treatment": null,
+      "retention": {
+        "duration": null,
+        "unit": null,
+        "anchor": null
+      },
+      "exceptionRules": null
+    }
+  },
+  "copies": {
+    "backups": null,
+    "exports_devices": null,
+    "providers": null,
+    "logs": null
+  }
+}

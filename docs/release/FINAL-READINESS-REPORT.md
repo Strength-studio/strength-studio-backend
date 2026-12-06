@@ -2,6 +2,8 @@
 
 Date: 2026-12-05 (Africa/Cairo). **NO-GO for production/public/store launch. Repository qualification PASS; next authorized step is owner review and secure infrastructure/provider planning.** No live VPS, production DB, DNS/firewall/TLS change, PR merge/state change, signing identity, device registration, TestFlight or store publication occurred.
 
+Continuation, 2026-12-06: owner confirms no approved erasure/retention policy. Actual erasure is **BLOCKED — OWNER POLICY REQUIRED**. [Retention preparation](../privacy/RETENTION-DESIGN.md) adds a metadata-only 71-table/545-field/184-FK inventory, seven PENDING OWNER APPROVAL classifications, an offline non-executable matrix review and populated preservation regressions. No application runtime/schema or erasure capability is changed. The exact-source 585-test qualification below remains historical evidence for `43a3f15`; new preparation checks are recorded separately in [RETENTION-PREPARATION-RESULTS.md](RETENTION-PREPARATION-RESULTS.md).
+
 ## Exact integrated baseline and preservation
 
 Qualified application/infrastructure source: **`43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc`**, branch `codex/master-integration-release-20261205`, repository `Strength-studio/strength-studio-backend`. [Foundation run 47564744384](https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384) passed all five jobs on that exact commit. The reporting commit contains documentation/evidence only and has this qualified source as its direct parent; it is not presented as a separately executed application/native build. Compare it to this qualified SHA: only repository documentation/evidence changes are permitted after qualification.
