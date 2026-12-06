@@ -1,6 +1,6 @@
 # Studio configuration and external acceptance register
 
-Date: 2026-12-05 (Africa/Cairo). Values below are intentionally pending. No production duration, charge, notice window, cancellation permission, commission rate, retention period, response target or provider is silently selected. Admin configuration capabilities are implemented. `BLOCKED` here names an unfulfilled live/store gate; it does not mean architecture implementation is waiting for business numbers.
+Date: 2026-12-06 (Africa/Cairo). Values below are intentionally pending. No production duration, charge, notice window, cancellation permission, commission rate, retention period, response target or provider is silently selected. Admin configuration capabilities are implemented. `BLOCKED` here names an unfulfilled live/store gate; it does not mean architecture implementation is waiting for business numbers.
 
 | ID | Required input or acceptance | Responsible party | Current status / evidence needed |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Date: 2026-12-05 (Africa/Cairo). Values below are intentionally pending. No prod
 | HOST-04 | Off-host encrypted backup destination/quota/access and independent encryption-key custody | Studio owner + authorized operator | BLOCKED;no off-host production acceptance claimed |
 | HOST-05 | Backup/evidence/log retention, monitoring/alert ownership and capacity thresholds | Studio owner + authorized operator | BLOCKED;choose explicit values;no achieved retention/RPO/RTO invented |
 | HOST-06 | Approved maintenance/rollback window, recovery targets and authorized real restore rehearsal | Studio owner + authorized operator | BLOCKED;isolated synthetic restore is qualified separately |
-| RELEASE-01 | Final exact-source complete CI/migration/backup/native qualification | Technical team | PASS at `43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc`;585 unique tests and all five jobs passed in [run47564744384](https://github.com/Strength-studio/strength-studio-backend/actions/runs/47564744384);later report-only documentation is distinguished in the final report |
+| RELEASE-01 | Final exact-source complete CI/migration/backup/native qualification | Technical team | PASS for preparation source `361bd96c8ff916113e23df47015cb417fcbf3c21`;593 unique tests and all five jobs passed in [run47659496422](https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422). Runtime/schema/native/infrastructure remain identical to prior `43a3f15`; see [preparation results](RETENTION-PREPARATION-RESULTS.md); actual erasure remains blocked |
 | SECURITY-01 | Review/remediate/explicitly accept remaining built-image OS vulnerabilities | Technical security reviewer + studio owner | BLOCKED;fixed HIGH/CRITICAL gate passed, but unfixed scanner findings remain unaccepted;see IMAGE-SECURITY-FINDINGS.md |
 | RELEASE-02 | Explicit merge/deploy/store authorization after reviewing final package | Studio owner | BLOCKED;engineering qualification never supplies this authorization |
 
