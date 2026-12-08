@@ -1,0 +1,75 @@
+From 6170e71b35f23400159721317206d79a679931b7 Mon Sep 17 00:00:00 2001
+From: kraken15th <ahmedkarrar79@gmail.com>
+Date: Tue, 1 Dec 2026 15:09:55 +0200
+Subject: [PATCH 3/4] fix(s17-c2): drain delivery worker before DB disconnect
+ and fix integration fixture purchase type
+
+---
+ apps/backend/src/platform/database.ts                     | 6 +++---
+ .../test/s17-c2-staging-workflows.integration.test.cjs    | 8 ++++----
+ 2 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/apps/backend/src/platform/database.ts b/apps/backend/src/platform/database.ts
+index f7d27eb..5933ee9 100644
+--- a/apps/backend/src/platform/database.ts
++++ b/apps/backend/src/platform/database.ts
+@@ -1,4 +1,4 @@
+-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
++import { BeforeApplicationShutdown, Inject, Injectable } from '@nestjs/common';
+ import { Prisma, PrismaClient } from '@prisma/client';
+ import { CONFIG, Config } from './config';
+ import { failure } from './http';
+@@ -6,12 +6,12 @@ import { failure } from './http';
+ export type Transaction = Prisma.TransactionClient;
+ 
+ @Injectable()
+-export class Database extends PrismaClient implements OnModuleDestroy {
++export class Database extends PrismaClient implements BeforeApplicationShutdown {
+   constructor(@Inject(CONFIG) config: Config) {
+     super({ datasourceUrl: config.databaseUrl, errorFormat: 'minimal' });
+   }
+ 
+-  onModuleDestroy() {
++  beforeApplicationShutdown() {
+     return this.$disconnect();
+   }
+ 
+diff --git a/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs b/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
+index 4f17443..cb06bcb 100644
+--- a/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
++++ b/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
+@@ -177,7 +177,7 @@ async function createAttendanceFixture(
+       version: 1,
+       name: 'Staging Session Pack',
+       description: 'Staging integration package',
+-      price: '0.00',
++      price: '100.00',
+       kind: 'SESSION',
+       validityDays: 30,
+       sessionAllowance: 2,
+@@ -194,7 +194,7 @@ async function createAttendanceFixture(
+     data: {
+       clientId,
+       packageVersionId: version.id,
+-      type: 'COMPLIMENTARY',
++      type: 'POSITIVE_PRICE',
+       acceptedById: users.ADMIN.id,
+       acceptedAt: new Date(Date.now() - 86400_000),
+       terms,
+@@ -319,11 +319,11 @@ test('staging runtime enables onboarding invite, self-registration, email verifi
+   const mailDir = mkdtempSync(join(tmpdir(), 'studio-s17-c2-mail-'));
+   const stdoutChunks = [];
+   const origWrite = process.stdout.write.bind(process.stdout);
+-  process.stdout.write = (chunk) => {
++  process.stdout.write = (chunk, ...rest) => {
+     stdoutChunks.push(
+       typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'),
+     );
+-    return true;
++    return origWrite(chunk, ...rest);
+   };
+ 
+   try {
+-- 
+2.43.0
+

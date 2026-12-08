@@ -1,0 +1,2513 @@
+From fd981374006b8809f1c15ad2f1d47a7afef9fbc5 Mon Sep 17 00:00:00 2001
+From: kraken15th <ahmedkarrar79@gmail.com>
+Date: Tue, 1 Dec 2026 14:46:55 +0200
+Subject: [PATCH 1/4] feat(s17-c2): staging-safe workflows, bounded delivery
+ worker, and sandbox email
+
+---
+ .env.example                                  |  20 +-
+ apps/backend/src/app.ts                       |  12 +-
+ .../src/attendance/attendance.service.ts      |  17 +-
+ .../src/notifications/notification.service.ts |  76 +-
+ .../operations-center/operations.service.ts   |  18 +-
+ apps/backend/src/platform/config.ts           | 387 ++++++++-
+ .../src/platform/delivery-worker.service.ts   | 254 ++++++
+ apps/backend/src/platform/sandbox-email.ts    | 206 +++++
+ .../test/s17-c2-staging-runtime.unit.test.cjs | 447 ++++++++++
+ ...-c2-staging-workflows.integration.test.cjs | 794 ++++++++++++++++++
+ 10 files changed, 2186 insertions(+), 45 deletions(-)
+ create mode 100644 apps/backend/src/platform/delivery-worker.service.ts
+ create mode 100644 apps/backend/src/platform/sandbox-email.ts
+ create mode 100644 apps/backend/test/s17-c2-staging-runtime.unit.test.cjs
+ create mode 100644 apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
+
+diff --git a/.env.example b/.env.example
+index 1a095a2..5c27af9 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,4 +1,5 @@
+ NODE_ENV=development
++APP_ENV=development
+ API_HOST=127.0.0.1
+ API_PORT=3000
+ DASHBOARD_ORIGIN=http://localhost:3001
+@@ -13,5 +14,22 @@ AUTH_SIGNING_KEY=replace-with-output-of-openssl-rand-hex-32
+ API_BASE_URL=http://127.0.0.1:3000
+ DASHBOARD_CSRF_KEY=replace-with-output-of-a-separate-openssl-rand-hex-32
+ 
+-# Optional for S2-A: independent local delivery-encryption key; no email provider enabled.
++# Delivery payload encryption key (32 random bytes as 64 hex chars); required for onboarding/recovery email queues.
+ ONBOARDING_DELIVERY_KEY=
++
++# Explicit staging-only runtime workflows (all default to disabled; rejected when APP_ENV=production or NODE_ENV=production).
++# To run an isolated staging instance, set APP_ENV=staging (with NODE_ENV=staging or development) and opt in explicitly:
++EMAIL_TRANSPORT=disabled
++STAGING_ATTENDANCE_ENABLED=false
++STAGING_NOTIFICATIONS_ENABLED=false
++STAGING_EMAIL_SANDBOX_MODE=disabled
++# Required only when STAGING_EMAIL_SANDBOX_MODE=file (must be a private absolute directory path):
++# STAGING_EMAIL_SANDBOX_DIR=/var/tmp/strength-studio-staging-mail
++# Allowed recipient domain suffixes for sandbox email capture (non-allowlisted real domains are refused):
++STAGING_EMAIL_SANDBOX_ALLOWLIST=.example,.invalid,.test,staging.local
++STAGING_EMAIL_SANDBOX_MAX_MESSAGES=500
++STAGING_EMAIL_SANDBOX_LOG_EVENTS=true
++STAGING_WORKERS_ENABLED=false
++STAGING_WORKER_INTERVAL_MS=5000
++STAGING_WORKER_BATCH_SIZE=25
++STAGING_WORKER_CONCURRENCY=2
+diff --git a/apps/backend/src/app.ts b/apps/backend/src/app.ts
+index 1dd5f05..291ff87 100644
+--- a/apps/backend/src/app.ts
++++ b/apps/backend/src/app.ts
+@@ -51,10 +51,16 @@ import { Sessions } from "./identity/session.service";
+ import { PaymentController } from "./payments/payment.controller";
+ import { PaymentService } from "./payments/payment.service";
+ import { Commands } from "./platform/commands";
+-import { CONFIG, Config } from "./platform/config";
++import {
++  assertConfigSafeForRuntime,
++  CONFIG,
++  Config,
++} from "./platform/config";
+ import { Database } from "./platform/database";
++import { DeliveryWorkerService } from "./platform/delivery-worker.service";
+ import { HealthController } from "./platform/health.controller";
+ import { ErrorFilter, requestContext } from "./platform/http";
++import { SandboxEmailTransport } from "./platform/sandbox-email";
+ import { ComplimentaryController } from "./purchases/complimentary.controller";
+ import { MembershipActivationService } from "./purchases/membership-activation.service";
+ import { PositivePriceController } from "./purchases/positive-price.controller";
+@@ -69,6 +75,7 @@ import { StudioController } from "./studio/studio.controller";
+ class AppModule {}
+ 
+ export async function createApp(config: Config) {
++  assertConfigSafeForRuntime(config);
+   const app = await NestFactory.create<NestExpressApplication>(
+     {
+       module: AppModule,
+@@ -98,6 +105,8 @@ export async function createApp(config: Config) {
+       ],
+       providers: [OperationsCenter,ClientWorkflows,Notifications,
+         { provide: CONFIG, useValue: config },
++        SandboxEmailTransport,
++        DeliveryWorkerService,
+         FinanceService,
+         IntegrityReadService,
+         CreditService,
+@@ -154,5 +163,6 @@ export async function startApp(config: Config) {
+   app.get(Realtime).attach(server);
+   app.enableShutdownHooks();
+   await app.listen(config.port, config.host);
++  app.get(DeliveryWorkerService).start();
+   return app;
+ }
+diff --git a/apps/backend/src/attendance/attendance.service.ts b/apps/backend/src/attendance/attendance.service.ts
+index 31e8f4d..4424799 100644
+--- a/apps/backend/src/attendance/attendance.service.ts
++++ b/apps/backend/src/attendance/attendance.service.ts
+@@ -19,7 +19,7 @@ import {
+ } from '../identity/session.service';
+ import { audit } from '../platform/audit';
+ import { Commands } from '../platform/commands';
+-import { CONFIG, Config } from '../platform/config';
++import { CONFIG, Config, isAttendanceEnabled } from '../platform/config';
+ import { Database, databaseTime, Transaction } from '../platform/database';
+ import { failure } from '../platform/http';
+ import {
+@@ -173,14 +173,11 @@ export class AttendanceService {
+         },
+         serverTime: await databaseTime(tx),
+         submissionEnabled:
+-          user.role === Role.COACH &&
+-          this.config.attendanceCaptureForTesting === true,
++          user.role === Role.COACH && isAttendanceEnabled(this.config),
+         returnEnabled:
+-          user.role === Role.ADMIN &&
+-          this.config.attendanceCaptureForTesting === true,
++          user.role === Role.ADMIN && isAttendanceEnabled(this.config),
+         verificationEnabled:
+-          user.role === Role.ADMIN &&
+-          this.config.attendanceCaptureForTesting === true,
++          user.role === Role.ADMIN && isAttendanceEnabled(this.config),
+         items: rows.slice(0, limit).map((row) => {
+           const revision = row.attendanceParticipants[0]?.revisions[0];
+           return {
+@@ -394,7 +391,7 @@ export class AttendanceService {
+     dto: { expectedScheduleRevision: number; expectedRevision: number },
+     coachId?: string,
+   ) {
+-    if (this.config.attendanceCaptureForTesting !== true)
++    if (!isAttendanceEnabled(this.config))
+       throw failure(409, 'WORKFLOW_NOT_ENABLED');
+     const session = await this.session(tx, sessionId, coachId);
+     const booking = await tx.booking.findFirst({
+@@ -443,7 +440,7 @@ export class AttendanceService {
+         await this.session(tx, sessionId, ctx.access.userId);
+       },
+       write: async (tx) => {
+-        if (this.config.attendanceCaptureForTesting !== true)
++        if (!isAttendanceEnabled(this.config))
+           throw failure(409, 'WORKFLOW_NOT_ENABLED');
+ 
+         const session = await this.session(tx, sessionId, ctx.access.userId);
+@@ -735,7 +732,7 @@ export class AttendanceService {
+         ),
+         nextCursor:
+           ids.length > (q.limit ?? 50) ? ids[(q.limit ?? 50) - 1].id : null,
+-        verificationEnabled: this.config.attendanceCaptureForTesting === true,
++        verificationEnabled: isAttendanceEnabled(this.config),
+         serverTime: now,
+       };
+     });
+diff --git a/apps/backend/src/notifications/notification.service.ts b/apps/backend/src/notifications/notification.service.ts
+index 653cb37..240f2b5 100644
+--- a/apps/backend/src/notifications/notification.service.ts
++++ b/apps/backend/src/notifications/notification.service.ts
+@@ -1,7 +1,13 @@
+-import { Inject, Injectable } from '@nestjs/common';
++import { Inject, Injectable, Optional } from '@nestjs/common';
+ import { Prisma } from '@prisma/client';
+ import { randomUUID } from 'node:crypto';
+-import { CONFIG, Config } from '../platform/config';
++import {
++  CONFIG,
++  Config,
++  isNotificationDispatchEnabled,
++  isSandboxEmailEnabled,
++} from '../platform/config';
++import { SandboxEmailTransport } from '../platform/sandbox-email';
+ import { Database, databaseTime, Transaction } from '../platform/database';
+ import {
+   AccessContext,
+@@ -38,6 +44,7 @@ export class Notifications {
+     private readonly sessions: Sessions,
+     private readonly commands: Commands,
+     @Inject(CONFIG) private readonly config: Config,
++    @Optional() private readonly sandboxEmail?: SandboxEmailTransport,
+   ) {}
+   private async own(tx: Transaction, a: AccessContext) {
+     await lockIdentity(tx, a.userId, a.sessionId);
+@@ -99,7 +106,9 @@ export class Notifications {
+       return {
+         locale: p?.locale ?? 'en',
+         emailEnabled: p?.emailEnabled ?? false,
+-        emailDelivery: 'PAUSED',
++        emailDelivery: isSandboxEmailEnabled(this.config)
++          ? 'SANDBOX'
++          : 'PAUSED',
+         policy: 'M23-D03',
+         mandatoryCategoriesConfigured: false,
+       };
+@@ -191,8 +200,10 @@ export class Notifications {
+         items: rows.slice(0, q.limit ?? 50),
+         nextCursor:
+           rows.length > (q.limit ?? 50) ? rows[(q.limit ?? 50) - 1].id : null,
+-        dispatchEnabled: this.config.notificationsForTesting === true,
+-        emailDelivery: 'PAUSED',
++        dispatchEnabled: isNotificationDispatchEnabled(this.config),
++        emailDelivery: isSandboxEmailEnabled(this.config)
++          ? 'SANDBOX'
++          : 'PAUSED',
+       };
+     });
+   }
+@@ -203,7 +214,7 @@ export class Notifications {
+     key: string | undefined,
+     requestId: string,
+   ) {
+-    if (!this.config.notificationsForTesting)
++    if (!isNotificationDispatchEnabled(this.config))
+       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
+     await this.commands.run({
+       access: a,
+@@ -216,7 +227,10 @@ export class Notifications {
+           { state: string; channel: string }[]
+         >`SELECT state,channel FROM notification_outbox WHERE id=${id}::uuid FOR NO KEY UPDATE`;
+         if (!row) throw failure(404, 'NOTIFICATION_NOT_FOUND');
+-        if (row.state !== 'FAILED' || row.channel !== 'IN_APP')
++        const replayableChannel =
++          row.channel === 'IN_APP' ||
++          (row.channel === 'EMAIL' && isSandboxEmailEnabled(this.config));
++        if (row.state !== 'FAILED' || !replayableChannel)
+           throw failure(409, 'NOTIFICATION_NOT_REPLAYABLE');
+         await tx.notificationOutbox.update({
+           where: { id },
+@@ -239,23 +253,31 @@ export class Notifications {
+       },
+     });
+   }
+-  // Internal test boundary. No production timer, SMTP adapter, or public dispatch endpoint.
++  // Bounded outbox claim boundary for isolated tests and explicitly opted-in staging workers.
+   async claim(): Promise<Job | null> {
+-    if (!this.config.notificationsForTesting)
++    if (!isNotificationDispatchEnabled(this.config))
+       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
+     const token = randomUUID();
++    const includePausedEmail = isSandboxEmailEnabled(this.config)
++      ? Prisma.sql`OR (channel='EMAIL' AND state='PAUSED' AND available_at<=clock_timestamp())`
++      : Prisma.empty;
+     return this.db.command(async (tx) => {
+       const [job] = await tx.$queryRaw<
+         Job[]
+-      >`WITH candidate AS(SELECT id FROM notification_outbox WHERE (state='PENDING' AND available_at<=clock_timestamp() OR state='LEASED' AND lease_until<=clock_timestamp()) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
++      >`WITH candidate AS(SELECT id FROM notification_outbox WHERE (state='PENDING' AND available_at<=clock_timestamp() OR state='LEASED' AND lease_until<=clock_timestamp() ${includePausedEmail}) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+     UPDATE notification_outbox o SET state=CASE WHEN o.attempts>=8 THEN 'FAILED' ELSE 'LEASED' END,attempts=LEAST(8,o.attempts+1),lease_id=CASE WHEN o.attempts>=8 THEN NULL ELSE ${token}::uuid END,lease_until=CASE WHEN o.attempts>=8 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,failure_code=CASE WHEN o.attempts>=8 THEN 'RETRY_EXHAUSTED' ELSE NULL END FROM candidate c WHERE o.id=c.id RETURNING o.*`;
+       return job ?? null;
+     });
+   }
+   async complete(job: Job, transport?: TestNotificationTransport) {
+-    if (!this.config.notificationsForTesting)
++    if (!isNotificationDispatchEnabled(this.config))
+       throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
+     if (job.state !== 'LEASED') return;
++    const effectiveTransport =
++      transport ??
++      (isSandboxEmailEnabled(this.config) && this.sandboxEmail
++        ? this.sandboxEmail.notificationTransport()
++        : undefined);
+     const user = await this.db.user.findUnique({
+         where: { id: job.recipient_id },
+         select: {
+@@ -275,14 +297,14 @@ export class Notifications {
+     let success = false,
+       paused = false;
+     if (!suppressed && job.channel === 'EMAIL') {
+-      if (!transport) paused = true;
++      if (!effectiveTransport) paused = true;
+       else {
+         const t = notificationText(
+           job.category,
+           preference?.locale === 'ar' ? 'ar' : 'en',
+         );
+         try {
+-          await transport.send({
++          await effectiveTransport.send({
+             deduplicationKey: job.id,
+             to: user.normalizedEmail,
+             subject: t.title,
+@@ -349,14 +371,28 @@ export class Notifications {
+       });
+     });
+   }
+-  async dispatch(limit = 25, transport?: TestNotificationTransport) {
++  async dispatch(
++    limit = 25,
++    transport?: TestNotificationTransport,
++    concurrency = 1,
++  ) {
++    if (!isNotificationDispatchEnabled(this.config))
++      throw failure(409, 'NOTIFICATION_DELIVERY_PAUSED');
++    const maxJobs = Math.min(100, Math.max(0, Math.floor(limit)));
++    if (maxJobs === 0) return { processed: 0 };
++    const lanes = Math.min(maxJobs, Math.min(4, Math.max(1, Math.floor(concurrency))));
++    let remaining = maxJobs;
+     let processed = 0;
+-    for (let i = 0; i < Math.min(100, limit); i++) {
+-      const job = await this.claim();
+-      if (!job) break;
+-      await this.complete(job, transport);
+-      processed++;
+-    }
++    const worker = async () => {
++      while (remaining > 0) {
++        remaining--;
++        const job = await this.claim();
++        if (!job) break;
++        await this.complete(job, transport);
++        processed++;
++      }
++    };
++    await Promise.all(Array.from({ length: lanes }, () => worker()));
+     return { processed };
+   }
+ }
+diff --git a/apps/backend/src/operations-center/operations.service.ts b/apps/backend/src/operations-center/operations.service.ts
+index f13ffb7..7a36bda 100644
+--- a/apps/backend/src/operations-center/operations.service.ts
++++ b/apps/backend/src/operations-center/operations.service.ts
+@@ -10,7 +10,11 @@ import { Database, Transaction, databaseTime } from "../platform/database";
+ import { Commands } from "../platform/commands";
+ import { audit } from "../platform/audit";
+ import { failure } from "../platform/http";
+-import { CONFIG, Config } from "../platform/config";
++import {
++  CONFIG,
++  Config,
++  isSandboxEmailEnabled,
++} from "../platform/config";
+ import { riyadhDate } from "../platform/riyadh-calendar";
+ import { OperationsQuery, ExportDto, queueKinds } from "./operations.dto";
+ import { memberStates, queueCte, operationalAuditActions } from "./queries";
+@@ -160,11 +164,19 @@ export class OperationsCenter {
+         migration: row.migration,
+         notificationDispatch: this.config.notificationsForTesting
+           ? "INTERNAL_TEST_ONLY"
++          : this.config.appEnv === "staging" &&
++              this.config.staging?.notificationsEnabled
++            ? "STAGING_ENABLED"
++            : "PAUSED",
++        externalEmail: isSandboxEmailEnabled(this.config)
++          ? "SANDBOX_ONLY"
+           : "PAUSED",
+-        externalEmail: "PAUSED",
+         attendanceCapture: this.config.attendanceCaptureForTesting
+           ? "INTERNAL_TEST_ONLY"
+-          : "CLOSED",
++          : this.config.appEnv === "staging" &&
++              this.config.staging?.attendanceEnabled
++            ? "STAGING_ENABLED"
++            : "CLOSED",
+         backup: { status: "UNATTESTED", lastVerifiedProductionRestore: null },
+         deployment: "NOT_AUTHORIZED",
+         asOf: row.asOf.toISOString(),
+diff --git a/apps/backend/src/platform/config.ts b/apps/backend/src/platform/config.ts
+index 6884c94..c12c61f 100644
+--- a/apps/backend/src/platform/config.ts
++++ b/apps/backend/src/platform/config.ts
+@@ -1,6 +1,34 @@
++import { isAbsolute, normalize } from 'node:path';
++
+ export const CONFIG = Symbol('config');
+ 
++export type AppEnv = 'development' | 'test' | 'staging' | 'production';
++export type EmailSandboxMode = 'disabled' | 'memory' | 'file';
++
++export interface StagingEmailSandboxConfig {
++  mode: EmailSandboxMode;
++  dir?: string;
++  allowlist: string[];
++  maxMessages: number;
++  logEvents: boolean;
++}
++
++export interface StagingWorkerConfig {
++  enabled: boolean;
++  intervalMs: number;
++  batchSize: number;
++  concurrency: number;
++}
++
++export interface StagingConfig {
++  attendanceEnabled: boolean;
++  notificationsEnabled: boolean;
++  emailSandbox: StagingEmailSandboxConfig;
++  worker: StagingWorkerConfig;
++}
++
+ export interface Config {
++  appEnv?: AppEnv;
+   // Set directly by isolated test harnesses; no environment production enable switch.
+   notificationsForTesting?: true;
+   onboardingKey?: Buffer;
+@@ -12,34 +40,373 @@ export interface Config {
+   socketRecheckMs: number;
+   // Disposable integration instances can exercise capture before the production deadline is approved.
+   attendanceCaptureForTesting?: true;
++  staging?: StagingConfig;
++}
++
++const VALID_APP_ENVS: readonly AppEnv[] = [
++  'development',
++  'test',
++  'staging',
++  'production',
++];
++const VALID_SANDBOX_MODES: readonly EmailSandboxMode[] = [
++  'disabled',
++  'memory',
++  'file',
++];
++export const DEFAULT_SANDBOX_ALLOWLIST = [
++  '.example',
++  '.invalid',
++  '.test',
++  'staging.local',
++] as const;
++
++const DOMAIN_ENTRY = /^\.?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
++
++function parseBooleanFlag(name: string, value: string | undefined): boolean {
++  if (value === undefined || value === '') return false;
++  if (value === 'true') return true;
++  if (value === 'false') return false;
++  throw new Error(`${name} must be true or false`);
++}
++
++function parseBoundedInt(
++  name: string,
++  value: string | undefined,
++  fallback: number,
++  min: number,
++  max: number,
++): number {
++  if (value === undefined || value === '') return fallback;
++  if (!/^\d+$/.test(value)) {
++    throw new Error(`${name} must be an integer between ${min} and ${max}`);
++  }
++  const parsed = Number(value);
++  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
++    throw new Error(`${name} must be an integer between ${min} and ${max}`);
++  }
++  return parsed;
++}
++
++function parseAllowlist(value: string | undefined): string[] {
++  if (value === undefined || value.trim() === '') {
++    return [...DEFAULT_SANDBOX_ALLOWLIST];
++  }
++  const entries = value
++    .split(',')
++    .map((entry) => entry.trim().toLowerCase())
++    .filter((entry) => entry.length > 0);
++  if (entries.length === 0) {
++    throw new Error(
++      'STAGING_EMAIL_SANDBOX_ALLOWLIST must contain at least one domain entry',
++    );
++  }
++  const seen = new Set<string>();
++  for (const entry of entries) {
++    if (!DOMAIN_ENTRY.test(entry) || entry.includes('..')) {
++      throw new Error(
++        `STAGING_EMAIL_SANDBOX_ALLOWLIST contains an invalid domain entry: ${entry}`,
++      );
++    }
++    seen.add(entry);
++  }
++  return [...seen];
++}
++
++function resolveAppEnv(env: NodeJS.ProcessEnv): AppEnv {
++  const raw = env.APP_ENV?.trim();
++  if (raw) {
++    if (!VALID_APP_ENVS.includes(raw as AppEnv)) {
++      throw new Error(
++        'APP_ENV must be one of development, test, staging, production',
++      );
++    }
++    if (env.NODE_ENV === 'production' && raw !== 'production') {
++      throw new Error(
++        'NODE_ENV=production cannot be combined with non-production APP_ENV',
++      );
++    }
++    return raw as AppEnv;
++  }
++  if (env.NODE_ENV === 'production') return 'production';
++  if (env.NODE_ENV === 'test') return 'test';
++  return 'development';
++}
++
++export function isAttendanceEnabled(config: Config): boolean {
++  if (config.appEnv === 'production') return false;
++  return (
++    config.attendanceCaptureForTesting === true ||
++    (config.appEnv === 'staging' &&
++      config.staging?.attendanceEnabled === true)
++  );
++}
++
++export function isNotificationDispatchEnabled(config: Config): boolean {
++  if (config.appEnv === 'production') return false;
++  return (
++    config.notificationsForTesting === true ||
++    (config.appEnv === 'staging' &&
++      config.staging?.notificationsEnabled === true)
++  );
++}
++
++export function isSandboxEmailEnabled(config: Config): boolean {
++  if (config.appEnv !== 'staging') return false;
++  const mode = config.staging?.emailSandbox.mode;
++  return mode === 'memory' || mode === 'file';
++}
++
++export function isDeliveryWorkerEnabled(config: Config): boolean {
++  if (config.appEnv !== 'staging') return false;
++  return config.staging?.worker.enabled === true;
++}
++
++export function assertConfigSafeForRuntime(config: Config): void {
++  const staging = config.staging;
++  const hasStagingFlags =
++    staging?.attendanceEnabled === true ||
++    staging?.notificationsEnabled === true ||
++    staging?.worker.enabled === true ||
++    (staging?.emailSandbox.mode !== undefined &&
++      staging.emailSandbox.mode !== 'disabled');
++
++  if (config.appEnv === 'production') {
++    if (
++      config.attendanceCaptureForTesting ||
++      config.notificationsForTesting ||
++      hasStagingFlags
++    ) {
++      throw new Error(
++        'Staging or test workflow switches cannot be enabled when APP_ENV=production',
++      );
++    }
++    return;
++  }
++
++  if (config.appEnv !== 'staging' && hasStagingFlags) {
++    throw new Error(
++      'Staging workflow switches require APP_ENV=staging',
++    );
++  }
+ }
+ 
+ export function loadConfig(env = process.env): Config {
++  const appEnv = resolveAppEnv(env);
++  const isProd = appEnv === 'production' || env.NODE_ENV === 'production';
++
+   let database: URL;
+   try {
+     database = new URL(env.DATABASE_URL ?? '');
+   } catch {
+     throw new Error('DATABASE_URL must be a PostgreSQL URL');
+   }
+-  if (!['postgres:', 'postgresql:'].includes(database.protocol)) throw new Error('DATABASE_URL must be a PostgreSQL URL');
++  if (!['postgres:', 'postgresql:'].includes(database.protocol)) {
++    throw new Error('DATABASE_URL must be a PostgreSQL URL');
++  }
+   const connections = Number(database.searchParams.get('connection_limit') ?? 4);
+-  if (!Number.isInteger(connections) || connections < 1 || connections > 4) throw new Error('Set connection_limit between 1 and 4');
++  if (!Number.isInteger(connections) || connections < 1 || connections > 4) {
++    throw new Error('Set connection_limit between 1 and 4');
++  }
+   database.searchParams.set('connection_limit', String(connections));
++
+   const key = env.AUTH_SIGNING_KEY ?? '';
+-  if (!/^[\da-f]{64}$/i.test(key)) throw new Error('AUTH_SIGNING_KEY must be 32 random bytes encoded as hex');
++  if (!/^[\da-f]{64}$/i.test(key)) {
++    throw new Error('AUTH_SIGNING_KEY must be 32 random bytes encoded as hex');
++  }
++
+   const dashboardOrigin = env.DASHBOARD_ORIGIN;
+   if (dashboardOrigin) {
+     const url = new URL(dashboardOrigin);
+-    if (url.origin !== dashboardOrigin || !['https:', 'http:'].includes(url.protocol)
+-      || (url.protocol === 'http:' && (env.NODE_ENV === 'production' || !['localhost', '127.0.0.1'].includes(url.hostname)))) {
+-      throw new Error('DASHBOARD_ORIGIN must be an exact HTTPS origin or a local development origin');
++    if (
++      url.origin !== dashboardOrigin ||
++      !['https:', 'http:'].includes(url.protocol) ||
++      (url.protocol === 'http:' &&
++        (isProd || !['localhost', '127.0.0.1'].includes(url.hostname)))
++    ) {
++      throw new Error(
++        'DASHBOARD_ORIGIN must be an exact HTTPS origin or a local development origin',
++      );
+     }
+   }
++
+   const onboardingKey = env.ONBOARDING_DELIVERY_KEY;
+-  if (onboardingKey && !/^[\da-f]{64}$/i.test(onboardingKey)) throw new Error('ONBOARDING_DELIVERY_KEY must be 32 random bytes in hex');
++  if (onboardingKey && !/^[\da-f]{64}$/i.test(onboardingKey)) {
++    throw new Error(
++      'ONBOARDING_DELIVERY_KEY must be 32 random bytes in hex',
++    );
++  }
++
+   const port = Number(env.API_PORT ?? 3000);
+-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid API_PORT');
++  if (!Number.isInteger(port) || port < 1 || port > 65535) {
++    throw new Error('Invalid API_PORT');
++  }
++
++  const emailTransport = env.EMAIL_TRANSPORT?.trim();
++  if (emailTransport && !['disabled', 'sandbox'].includes(emailTransport)) {
++    throw new Error(
++      'Unsupported EMAIL_TRANSPORT; only disabled or sandbox is permitted',
++    );
++  }
++  if (emailTransport === 'sandbox' && appEnv !== 'staging') {
++    throw new Error(
++      'EMAIL_TRANSPORT=sandbox is only allowed when APP_ENV=staging',
++    );
++  }
++
++  const attendanceEnabled = parseBooleanFlag(
++    'STAGING_ATTENDANCE_ENABLED',
++    env.STAGING_ATTENDANCE_ENABLED,
++  );
++  const notificationsEnabled = parseBooleanFlag(
++    'STAGING_NOTIFICATIONS_ENABLED',
++    env.STAGING_NOTIFICATIONS_ENABLED,
++  );
++  const workerEnabled = parseBooleanFlag(
++    'STAGING_WORKERS_ENABLED',
++    env.STAGING_WORKERS_ENABLED,
++  );
++
++  const sandboxModeRaw =
++    env.STAGING_EMAIL_SANDBOX_MODE?.trim() || 'disabled';
++  if (!VALID_SANDBOX_MODES.includes(sandboxModeRaw as EmailSandboxMode)) {
++    throw new Error(
++      'STAGING_EMAIL_SANDBOX_MODE must be disabled, memory, or file',
++    );
++  }
++  const sandboxMode = sandboxModeRaw as EmailSandboxMode;
++  const sandboxDirRaw = env.STAGING_EMAIL_SANDBOX_DIR?.trim();
++
++  if (appEnv !== 'staging') {
++    if (attendanceEnabled) {
++      throw new Error(
++        'STAGING_ATTENDANCE_ENABLED is only allowed when APP_ENV=staging',
++      );
++    }
++    if (notificationsEnabled) {
++      throw new Error(
++        'STAGING_NOTIFICATIONS_ENABLED is only allowed when APP_ENV=staging',
++      );
++    }
++    if (sandboxMode !== 'disabled') {
++      throw new Error(
++        'STAGING_EMAIL_SANDBOX_MODE is only allowed when APP_ENV=staging',
++      );
++    }
++    if (sandboxDirRaw) {
++      throw new Error(
++        'STAGING_EMAIL_SANDBOX_DIR is only allowed when APP_ENV=staging',
++      );
++    }
++    if (workerEnabled) {
++      throw new Error(
++        'STAGING_WORKERS_ENABLED is only allowed when APP_ENV=staging',
++      );
++    }
++  }
++
++  if (emailTransport === 'sandbox' && sandboxMode === 'disabled') {
++    throw new Error(
++      'EMAIL_TRANSPORT=sandbox requires STAGING_EMAIL_SANDBOX_MODE to be memory or file',
++    );
++  }
++  if (emailTransport === 'disabled' && sandboxMode !== 'disabled') {
++    throw new Error(
++      'EMAIL_TRANSPORT=disabled conflicts with active STAGING_EMAIL_SANDBOX_MODE',
++    );
++  }
++
++  let sandboxDir: string | undefined;
++  if (sandboxMode === 'file') {
++    if (!sandboxDirRaw || !isAbsolute(sandboxDirRaw) || normalize(sandboxDirRaw) === '/') {
++      throw new Error(
++        'STAGING_EMAIL_SANDBOX_DIR must be a non-root absolute directory path when STAGING_EMAIL_SANDBOX_MODE=file',
++      );
++    }
++    sandboxDir = normalize(sandboxDirRaw);
++  } else if (sandboxDirRaw) {
++    throw new Error(
++      'STAGING_EMAIL_SANDBOX_DIR requires STAGING_EMAIL_SANDBOX_MODE=file',
++    );
++  }
++
++  const allowlist = parseAllowlist(env.STAGING_EMAIL_SANDBOX_ALLOWLIST);
++  const maxMessages = parseBoundedInt(
++    'STAGING_EMAIL_SANDBOX_MAX_MESSAGES',
++    env.STAGING_EMAIL_SANDBOX_MAX_MESSAGES,
++    500,
++    1,
++    5000,
++  );
++  const logEvents =
++    env.STAGING_EMAIL_SANDBOX_LOG_EVENTS === undefined ||
++    env.STAGING_EMAIL_SANDBOX_LOG_EVENTS === ''
++      ? true
++      : parseBooleanFlag(
++          'STAGING_EMAIL_SANDBOX_LOG_EVENTS',
++          env.STAGING_EMAIL_SANDBOX_LOG_EVENTS,
++        );
++
++  const intervalMs = parseBoundedInt(
++    'STAGING_WORKER_INTERVAL_MS',
++    env.STAGING_WORKER_INTERVAL_MS,
++    5000,
++    100,
++    300_000,
++  );
++  const batchSize = parseBoundedInt(
++    'STAGING_WORKER_BATCH_SIZE',
++    env.STAGING_WORKER_BATCH_SIZE,
++    25,
++    1,
++    50,
++  );
++  const concurrency = parseBoundedInt(
++    'STAGING_WORKER_CONCURRENCY',
++    env.STAGING_WORKER_CONCURRENCY,
++    2,
++    1,
++    4,
++  );
++
++  if (workerEnabled) {
++    const canDispatchOnboardingOrRecovery =
++      sandboxMode !== 'disabled' && Boolean(onboardingKey);
++    if (!notificationsEnabled && !canDispatchOnboardingOrRecovery) {
++      throw new Error(
++        'STAGING_WORKERS_ENABLED requires STAGING_NOTIFICATIONS_ENABLED=true or an active email sandbox with ONBOARDING_DELIVERY_KEY',
++      );
++    }
++  }
++
++  const config: Config = {
++    appEnv,
++    onboardingKey: onboardingKey ? Buffer.from(onboardingKey, 'hex') : undefined,
++    databaseUrl: database.href,
++    signingKey: Buffer.from(key, 'hex'),
++    dashboardOrigin,
++    host: env.API_HOST ?? '127.0.0.1',
++    port,
++    socketRecheckMs: 15_000,
++    staging: {
++      attendanceEnabled,
++      notificationsEnabled,
++      emailSandbox: {
++        mode: sandboxMode,
++        dir: sandboxDir,
++        allowlist,
++        maxMessages,
++        logEvents,
++      },
++      worker: {
++        enabled: workerEnabled,
++        intervalMs,
++        batchSize,
++        concurrency,
++      },
++    },
++  };
+ 
+-  return { onboardingKey: onboardingKey ? Buffer.from(onboardingKey, 'hex') : undefined, databaseUrl: database.href, signingKey: Buffer.from(key, 'hex'), dashboardOrigin,
+-    host: env.API_HOST ?? '127.0.0.1', port, socketRecheckMs: 15_000 };
++  assertConfigSafeForRuntime(config);
++  return config;
+ }
+diff --git a/apps/backend/src/platform/delivery-worker.service.ts b/apps/backend/src/platform/delivery-worker.service.ts
+new file mode 100644
+index 0000000..111d191
+--- /dev/null
++++ b/apps/backend/src/platform/delivery-worker.service.ts
+@@ -0,0 +1,254 @@
++import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
++import { RecoveryDeliveryService } from '../accounts/recovery-delivery.service';
++import { Notifications } from '../notifications/notification.service';
++import { OnboardingDeliveryService } from '../onboarding/delivery.service';
++import {
++  CONFIG,
++  Config,
++  isDeliveryWorkerEnabled,
++  isNotificationDispatchEnabled,
++  isSandboxEmailEnabled,
++} from './config';
++import { SandboxEmailTransport } from './sandbox-email';
++
++export interface WorkerTickResult {
++  notificationsProcessed: number;
++  onboardingProcessed: number;
++  recoveryProcessed: number;
++  errors: number;
++  durationMs: number;
++}
++
++export interface WorkerMetricsSnapshot {
++  running: boolean;
++  stopping: boolean;
++  ticks: number;
++  notificationsProcessed: number;
++  onboardingProcessed: number;
++  recoveryProcessed: number;
++  errors: number;
++  lastTickAt: string | null;
++}
++
++function safeErrorCode(error: unknown): string {
++  if (
++    error &&
++    typeof error === 'object' &&
++    'getResponse' in error &&
++    typeof (error as { getResponse: unknown }).getResponse === 'function'
++  ) {
++    const response = (
++      error as { getResponse: () => unknown }
++    ).getResponse();
++    if (
++      response &&
++      typeof response === 'object' &&
++      'code' in response &&
++      typeof (response as { code: unknown }).code === 'string'
++    ) {
++      return (response as { code: string }).code;
++    }
++  }
++  return 'DISPATCH_FAILED';
++}
++
++/**
++ * Bounded, PostgreSQL-outbox-backed background delivery worker for staging.
++ * Uses chained timers (never overlapping ticks), bounded batch sizes, bounded concurrency,
++ * redacted structured telemetry, and graceful drain on shutdown.
++ */
++@Injectable()
++export class DeliveryWorkerService implements OnModuleDestroy {
++  private timer: NodeJS.Timeout | null = null;
++  private running = false;
++  private stopping = false;
++  private inFlight: Promise<WorkerTickResult> | null = null;
++  private ticks = 0;
++  private notificationsProcessed = 0;
++  private onboardingProcessed = 0;
++  private recoveryProcessed = 0;
++  private errors = 0;
++  private lastTickAt: string | null = null;
++
++  constructor(
++    @Inject(CONFIG) private readonly config: Config,
++    private readonly notifications: Notifications,
++    private readonly onboardingDelivery: OnboardingDeliveryService,
++    private readonly recoveryDelivery: RecoveryDeliveryService,
++    private readonly sandboxEmail: SandboxEmailTransport,
++  ) {}
++
++  isEnabled(): boolean {
++    return isDeliveryWorkerEnabled(this.config);
++  }
++
++  snapshot(): WorkerMetricsSnapshot {
++    return {
++      running: this.running,
++      stopping: this.stopping,
++      ticks: this.ticks,
++      notificationsProcessed: this.notificationsProcessed,
++      onboardingProcessed: this.onboardingProcessed,
++      recoveryProcessed: this.recoveryProcessed,
++      errors: this.errors,
++      lastTickAt: this.lastTickAt,
++    };
++  }
++
++  start(): void {
++    if (!this.isEnabled() || this.running || this.stopping) return;
++    this.running = true;
++    this.scheduleNext(0);
++  }
++
++  async stop(): Promise<void> {
++    this.stopping = true;
++    this.running = false;
++    if (this.timer) {
++      clearTimeout(this.timer);
++      this.timer = null;
++    }
++    if (this.inFlight) {
++      await this.inFlight;
++    }
++  }
++
++  async onModuleDestroy(): Promise<void> {
++    await this.stop();
++  }
++
++  async runOnce(): Promise<WorkerTickResult> {
++    if (this.inFlight) {
++      return this.inFlight;
++    }
++    const task = this.executeTick();
++    this.inFlight = task;
++    try {
++      return await task;
++    } finally {
++      if (this.inFlight === task) {
++        this.inFlight = null;
++      }
++    }
++  }
++
++  private scheduleNext(delayMs: number): void {
++    if (!this.running || this.stopping) return;
++    if (this.timer) {
++      clearTimeout(this.timer);
++    }
++    this.timer = setTimeout(() => {
++      this.timer = null;
++      void this.runOnce().finally(() => {
++        if (this.running && !this.stopping) {
++          const intervalMs = this.config.staging?.worker.intervalMs ?? 5000;
++          this.scheduleNext(intervalMs);
++        }
++      });
++    }, delayMs);
++    this.timer.unref();
++  }
++
++  private async executeTick(): Promise<WorkerTickResult> {
++    const started = performance.now();
++    const batchSize = Math.min(
++      50,
++      Math.max(1, this.config.staging?.worker.batchSize ?? 25),
++    );
++    const concurrency = Math.min(
++      4,
++      Math.max(1, this.config.staging?.worker.concurrency ?? 2),
++    );
++    const sandboxActive = isSandboxEmailEnabled(this.config);
++    const notificationsActive = isNotificationDispatchEnabled(this.config);
++
++    let notificationsProcessed = 0;
++    let onboardingProcessed = 0;
++    let recoveryProcessed = 0;
++    let tickErrors = 0;
++
++    if (!this.stopping && notificationsActive) {
++      try {
++        const transport = sandboxActive
++          ? this.sandboxEmail.notificationTransport()
++          : undefined;
++        const result = await this.notifications.dispatch(
++          batchSize,
++          transport,
++          concurrency,
++        );
++        notificationsProcessed = result.processed;
++      } catch (error) {
++        tickErrors++;
++        this.logError('notifications', safeErrorCode(error));
++      }
++    }
++
++    if (!this.stopping && sandboxActive && this.config.onboardingKey) {
++      try {
++        onboardingProcessed = await this.onboardingDelivery.dispatch(
++          this.sandboxEmail.transport('ONBOARDING_VERIFICATION'),
++          batchSize,
++        );
++      } catch (error) {
++        tickErrors++;
++        this.logError('onboarding_email', safeErrorCode(error));
++      }
++    }
++
++    if (!this.stopping && sandboxActive && this.config.onboardingKey) {
++      try {
++        recoveryProcessed = await this.recoveryDelivery.dispatch(
++          this.sandboxEmail.transport('ACCOUNT_RECOVERY'),
++          batchSize,
++        );
++      } catch (error) {
++        tickErrors++;
++        this.logError('recovery_email', safeErrorCode(error));
++      }
++    }
++
++    const durationMs = Math.round(performance.now() - started);
++    this.ticks++;
++    this.notificationsProcessed += notificationsProcessed;
++    this.onboardingProcessed += onboardingProcessed;
++    this.recoveryProcessed += recoveryProcessed;
++    this.errors += tickErrors;
++    this.lastTickAt = new Date().toISOString();
++
++    if (
++      notificationsProcessed > 0 ||
++      onboardingProcessed > 0 ||
++      recoveryProcessed > 0
++    ) {
++      process.stdout.write(
++        JSON.stringify({
++          event: 'delivery_worker_tick',
++          notificationsProcessed,
++          onboardingProcessed,
++          recoveryProcessed,
++          errors: tickErrors,
++          durationMs,
++        }) + '\n',
++      );
++    }
++
++    return {
++      notificationsProcessed,
++      onboardingProcessed,
++      recoveryProcessed,
++      errors: tickErrors,
++      durationMs,
++    };
++  }
++
++  private logError(subsystem: string, code: string): void {
++    process.stdout.write(
++      JSON.stringify({
++        event: 'delivery_worker_error',
++        subsystem,
++        code,
++      }) + '\n',
++    );
++  }
++}
+diff --git a/apps/backend/src/platform/sandbox-email.ts b/apps/backend/src/platform/sandbox-email.ts
+new file mode 100644
+index 0000000..eb399ac
+--- /dev/null
++++ b/apps/backend/src/platform/sandbox-email.ts
+@@ -0,0 +1,206 @@
++import { Inject, Injectable } from '@nestjs/common';
++import { randomUUID } from 'node:crypto';
++import {
++  appendFileSync,
++  chmodSync,
++  mkdirSync,
++  readFileSync,
++} from 'node:fs';
++import { join } from 'node:path';
++import type {
++  VerificationEmail,
++  VerificationTransport,
++} from '../onboarding/delivery.service';
++import type { TestNotificationTransport } from '../notifications/notification.service';
++import { CONFIG, Config, isSandboxEmailEnabled } from './config';
++
++export type SandboxEmailKind =
++  | 'ONBOARDING_VERIFICATION'
++  | 'ACCOUNT_RECOVERY'
++  | 'NOTIFICATION';
++
++export interface SandboxCapturedEmail {
++  id: string;
++  kind: SandboxEmailKind;
++  capturedAt: string;
++  to: string;
++  subject: string;
++  text: string;
++  url?: string;
++  deduplicationKey?: string;
++}
++
++export function extractRecipientDomain(address: string): string | null {
++  const trimmed = address.trim().toLowerCase();
++  const at = trimmed.lastIndexOf('@');
++  if (at <= 0 || at === trimmed.length - 1) return null;
++  const domain = trimmed.slice(at + 1);
++  if (!domain || /\s/.test(domain)) return null;
++  return domain;
++}
++
++export function isAllowedSandboxDomain(
++  domain: string,
++  allowlist: readonly string[],
++): boolean {
++  for (const entry of allowlist) {
++    if (entry.startsWith('.')) {
++      const bare = entry.slice(1);
++      if (domain === bare || (domain.endsWith(entry) && domain.length > entry.length)) {
++        return true;
++      }
++    } else if (domain === entry || domain.endsWith('.' + entry)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * Local-only sandbox email transport for staging and automated tests.
++ * Structurally performs zero network I/O and refuses operation outside APP_ENV=staging.
++ * Logs only redacted metadata (never verification/recovery tokens, URLs, or message bodies).
++ */
++@Injectable()
++export class SandboxEmailTransport {
++  private readonly captured: SandboxCapturedEmail[] = [];
++
++  constructor(@Inject(CONFIG) private readonly config: Config) {}
++
++  isEnabled(): boolean {
++    return isSandboxEmailEnabled(this.config);
++  }
++
++  captureFilePath(): string | null {
++    if (!this.isEnabled() || this.config.staging?.emailSandbox.mode !== 'file') {
++      return null;
++    }
++    const dir = this.config.staging.emailSandbox.dir;
++    return dir ? join(dir, 'sandbox-emails.jsonl') : null;
++  }
++
++  messages(): readonly SandboxCapturedEmail[] {
++    return this.captured.map((entry) => ({ ...entry }));
++  }
++
++  clear(): void {
++    this.captured.length = 0;
++  }
++
++  readPersistedMessages(): SandboxCapturedEmail[] {
++    const file = this.captureFilePath();
++    if (!file) return [];
++    try {
++      const raw = readFileSync(file, 'utf8');
++      return raw
++        .split('\n')
++        .filter((line) => line.trim().length > 0)
++        .map((line) => JSON.parse(line) as SandboxCapturedEmail);
++    } catch {
++      return [];
++    }
++  }
++
++  transport(
++    kind: 'ONBOARDING_VERIFICATION' | 'ACCOUNT_RECOVERY',
++  ): VerificationTransport {
++    return {
++      send: async (message: VerificationEmail) => {
++        await this.capture({
++          kind,
++          to: message.to,
++          subject: message.subject,
++          text: message.text,
++          url: message.url,
++        });
++      },
++    };
++  }
++
++  notificationTransport(): TestNotificationTransport {
++    return {
++      send: async (message) => {
++        await this.capture({
++          kind: 'NOTIFICATION',
++          to: message.to,
++          subject: message.subject,
++          text: message.text,
++          deduplicationKey: message.deduplicationKey,
++        });
++      },
++    };
++  }
++
++  async capture(input: {
++    kind: SandboxEmailKind;
++    to: string;
++    subject: string;
++    text: string;
++    url?: string;
++    deduplicationKey?: string;
++  }): Promise<SandboxCapturedEmail> {
++    if (this.config.appEnv === 'production' || !this.isEnabled()) {
++      throw new Error('SANDBOX_EMAIL_DISABLED');
++    }
++    const settings = this.config.staging!.emailSandbox;
++    const domain = extractRecipientDomain(input.to);
++    if (!domain || !isAllowedSandboxDomain(domain, settings.allowlist)) {
++      if (settings.logEvents) {
++        process.stdout.write(
++          JSON.stringify({
++            event: 'sandbox_email_rejected',
++            kind: input.kind,
++            reason: 'RECIPIENT_NOT_ALLOWLISTED',
++            recipientDomain: domain ?? 'invalid',
++          }) + '\n',
++        );
++      }
++      throw new Error('SANDBOX_RECIPIENT_NOT_ALLOWLISTED');
++    }
++
++    const record: SandboxCapturedEmail = {
++      id: randomUUID(),
++      kind: input.kind,
++      capturedAt: new Date().toISOString(),
++      to: input.to,
++      subject: input.subject,
++      text: input.text,
++      ...(input.url !== undefined ? { url: input.url } : {}),
++      ...(input.deduplicationKey !== undefined
++        ? { deduplicationKey: input.deduplicationKey }
++        : {}),
++    };
++
++    if (settings.mode === 'file') {
++      const dir = settings.dir;
++      if (!dir) throw new Error('SANDBOX_EMAIL_DIR_MISSING');
++      mkdirSync(dir, { recursive: true, mode: 0o700 });
++      const file = join(dir, 'sandbox-emails.jsonl');
++      appendFileSync(file, JSON.stringify(record) + '\n', {
++        encoding: 'utf8',
++        mode: 0o600,
++      });
++      chmodSync(file, 0o600);
++    }
++
++    this.captured.push(record);
++    while (this.captured.length > settings.maxMessages) {
++      this.captured.shift();
++    }
++
++    if (settings.logEvents) {
++      process.stdout.write(
++        JSON.stringify({
++          event: 'sandbox_email_captured',
++          id: record.id,
++          kind: record.kind,
++          mode: settings.mode,
++          recipientDomain: domain,
++          deduplicationKey: record.deduplicationKey ?? null,
++        }) + '\n',
++      );
++    }
++
++    return record;
++  }
++}
+diff --git a/apps/backend/test/s17-c2-staging-runtime.unit.test.cjs b/apps/backend/test/s17-c2-staging-runtime.unit.test.cjs
+new file mode 100644
+index 0000000..f5e40f1
+--- /dev/null
++++ b/apps/backend/test/s17-c2-staging-runtime.unit.test.cjs
+@@ -0,0 +1,447 @@
++const { test } = require('node:test');
++const assert = require('node:assert/strict');
++const { mkdtempSync, rmSync, statSync } = require('node:fs');
++const { tmpdir } = require('node:os');
++const { join } = require('node:path');
++const {
++  loadConfig,
++  assertConfigSafeForRuntime,
++  isAttendanceEnabled,
++  isNotificationDispatchEnabled,
++  isSandboxEmailEnabled,
++  isDeliveryWorkerEnabled,
++} = require('../dist/platform/config.js');
++const { SandboxEmailTransport } = require('../dist/platform/sandbox-email.js');
++const {
++  DeliveryWorkerService,
++} = require('../dist/platform/delivery-worker.service.js');
++
++const baseEnv = {
++  DATABASE_URL: 'postgresql://studio_api:local@127.0.0.1:5434/strength_studio?connection_limit=4',
++  AUTH_SIGNING_KEY: 'a1'.repeat(32),
++  DASHBOARD_ORIGIN: 'http://127.0.0.1:3001',
++};
++
++const deliveryKeyHex = 'b2'.repeat(32);
++
++function captureStdout(fn) {
++  const chunks = [];
++  const original = process.stdout.write.bind(process.stdout);
++  process.stdout.write = (chunk, ...rest) => {
++    chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
++    return true;
++  };
++  return Promise.resolve()
++    .then(fn)
++    .finally(() => {
++      process.stdout.write = original;
++    })
++    .then((result) => ({ result, output: chunks.join('') }));
++}
++
++test('default configuration keeps all staging workflows and workers closed', () => {
++  const cfg = loadConfig({ ...baseEnv });
++  assert.equal(cfg.appEnv, 'development');
++  assert.equal(isAttendanceEnabled(cfg), false);
++  assert.equal(isNotificationDispatchEnabled(cfg), false);
++  assert.equal(isSandboxEmailEnabled(cfg), false);
++  assert.equal(isDeliveryWorkerEnabled(cfg), false);
++});
++
++test('staging environment still requires explicit per-workflow opt-in', () => {
++  const cfg = loadConfig({ ...baseEnv, APP_ENV: 'staging' });
++  assert.equal(cfg.appEnv, 'staging');
++  assert.equal(isAttendanceEnabled(cfg), false);
++  assert.equal(isNotificationDispatchEnabled(cfg), false);
++  assert.equal(isSandboxEmailEnabled(cfg), false);
++  assert.equal(isDeliveryWorkerEnabled(cfg), false);
++});
++
++test('staging environment enables workflows and bounded worker only when explicitly configured', () => {
++  const cfg = loadConfig({
++    ...baseEnv,
++    APP_ENV: 'staging',
++    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
++    EMAIL_TRANSPORT: 'sandbox',
++    STAGING_ATTENDANCE_ENABLED: 'true',
++    STAGING_NOTIFICATIONS_ENABLED: 'true',
++    STAGING_EMAIL_SANDBOX_MODE: 'memory',
++    STAGING_WORKERS_ENABLED: 'true',
++    STAGING_WORKER_INTERVAL_MS: '250',
++    STAGING_WORKER_BATCH_SIZE: '15',
++    STAGING_WORKER_CONCURRENCY: '3',
++  });
++  assert.equal(cfg.appEnv, 'staging');
++  assert.equal(isAttendanceEnabled(cfg), true);
++  assert.equal(isNotificationDispatchEnabled(cfg), true);
++  assert.equal(isSandboxEmailEnabled(cfg), true);
++  assert.equal(isDeliveryWorkerEnabled(cfg), true);
++  assert.equal(cfg.staging.worker.intervalMs, 250);
++  assert.equal(cfg.staging.worker.batchSize, 15);
++  assert.equal(cfg.staging.worker.concurrency, 3);
++});
++
++test('production rejects every staging workflow, sandbox email, and test flag', () => {
++  const prodHttps = {
++    ...baseEnv,
++    NODE_ENV: 'production',
++    APP_ENV: 'production',
++    DASHBOARD_ORIGIN: 'https://studio.example',
++    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
++  };
++  assert.equal(loadConfig(prodHttps).appEnv, 'production');
++
++  assert.throws(
++    () => loadConfig({ ...baseEnv, NODE_ENV: 'production', APP_ENV: 'staging' }),
++    /NODE_ENV=production/,
++  );
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'production', DASHBOARD_ORIGIN: 'http://localhost:3001' }),
++    /DASHBOARD_ORIGIN/,
++  );
++  for (const overrides of [
++    { STAGING_ATTENDANCE_ENABLED: 'true' },
++    { STAGING_NOTIFICATIONS_ENABLED: 'true' },
++    { STAGING_EMAIL_SANDBOX_MODE: 'memory' },
++    { STAGING_EMAIL_SANDBOX_MODE: 'file', STAGING_EMAIL_SANDBOX_DIR: '/tmp/studio-prod-test' },
++    { STAGING_EMAIL_SANDBOX_DIR: '/tmp/studio-prod-test' },
++    { EMAIL_TRANSPORT: 'sandbox', STAGING_EMAIL_SANDBOX_MODE: 'memory' },
++    { STAGING_WORKERS_ENABLED: 'true' },
++  ]) {
++    assert.throws(
++      () => loadConfig({ ...prodHttps, ...overrides }),
++      /APP_ENV=staging/,
++      `Expected production to reject ${JSON.stringify(overrides)}`,
++    );
++  }
++
++  const prodConfig = loadConfig(prodHttps);
++  assert.throws(
++    () => assertConfigSafeForRuntime({ ...prodConfig, attendanceCaptureForTesting: true }),
++    /APP_ENV=production/,
++  );
++  assert.throws(
++    () => assertConfigSafeForRuntime({ ...prodConfig, notificationsForTesting: true }),
++    /APP_ENV=production/,
++  );
++  assert.throws(
++    () =>
++      assertConfigSafeForRuntime({
++        ...prodConfig,
++        staging: { ...prodConfig.staging, attendanceEnabled: true },
++      }),
++    /APP_ENV=production/,
++  );
++  assert.equal(
++    isAttendanceEnabled({ ...prodConfig, attendanceCaptureForTesting: true }),
++    false,
++  );
++  assert.equal(
++    isNotificationDispatchEnabled({ ...prodConfig, notificationsForTesting: true }),
++    false,
++  );
++});
++
++test('development and test environments reject staging flags and invalid config values', () => {
++  for (const appEnv of ['development', 'test']) {
++    assert.throws(
++      () => loadConfig({ ...baseEnv, APP_ENV: appEnv, STAGING_ATTENDANCE_ENABLED: 'true' }),
++      /APP_ENV=staging/,
++    );
++    assert.throws(
++      () => loadConfig({ ...baseEnv, APP_ENV: appEnv, STAGING_NOTIFICATIONS_ENABLED: 'true' }),
++      /APP_ENV=staging/,
++    );
++    assert.throws(
++      () => loadConfig({ ...baseEnv, APP_ENV: appEnv, STAGING_EMAIL_SANDBOX_MODE: 'memory' }),
++      /APP_ENV=staging/,
++    );
++    assert.throws(
++      () => loadConfig({ ...baseEnv, APP_ENV: appEnv, STAGING_WORKERS_ENABLED: 'true' }),
++      /APP_ENV=staging/,
++    );
++  }
++
++  assert.throws(() => loadConfig({ ...baseEnv, APP_ENV: 'canary' }), /APP_ENV/);
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_ATTENDANCE_ENABLED: 'yes' }),
++    /true or false/,
++  );
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', EMAIL_TRANSPORT: 'smtp' }),
++    /EMAIL_TRANSPORT/,
++  );
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', EMAIL_TRANSPORT: 'sandbox' }),
++    /STAGING_EMAIL_SANDBOX_MODE/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        EMAIL_TRANSPORT: 'disabled',
++        STAGING_EMAIL_SANDBOX_MODE: 'memory',
++      }),
++    /conflicts/,
++  );
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_EMAIL_SANDBOX_MODE: 'file' }),
++    /STAGING_EMAIL_SANDBOX_DIR/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_EMAIL_SANDBOX_MODE: 'file',
++        STAGING_EMAIL_SANDBOX_DIR: 'relative/path',
++      }),
++    /absolute/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_EMAIL_SANDBOX_MODE: 'file',
++        STAGING_EMAIL_SANDBOX_DIR: '/',
++      }),
++    /non-root/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_EMAIL_SANDBOX_MODE: 'memory',
++        STAGING_EMAIL_SANDBOX_DIR: '/tmp/unused',
++      }),
++    /requires STAGING_EMAIL_SANDBOX_MODE=file/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_EMAIL_SANDBOX_ALLOWLIST: '*.example',
++      }),
++    /invalid domain entry/,
++  );
++  assert.throws(
++    () => loadConfig({ ...baseEnv, APP_ENV: 'staging', STAGING_WORKERS_ENABLED: 'true' }),
++    /STAGING_WORKERS_ENABLED requires/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_NOTIFICATIONS_ENABLED: 'true',
++        STAGING_WORKERS_ENABLED: 'true',
++        STAGING_WORKER_INTERVAL_MS: '50',
++      }),
++    /STAGING_WORKER_INTERVAL_MS/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_NOTIFICATIONS_ENABLED: 'true',
++        STAGING_WORKERS_ENABLED: 'true',
++        STAGING_WORKER_BATCH_SIZE: '51',
++      }),
++    /STAGING_WORKER_BATCH_SIZE/,
++  );
++  assert.throws(
++    () =>
++      loadConfig({
++        ...baseEnv,
++        APP_ENV: 'staging',
++        STAGING_NOTIFICATIONS_ENABLED: 'true',
++        STAGING_WORKERS_ENABLED: 'true',
++        STAGING_WORKER_CONCURRENCY: '5',
++      }),
++    /STAGING_WORKER_CONCURRENCY/,
++  );
++});
++
++test('sandbox email transport captures safely in memory and file modes without logging secrets or delivering to real domains', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'studio-sandbox-mail-'));
++  try {
++    const cfg = loadConfig({
++      ...baseEnv,
++      APP_ENV: 'staging',
++      STAGING_EMAIL_SANDBOX_MODE: 'file',
++      STAGING_EMAIL_SANDBOX_DIR: dir,
++      STAGING_EMAIL_SANDBOX_MAX_MESSAGES: '2',
++    });
++    const transport = new SandboxEmailTransport(cfg);
++
++    const secretToken = 'very-secret-verification-token-998877';
++    const verifyUrl = `http://127.0.0.1:3001/verify-email#token=${secretToken}`;
++
++    const { output } = await captureStdout(async () => {
++      await transport.transport('ONBOARDING_VERIFICATION').send({
++        to: 'member@client.example',
++        url: verifyUrl,
++        subject: 'Verify email',
++        text: 'Single-use link',
++      });
++      await transport.transport('ACCOUNT_RECOVERY').send({
++        to: 'admin@staging.local',
++        url: 'http://127.0.0.1:3001/reset-password#token=recovery-secret-112233',
++        subject: 'Recover account',
++        text: 'Reset link',
++      });
++      await transport.notificationTransport().send({
++        deduplicationKey: 'job-123',
++        to: 'coach@demo.invalid',
++        subject: 'Schedule update',
++        text: 'Check schedule',
++      });
++    });
++
++    // Bounded in-memory ring holds only the latest 2 messages while file holds all 3
++    assert.equal(transport.messages().length, 2);
++    assert.equal(transport.messages()[0].kind, 'ACCOUNT_RECOVERY');
++    assert.equal(transport.messages()[1].kind, 'NOTIFICATION');
++
++    const persisted = transport.readPersistedMessages();
++    assert.equal(persisted.length, 3);
++    assert.equal(persisted[0].url, verifyUrl);
++    assert.equal(persisted[2].deduplicationKey, 'job-123');
++    const mode = statSync(transport.captureFilePath()).mode & 0o777;
++    assert.equal(mode, 0o600);
++
++    // Logs must never include verification/recovery tokens, URLs, full emails, or body text
++    assert.match(output, /sandbox_email_captured/);
++    for (const forbidden of [
++      secretToken,
++      'recovery-secret-112233',
++      'verify-email',
++      'reset-password',
++      'member@client.example',
++      'Single-use link',
++    ]) {
++      assert.equal(output.includes(forbidden), false, `Stdout leaked: ${forbidden}`);
++    }
++
++    // Real/external recipient domains are strictly refused
++    await assert.rejects(
++      () =>
++        transport.transport('ONBOARDING_VERIFICATION').send({
++          to: 'real.person@gmail.com',
++          url: verifyUrl,
++          subject: 'Blocked',
++          text: 'Blocked',
++        }),
++      /SANDBOX_RECIPIENT_NOT_ALLOWLISTED/,
++    );
++    await assert.rejects(
++      () =>
++        transport.transport('ONBOARDING_VERIFICATION').send({
++          to: 'spoof@example.attacker.org',
++          url: verifyUrl,
++          subject: 'Blocked',
++          text: 'Blocked',
++        }),
++      /SANDBOX_RECIPIENT_NOT_ALLOWLISTED/,
++    );
++
++    // Disabled / production transport refuses capture
++    const disabledTransport = new SandboxEmailTransport(loadConfig({ ...baseEnv }));
++    await assert.rejects(
++      () =>
++        disabledTransport.transport('ONBOARDING_VERIFICATION').send({
++          to: 'member@client.example',
++          url: verifyUrl,
++          subject: 'Blocked',
++          text: 'Blocked',
++        }),
++      /SANDBOX_EMAIL_DISABLED/,
++    );
++  } finally {
++    rmSync(dir, { recursive: true, force: true });
++  }
++});
++
++test('DeliveryWorkerService enforces bounds, non-overlapping ticks, redacted error handling, and graceful shutdown', async () => {
++  const cfg = loadConfig({
++    ...baseEnv,
++    APP_ENV: 'staging',
++    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
++    STAGING_NOTIFICATIONS_ENABLED: 'true',
++    STAGING_EMAIL_SANDBOX_MODE: 'memory',
++    STAGING_WORKERS_ENABLED: 'true',
++    STAGING_WORKER_INTERVAL_MS: '100',
++    STAGING_WORKER_BATCH_SIZE: '12',
++    STAGING_WORKER_CONCURRENCY: '3',
++  });
++
++  const calls = [];
++  let releaseTick;
++  const inTick = new Promise((resolve) => {
++    releaseTick = resolve;
++  });
++
++  const notifications = {
++    async dispatch(limit, transport, concurrency) {
++      calls.push({ subsystem: 'notifications', limit, hasTransport: !!transport, concurrency });
++      await inTick;
++      return { processed: 4 };
++    },
++  };
++  const onboarding = {
++    async dispatch(_transport, limit) {
++      calls.push({ subsystem: 'onboarding', limit });
++      throw new Error('smtp auth secret-provider-password-999');
++    },
++  };
++  const recovery = {
++    async dispatch(_transport, limit) {
++      calls.push({ subsystem: 'recovery', limit });
++      return 2;
++    },
++  };
++  const sandbox = new SandboxEmailTransport(cfg);
++  const worker = new DeliveryWorkerService(cfg, notifications, onboarding, recovery, sandbox);
++
++  const { result, output } = await captureStdout(async () => {
++    const first = worker.runOnce();
++    const overlapping = worker.runOnce();
++    releaseTick();
++    const [firstResult, overlappingResult] = await Promise.all([
++      first,
++      overlapping,
++    ]);
++    assert.deepEqual(overlappingResult, firstResult);
++    return firstResult;
++  });
++
++  assert.equal(worker.snapshot().ticks, 1);
++  assert.equal(result.notificationsProcessed, 4);
++  assert.equal(result.onboardingProcessed, 0);
++  assert.equal(result.recoveryProcessed, 2);
++  assert.equal(result.errors, 1);
++  assert.equal(calls.length, 3);
++  assert.deepEqual(calls[0], {
++    subsystem: 'notifications',
++    limit: 12,
++    hasTransport: true,
++    concurrency: 3,
++  });
++  assert.equal(calls[1].limit, 12);
++  assert.equal(calls[2].limit, 12);
++  assert.match(output, /delivery_worker_error/);
++  assert.match(output, /DISPATCH_FAILED/);
++  assert.equal(output.includes('secret-provider-password-999'), false);
++
++  // Graceful start and stop
++  worker.start();
++  assert.equal(worker.snapshot().running, true);
++  await worker.stop();
++  assert.equal(worker.snapshot().running, false);
++  assert.equal(worker.snapshot().stopping, true);
++});
+diff --git a/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs b/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
+new file mode 100644
+index 0000000..03ee5d1
+--- /dev/null
++++ b/apps/backend/test/s17-c2-staging-workflows.integration.test.cjs
+@@ -0,0 +1,794 @@
++const { before, after, afterEach, test } = require('node:test');
++const assert = require('node:assert/strict');
++const { randomBytes, randomUUID } = require('node:crypto');
++const { mkdtempSync, rmSync } = require('node:fs');
++const { tmpdir } = require('node:os');
++const { join } = require('node:path');
++const { PrismaClient } = require('@prisma/client');
++const { startApp } = require('../dist/app.js');
++const { loadConfig } = require('../dist/platform/config.js');
++const { Sessions } = require('../dist/identity/session.service.js');
++const { hashPassword } = require('../dist/identity/password.js');
++const { riyadhDate } = require('../dist/platform/riyadh-calendar.js');
++const { Notifications } = require('../dist/notifications/notification.service.js');
++const { SandboxEmailTransport } = require('../dist/platform/sandbox-email.js');
++const {
++  DeliveryWorkerService,
++} = require('../dist/platform/delivery-worker.service.js');
++
++const dbName = 'studio_s17_c2_test_' + randomBytes(6).toString('hex');
++const password = 'staging workflow passphrase';
++const deliveryKeyHex = randomBytes(32).toString('hex');
++
++let owner, db, urls, users, activeApp;
++let sessionSeq = 0;
++
++before(async () => {
++  const api = new URL(process.env.DATABASE_URL);
++  const migration = new URL(process.env.MIGRATION_DATABASE_URL);
++  for (const u of [api, migration]) {
++    assert(['127.0.0.1', 'localhost'].includes(u.hostname));
++    assert.equal(u.pathname, '/strength_studio');
++  }
++  assert.equal(api.host, migration.host);
++  assert.equal(api.username, 'studio_api');
++
++  const control = new URL(migration);
++  control.pathname = '/postgres';
++  owner = new PrismaClient({ datasourceUrl: control.href });
++  await owner.$executeRawUnsafe(
++    `CREATE DATABASE "${dbName}" TEMPLATE "strength_studio"`,
++  );
++  api.pathname = migration.pathname = '/' + dbName;
++  urls = { api, migration };
++  require('./migrate-clone.cjs')(api, migration);
++
++  db = new PrismaClient({ datasourceUrl: migration.href });
++  const passwordHash = await hashPassword(password);
++  users = {};
++  for (const role of ['ADMIN', 'COACH', 'COACH2', 'CLIENT']) {
++    const actualRole = role === 'COACH2' ? 'COACH' : role;
++    users[role] = await db.user.create({
++      data: {
++        role: actualRole,
++        accountState: 'ACTIVE',
++        emailVerifiedAt: new Date(),
++        passwordHash,
++        normalizedEmail: `${role.toLowerCase()}-${randomUUID()}@staging.example`,
++        ...(actualRole === 'CLIENT'
++          ? { client: { create: { displayName: 'Staging Client' } } }
++          : {}),
++        ...(actualRole === 'COACH'
++          ? { coach: { create: { displayName: role } } }
++          : {}),
++      },
++    });
++  }
++});
++
++afterEach(async () => {
++  if (activeApp) {
++    await activeApp.close();
++    activeApp = null;
++  }
++});
++
++after(async () => {
++  await db?.$disconnect();
++  if (owner) {
++    await owner.$executeRawUnsafe(`DROP DATABASE "${dbName}" WITH (FORCE)`);
++  }
++  await owner?.$disconnect();
++});
++
++function stagingEnv(extra = {}) {
++  return {
++    ...process.env,
++    NODE_ENV: 'test',
++    APP_ENV: 'staging',
++    DATABASE_URL: urls.api.href,
++    DASHBOARD_ORIGIN: 'http://127.0.0.1:3001',
++    ONBOARDING_DELIVERY_KEY: deliveryKeyHex,
++    EMAIL_TRANSPORT: 'sandbox',
++    STAGING_ATTENDANCE_ENABLED: 'true',
++    STAGING_NOTIFICATIONS_ENABLED: 'true',
++    STAGING_EMAIL_SANDBOX_MODE: 'memory',
++    STAGING_WORKERS_ENABLED: 'true',
++    STAGING_WORKER_INTERVAL_MS: '100',
++    STAGING_WORKER_BATCH_SIZE: '25',
++    STAGING_WORKER_CONCURRENCY: '2',
++    ...extra,
++  };
++}
++
++async function boot(env) {
++  const cfg = { ...loadConfig(env), host: '127.0.0.1', port: 0 };
++  activeApp = await startApp(cfg);
++  const base = (await activeApp.getUrl()) + '/api/v1';
++  const sessions = activeApp.get(Sessions);
++  const tokens = {};
++  for (const [role, user] of Object.entries(users)) {
++    tokens[role] = (
++      await sessions.login(user.normalizedEmail, password)
++    ).accessToken;
++  }
++  return { app: activeApp, base, tokens };
++}
++
++async function req(base, path, { method, body, token, key } = {}) {
++  const actualMethod = method ?? (body === undefined ? 'GET' : 'POST');
++  const response = await fetch(base + path, {
++    method: actualMethod,
++    headers: {
++      ...(token ? { Authorization: 'Bearer ' + token } : {}),
++      ...(body === undefined
++        ? {}
++        : {
++            'Content-Type': 'application/json',
++            ...(key ? { 'Idempotency-Key': key } : {}),
++          }),
++    },
++    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
++  });
++  return {
++    status: response.status,
++    body: response.status === 204 ? null : await response.json(),
++  };
++}
++
++async function ok(expected, base, path, options) {
++  const result = await req(base, path, options);
++  assert.equal(result.status, expected, JSON.stringify(result));
++  return result.body;
++}
++
++const tokenFromLink = (link) =>
++  new URLSearchParams(new URL(link).hash.slice(1)).get('token');
++
++async function waitFor(predicate, timeoutMs = 4000) {
++  const deadline = Date.now() + timeoutMs;
++  while (Date.now() < deadline) {
++    const value = await predicate();
++    if (value) return value;
++    await new Promise((resolve) => setTimeout(resolve, 40));
++  }
++  return null;
++}
++
++async function createAttendanceFixture(base, adminToken) {
++  const type = await db.sessionType.create({
++    data: {
++      code: randomUUID().toUpperCase(),
++      name: 'Staging Strength Session',
++      mode: 'GROUP',
++    },
++  });
++  const offer = await db.package.create({
++    data: { code: randomUUID().toUpperCase() },
++  });
++  const version = await db.packageVersion.create({
++    data: {
++      packageId: offer.id,
++      version: 1,
++      name: 'Staging Session Pack',
++      description: 'Staging integration package',
++      price: '0.00',
++      kind: 'SESSION',
++      validityDays: 30,
++      sessionAllowance: 2,
++      eligibility: { create: { sessionTypeId: type.id } },
++    },
++  });
++  await db.packageVersion.update({
++    where: { id: version.id },
++    data: { publishedAt: new Date(Date.now() - 86400_000) },
++  });
++  const [{ terms }] =
++    await db.$queryRaw`SELECT purchase_terms_for_version(${version.id}::uuid) AS terms`;
++  const purchase = await db.purchase.create({
++    data: {
++      clientId: users.CLIENT.id,
++      packageVersionId: version.id,
++      type: 'COMPLIMENTARY',
++      acceptedById: users.ADMIN.id,
++      acceptedAt: new Date(Date.now() - 86400_000),
++      terms,
++      acceptance: {
++        create: {
++          agreementMethod: 'VERBAL_AGREEMENT',
++          agreementEvidence: 'Staging fixture',
++          purpose: 'Staging integration verification',
++        },
++      },
++    },
++  });
++  await ok(200, base, `/purchases/${purchase.id}/activate-membership`, {
++    token: adminToken,
++    key: randomUUID(),
++    body: {
++      override: true,
++      overrideReason: 'Staging attendance integration fixture',
++    },
++  });
++  const membership = await db.membership.findUniqueOrThrow({
++    where: { purchaseId: purchase.id },
++  });
++  const slot = ++sessionSeq;
++  const futureStart = new Date(Date.now() + slot * 3600_000);
++  const session = await db.scheduledSession.create({
++    data: {
++      sessionTypeId: type.id,
++      coachId: users.COACH.id,
++      startsAt: futureStart,
++      endsAt: new Date(futureStart.valueOf() + 1800_000),
++      capacity: 4,
++      bufferMinutes: 0,
++    },
++  });
++  const booking = await ok(201, base, '/bookings', {
++    token: adminToken,
++    key: randomUUID(),
++    body: {
++      clientId: users.CLIENT.id,
++      membershipId: membership.id,
++      scheduledSessionId: session.id,
++    },
++  });
++  await ok(204, base, `/bookings/${booking.bookingId}/approve`, {
++    token: adminToken,
++    key: randomUUID(),
++    body: {},
++  });
++  // Backdate membership activation and session start so attendance capture and eligibility windows align
++  const activatedAt = new Date(Date.now() - 5 * 86400_000);
++  await db.membership.update({
++    where: { id: membership.id },
++    data: {
++      activatedAt,
++      validFrom: new Date(riyadhDate(activatedAt) + 'T00:00:00Z'),
++    },
++  });
++  const startedAt = new Date(Date.now() - slot * 3600_000);
++  await db.scheduledSession.update({
++    where: { id: session.id },
++    data: {
++      startsAt: startedAt,
++      endsAt: new Date(startedAt.valueOf() + 1800_000),
++    },
++  });
++  return { membership, session, bookingId: booking.bookingId };
++}
++
++test('default startup keeps attendance and notification workflows safely closed', async () => {
++  const { app, base, tokens } = await boot({
++    ...process.env,
++    NODE_ENV: 'test',
++    APP_ENV: 'development',
++    DATABASE_URL: urls.api.href,
++    DASHBOARD_ORIGIN: 'http://127.0.0.1:3001',
++    EMAIL_TRANSPORT: 'disabled',
++    STAGING_ATTENDANCE_ENABLED: 'false',
++    STAGING_NOTIFICATIONS_ENABLED: 'false',
++    STAGING_EMAIL_SANDBOX_MODE: 'disabled',
++    STAGING_WORKERS_ENABLED: 'false',
++  });
++
++  const readiness = await ok(200, base, '/operations/readiness', {
++    token: tokens.ADMIN,
++  });
++  assert.equal(readiness.attendanceCapture, 'CLOSED');
++  assert.equal(readiness.notificationDispatch, 'PAUSED');
++  assert.equal(readiness.externalEmail, 'PAUSED');
++  assert.equal(readiness.deployment, 'NOT_AUTHORIZED');
++
++  const { session, bookingId } = await createAttendanceFixture(
++    base,
++    tokens.ADMIN,
++  );
++  const submitAttempt = await req(
++    base,
++    `/attendance/sessions/${session.id}/submit`,
++    {
++      token: tokens.COACH,
++      key: randomUUID(),
++      body: {
++        expectedScheduleRevision: session.revision,
++        entries: [
++          { bookingId, expectedRevision: 0, outcome: 'ATTENDED' },
++        ],
++      },
++    },
++  );
++  assert.equal(submitAttempt.status, 409);
++  assert.equal(submitAttempt.body.code, 'WORKFLOW_NOT_ENABLED');
++
++  await assert.rejects(
++    () => app.get(Notifications).dispatch(),
++    (err) => err.getResponse().code === 'NOTIFICATION_DELIVERY_PAUSED',
++  );
++  assert.equal(app.get(DeliveryWorkerService).snapshot().running, false);
++});
++
++test('staging runtime enables onboarding invite, self-registration, email verification, and account recovery via sandbox worker', async () => {
++  const mailDir = mkdtempSync(join(tmpdir(), 'studio-s17-c2-mail-'));
++  const stdoutChunks = [];
++  const origWrite = process.stdout.write.bind(process.stdout);
++  process.stdout.write = (chunk) => {
++    stdoutChunks.push(
++      typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'),
++    );
++    return true;
++  };
++
++  try {
++    const { app, base, tokens } = await boot(
++      stagingEnv({
++        STAGING_EMAIL_SANDBOX_MODE: 'file',
++        STAGING_EMAIL_SANDBOX_DIR: mailDir,
++      }),
++    );
++    const sandbox = app.get(SandboxEmailTransport);
++    const worker = app.get(DeliveryWorkerService);
++    assert.equal(worker.snapshot().running, true);
++
++    const readiness = await ok(200, base, '/operations/readiness', {
++      token: tokens.ADMIN,
++    });
++    assert.equal(readiness.attendanceCapture, 'STAGING_ENABLED');
++    assert.equal(readiness.notificationDispatch, 'STAGING_ENABLED');
++    assert.equal(readiness.externalEmail, 'SANDBOX_ONLY');
++    assert.equal(readiness.deployment, 'NOT_AUTHORIZED');
++
++    // 1) Invited client onboarding -> background worker delivers verification email to sandbox
++    const invitedEmail = `invited-${randomUUID()}@staging.example`;
++    const invite = await ok(201, base, '/users/invite', {
++      token: tokens.ADMIN,
++      key: randomUUID(),
++      body: { email: invitedEmail, displayName: 'Invited Staging Client' },
++    });
++    assert.equal(invite.linkAvailable, true);
++    await ok(202, base, '/auth/accept-invitation', {
++      body: { token: tokenFromLink(invite.setupLink) },
++    });
++
++    const verificationEmail = await waitFor(() =>
++      sandbox
++        .messages()
++        .find(
++          (m) =>
++            m.kind === 'ONBOARDING_VERIFICATION' && m.to === invitedEmail,
++        ),
++    );
++    assert(verificationEmail, 'Expected background worker to deliver verification email');
++    const verifyToken = tokenFromLink(verificationEmail.url);
++    assert(verifyToken);
++
++    const verified = await ok(200, base, '/auth/verify-email', {
++      body: { token: verifyToken },
++    });
++    await ok(204, base, '/auth/setup-password', {
++      body: { token: verified.token, password },
++    });
++
++    const firstLogin = await ok(200, base, '/auth/login', {
++      body: { email: invitedEmail, password },
++    });
++    assert(firstLogin.accessToken);
++    await ok(200, base, '/me', { token: firstLogin.accessToken });
++
++    // 2) Account recovery -> background worker delivers recovery email, reset revokes old sessions, reuse rejected
++    await ok(202, base, '/auth/request-password-reset', {
++      body: { email: invitedEmail },
++    });
++    const recoveryEmail = await waitFor(() =>
++      sandbox
++        .messages()
++        .find((m) => m.kind === 'ACCOUNT_RECOVERY' && m.to === invitedEmail),
++    );
++    assert(recoveryEmail, 'Expected background worker to deliver recovery email');
++    const recoveryToken = tokenFromLink(recoveryEmail.url);
++    assert(recoveryToken);
++
++    const newPassword = 'new staging passphrase 2026';
++    await ok(204, base, '/auth/reset-password', {
++      body: { token: recoveryToken, password: newPassword },
++    });
++    // Old session revoked
++    assert.equal(
++      (await req(base, '/me', { token: firstLogin.accessToken })).status,
++      401,
++    );
++    // Token reuse rejected
++    assert.equal(
++      (
++        await req(base, '/auth/reset-password', {
++          body: { token: recoveryToken, password: 'another passphrase 2026' },
++        })
++      ).status,
++      400,
++    );
++    // Login with new password succeeds
++    const recoveredLogin = await ok(200, base, '/auth/login', {
++      body: { email: invitedEmail, password: newPassword },
++    });
++    assert(recoveredLogin.accessToken);
++
++    // 3) Self-registration flow with registration policy enabled
++    const policy = await ok(200, base, '/studio-settings/onboarding', {
++      token: tokens.ADMIN,
++    });
++    await ok(200, base, '/studio-settings/onboarding', {
++      method: 'PUT',
++      token: tokens.ADMIN,
++      key: randomUUID(),
++      body: {
++        expectedPolicyId: policy.policyId,
++        registrationEnabled: true,
++        reason: 'Enable staging self-registration verification',
++      },
++    });
++    const selfEmail = `selfreg-${randomUUID()}@staging.example`;
++    await ok(202, base, '/auth/register', {
++      body: { email: selfEmail, displayName: 'Self Registered Client' },
++    });
++    const selfEmailMsg = await waitFor(() =>
++      sandbox
++        .messages()
++        .find((m) => m.kind === 'ONBOARDING_VERIFICATION' && m.to === selfEmail),
++    );
++    assert(selfEmailMsg, 'Expected sandbox verification email for self-registration');
++    const selfVerifyToken = tokenFromLink(selfEmailMsg.url);
++    const selfVerified = await ok(200, base, '/auth/verify-email', {
++      body: { token: selfVerifyToken },
++    });
++    await ok(204, base, '/auth/setup-password', {
++      body: { token: selfVerified.token, password },
++    });
++    const selfLogin = await ok(200, base, '/auth/login', {
++      body: { email: selfEmail, password },
++    });
++    assert(selfLogin.accessToken);
++
++    // File sink persisted all 3 sandbox emails
++    assert.equal(sandbox.readPersistedMessages().length, 3);
++
++    // Zero raw tokens or recovery URLs leaked to stdout
++    const combinedLogs = stdoutChunks.join('');
++    for (const secret of [verifyToken, recoveryToken, selfVerifyToken, invitedEmail, selfEmail]) {
++      assert.equal(
++        combinedLogs.includes(secret),
++        false,
++        `Staging logs must never contain secret/PII: ${secret}`,
++      );
++    }
++
++    // Graceful shutdown stops worker cleanly
++    await app.close();
++    activeApp = null;
++    assert.equal(worker.snapshot().running, false);
++    assert.equal(worker.snapshot().stopping, true);
++  } finally {
++    process.stdout.write = origWrite;
++    rmSync(mailDir, { recursive: true, force: true });
++  }
++});
++
++test('staging attendance E2E enforces role separation, atomic entitlement deduction, and dispatches inbox + sandbox email notifications', async () => {
++  const { app, base, tokens } = await boot(stagingEnv());
++  const sandbox = app.get(SandboxEmailTransport);
++
++  // Client opts into email notifications; Coach keeps default emailEnabled=false
++  const clientPrefs = await ok(200, base, '/notifications/preferences', {
++    token: tokens.CLIENT,
++  });
++  assert.equal(clientPrefs.emailDelivery, 'SANDBOX');
++  await ok(204, base, '/notifications/preferences', {
++    token: tokens.CLIENT,
++    key: randomUUID(),
++    body: { locale: 'en', emailEnabled: true },
++  });
++
++  const { membership, session, bookingId } = await createAttendanceFixture(
++    base,
++    tokens.ADMIN,
++  );
++
++  // Unassigned coach cannot submit
++  assert.equal(
++    (
++      await req(base, `/attendance/sessions/${session.id}/submit`, {
++        token: tokens.COACH2,
++        key: randomUUID(),
++        body: {
++          expectedScheduleRevision: session.revision,
++          entries: [{ bookingId, expectedRevision: 0, outcome: 'ATTENDED' }],
++        },
++      })
++    ).status,
++    404,
++  );
++
++  // Assigned coach submits attendance (idempotent with same key)
++  const submitKey = randomUUID();
++  const submitBody = {
++    expectedScheduleRevision: session.revision,
++    entries: [{ bookingId, expectedRevision: 0, outcome: 'ATTENDED' }],
++  };
++  await ok(204, base, `/attendance/sessions/${session.id}/submit`, {
++    token: tokens.COACH,
++    key: submitKey,
++    body: submitBody,
++  });
++  await ok(204, base, `/attendance/sessions/${session.id}/submit`, {
++    token: tokens.COACH,
++    key: submitKey,
++    body: submitBody,
++  });
++
++  // Coach cannot verify or return
++  assert.equal(
++    (
++      await req(
++        base,
++        `/attendance/sessions/${session.id}/participants/${bookingId}/verify`,
++        {
++          token: tokens.COACH,
++          key: randomUUID(),
++          body: {
++            expectedScheduleRevision: session.revision,
++            expectedRevision: 1,
++            membershipId: membership.id,
++          },
++        },
++      )
++    ).status,
++    403,
++  );
++
++  // Entitlement NOT deducted before Admin verification
++  const balanceBefore = await ok(
++    200,
++    base,
++    `/entitlements/memberships/${membership.id}`,
++    { token: tokens.ADMIN },
++  );
++  assert.equal(balanceBefore.usableSessions, 2);
++
++  // Admin returns revision -> Coach gets COACH_RETURN in-app notification
++  await ok(
++    204,
++    base,
++    `/attendance/sessions/${session.id}/participants/${bookingId}/return`,
++    {
++      token: tokens.ADMIN,
++      key: randomUUID(),
++      body: {
++        expectedScheduleRevision: session.revision,
++        expectedRevision: 1,
++        reason: 'Please confirm late check-in before verification',
++      },
++    },
++  );
++
++  const coachInbox = await waitFor(async () => {
++    const inbox = await ok(200, base, '/notifications', {
++      token: tokens.COACH,
++    });
++    return inbox.items.find((item) => item.category === 'COACH_RETURN');
++  });
++  assert(coachInbox, 'Expected worker to deliver COACH_RETURN inbox notification');
++
++  // Coach reads return decision and reaffirms revision -> revision 2
++  const history = await ok(
++    200,
++    base,
++    `/attendance/sessions/${session.id}/participants/${bookingId}`,
++    { token: tokens.COACH },
++  );
++  const reviewedReturnId = history.items[0]?.reviewDecision?.id;
++  assert(reviewedReturnId, 'Expected return decision ID in participant history');
++
++  await ok(
++    204,
++    base,
++    `/attendance/sessions/${session.id}/participants/${bookingId}/reaffirm`,
++    {
++      token: tokens.COACH,
++      key: randomUUID(),
++      body: {
++        expectedScheduleRevision: session.revision,
++        expectedRevision: 1,
++        reviewedReturnId,
++        outcome: 'ATTENDED',
++      },
++    },
++  );
++
++  // Admin verifies revision 2 (idempotent with same key) -> atomic entitlement deduction
++  const verifyKey = randomUUID();
++  const verifyBody = {
++    expectedScheduleRevision: session.revision,
++    expectedRevision: 2,
++    membershipId: membership.id,
++  };
++  await ok(
++    204,
++    base,
++    `/attendance/sessions/${session.id}/participants/${bookingId}/verify`,
++    { token: tokens.ADMIN, key: verifyKey, body: verifyBody },
++  );
++  await ok(
++    204,
++    base,
++    `/attendance/sessions/${session.id}/participants/${bookingId}/verify`,
++    { token: tokens.ADMIN, key: verifyKey, body: verifyBody },
++  );
++
++  // Duplicate verify with new key fails (already verified / stale)
++  assert.equal(
++    (
++      await req(
++        base,
++        `/attendance/sessions/${session.id}/participants/${bookingId}/verify`,
++        { token: tokens.ADMIN, key: randomUUID(), body: verifyBody },
++      )
++    ).status,
++    409,
++  );
++
++  const balanceAfter = await ok(
++    200,
++    base,
++    `/entitlements/memberships/${membership.id}`,
++    { token: tokens.ADMIN },
++  );
++  assert.equal(balanceAfter.usableSessions, 1);
++
++  // Client receives both in-app notification and sandbox email notification
++  const clientInbox = await waitFor(async () => {
++    const inbox = await ok(200, base, '/notifications', {
++      token: tokens.CLIENT,
++    });
++    return inbox.items.find((item) => item.category === 'ATTENDANCE');
++  });
++  assert(clientInbox, 'Expected ATTENDANCE notification in client inbox');
++
++  const clientEmail = await waitFor(() =>
++    sandbox
++      .messages()
++      .find(
++        (m) =>
++          m.kind === 'NOTIFICATION' &&
++          m.to === users.CLIENT.normalizedEmail,
++      ),
++  );
++  assert(clientEmail, 'Expected sandbox email notification for opted-in client');
++  assert(clientEmail.deduplicationKey);
++  assert.equal(
++    sandbox.messages().some((m) => m.to === users.COACH.normalizedEmail),
++    false,
++    'Opted-out coach must not receive sandbox email notifications',
++  );
++});
++
++test('notification worker enforces batch bounds, concurrency, backoff, terminal failure, replay, and idempotency', async () => {
++  // Boot with worker disabled so test drives exact batch sizes and retry steps deterministically
++  const { app, base, tokens } = await boot(
++    stagingEnv({ STAGING_WORKERS_ENABLED: 'false' }),
++  );
++  const notifications = app.get(Notifications);
++  const sandbox = app.get(SandboxEmailTransport);
++
++  await ok(204, base, '/notifications/preferences', {
++    token: tokens.CLIENT,
++    key: randomUUID(),
++    body: { locale: 'en', emailEnabled: true },
++  });
++
++  // Drain any outbox rows left by earlier tests in this shared clone
++  await notifications.dispatch(100, undefined, 2);
++  sandbox.clear();
++
++  async function enqueueOutbox(recipientId, category, channel, state = 'PENDING') {
++    const audit = await db.auditLog.create({
++      data: {
++        actorId: users.ADMIN.id,
++        action: 'CATALOG_CREATED',
++        targetType: 'PACKAGE',
++        targetId: randomUUID(),
++        requestId: randomUUID(),
++        redactedDetails: {},
++      },
++    });
++    return db.notificationOutbox.create({
++      data: {
++        auditId: audit.id,
++        recipientId,
++        category,
++        resourceId: randomUUID(),
++        channel,
++        state,
++      },
++    });
++  }
++
++  // 1) Bounded batching + concurrency + zero duplicates across parallel worker invocations
++  const batchJobs = [];
++  for (let i = 0; i < 8; i++) {
++    batchJobs.push(await enqueueOutbox(users.CLIENT.id, 'MEMBERSHIP', 'IN_APP'));
++  }
++  const firstBatch = await notifications.dispatch(3, undefined, 2);
++  assert.equal(firstBatch.processed, 3);
++  const parallel = await Promise.all([
++    notifications.dispatch(3, undefined, 2),
++    notifications.dispatch(3, undefined, 2),
++  ]);
++  assert.equal(parallel[0].processed + parallel[1].processed, 5);
++  for (const job of batchJobs) {
++    assert.equal(
++      await db.notificationInbox.count({ where: { id: job.id } }),
++      1,
++    );
++  }
++
++  // 2) Provider failure -> exponential backoff -> terminal FAILED after 8 attempts -> Admin replay recovers in sandbox
++  const failingEmail = await enqueueOutbox(
++    users.CLIENT.id,
++    'BOOKING',
++    'EMAIL',
++    'PAUSED',
++  );
++  for (let attempt = 1; attempt <= 8; attempt++) {
++    const claimed = await notifications.claim();
++    assert.equal(claimed.id, failingEmail.id);
++    await notifications.complete(claimed, {
++      send: async () => {
++        throw new Error('provider-secret-token-never-store');
++      },
++    });
++    const current = await db.notificationOutbox.findUniqueOrThrow({
++      where: { id: failingEmail.id },
++    });
++    assert.equal(current.attempts, attempt);
++    assert.equal(
++      JSON.stringify(current).includes('provider-secret-token-never-store'),
++      false,
++    );
++    if (attempt < 8) {
++      assert.equal(current.state, 'PENDING');
++      assert.equal(current.failureCode, 'TRANSPORT_FAILED');
++      assert(current.availableAt > new Date());
++      await db.notificationOutbox.update({
++        where: { id: failingEmail.id },
++        data: { availableAt: new Date(0) },
++      });
++    } else {
++      assert.equal(current.state, 'FAILED');
++      assert.equal(current.failureCode, 'RETRY_EXHAUSTED');
++    }
++  }
++
++  // Admin can inspect failures and replay failed EMAIL job in staging sandbox mode
++  const failures = await ok(200, base, '/notifications/failures', {
++    token: tokens.ADMIN,
++  });
++  assert.equal(failures.dispatchEnabled, true);
++  assert.equal(failures.emailDelivery, 'SANDBOX');
++  assert(failures.items.some((item) => item.id === failingEmail.id));
++
++  await ok(204, base, `/notifications/${failingEmail.id}/replay`, {
++    token: tokens.ADMIN,
++    key: randomUUID(),
++    body: { reason: 'Sandbox transport recovered for staging verification' },
++  });
++  await notifications.dispatch(10, undefined, 2);
++  const recovered = await db.notificationOutbox.findUniqueOrThrow({
++    where: { id: failingEmail.id },
++  });
++  assert.equal(recovered.state, 'DELIVERED');
++  assert(
++    sandbox
++      .messages()
++      .some((m) => m.deduplicationKey === failingEmail.id),
++  );
++});
+-- 
+2.43.0
+

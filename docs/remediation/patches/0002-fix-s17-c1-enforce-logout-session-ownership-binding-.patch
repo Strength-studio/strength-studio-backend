@@ -1,0 +1,570 @@
+From 4dacb31cc681ab054ff095513c2f8448c629a5b3 Mon Sep 17 00:00:00 2001
+From: kraken15th <ahmedkarrar79@gmail.com>
+Date: Tue, 1 Dec 2026 14:02:54 +0200
+Subject: [PATCH 2/3] fix(s17-c1): enforce logout session ownership binding and
+ harden async credential fencing
+
+---
+ .../src/identity/identity.controller.ts       |  8 +-
+ apps/backend/src/identity/session.service.ts  |  9 ++-
+ .../test/client-booking.integration.test.cjs  | 23 +++++-
+ .../test/s17-c1-contract-auth.unit.test.cjs   | 48 ++++++++---
+ apps/mobile/lib/api.dart                      | 16 ++--
+ apps/mobile/test/api_test.dart                | 79 +++++++++++++++++++
+ docs/remediation/S17-C1-REMEDIATION-REPORT.md | 78 +++++++-----------
+ docs/remediation/S17-REMEDIATION-ROADMAP.md   | 10 +--
+ docs/remediation/S17-REMEDIATION-TRACKER.md   | 34 ++++----
+ 9 files changed, 214 insertions(+), 91 deletions(-)
+
+diff --git a/apps/backend/src/identity/identity.controller.ts b/apps/backend/src/identity/identity.controller.ts
+index 5575448..bf91bc1 100644
+--- a/apps/backend/src/identity/identity.controller.ts
++++ b/apps/backend/src/identity/identity.controller.ts
+@@ -35,11 +35,17 @@ export class AuthController {
+   @Throttle({ default: { limit: 20, ttl: 60_000 } })
+   async logout(@Body() dto: LogoutDto, @Req() req: StudioRequest) {
+     if (req.headers.authorization) {
++      // Cryptographically verify Bearer signature/claims even when expired; forged/malformed
++      // Authorization headers are rejected immediately and never fall back to refreshToken.
++      const verified = this.sessions.parseAccess(req.headers.authorization, { ignoreExpiration: true });
+       try {
+         return await this.sessions.logout(this.sessions.parseAccess(req.headers.authorization), req.requestId);
+       } catch (error) {
+         if (dto?.refreshToken && error instanceof HttpException && error.getStatus() === 401) {
+-          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId);
++          return this.sessions.logoutWithRefresh(dto.refreshToken, req.requestId, {
++            userId: verified.userId,
++            sessionId: verified.sessionId,
++          });
+         }
+         throw error;
+       }
+diff --git a/apps/backend/src/identity/session.service.ts b/apps/backend/src/identity/session.service.ts
+index 43de9c7..5f67bac 100644
+--- a/apps/backend/src/identity/session.service.ts
++++ b/apps/backend/src/identity/session.service.ts
+@@ -87,11 +87,11 @@ export class Sessions {
+     this.jwt = new JwtService({ secret: config.signingKey });
+   }
+ 
+-  parseAccess(header?: string): AccessContext {
++  parseAccess(header?: string, options?: { ignoreExpiration?: boolean }): AccessContext {
+     if (!header?.startsWith('Bearer ')) throw unauthorized();
+     try {
+       const claims = this.jwt.verify<{ sub: string; sid: string; exp: number }>(header.slice(7), {
+-        algorithms: ['HS256'], issuer, audience,
++        algorithms: ['HS256'], issuer, audience, ignoreExpiration: options?.ignoreExpiration === true,
+       });
+       if (!uuid.test(claims.sub) || !uuid.test(claims.sid) || !Number.isInteger(claims.exp)) throw unauthorized();
+       return { userId: claims.sub, sessionId: claims.sid, expiresAt: claims.exp * 1000 };
+@@ -169,8 +169,11 @@ export class Sessions {
+     this.events.revoke(access.userId, access.sessionId);
+   }
+ 
+-  async logoutWithRefresh(value: string, requestId: string) {
++  async logoutWithRefresh(value: string, requestId: string, expected?: { userId: string; sessionId: string }) {
+     const candidate = await this.tokenCandidate(value, TokenPurpose.REFRESH);
++    if (expected && (candidate.userId !== expected.userId || candidate.sessionId !== expected.sessionId)) {
++      throw unauthorized();
++    }
+     await this.db.command(async tx => {
+       await lockIdentity(tx, candidate.userId, candidate.sessionId, { exclusiveSession: true });
+       const token = await tx.authToken.findUnique({ where: { id: candidate.id } });
+diff --git a/apps/backend/test/client-booking.integration.test.cjs b/apps/backend/test/client-booking.integration.test.cjs
+index 75fba74..e5c7da3 100644
+--- a/apps/backend/test/client-booking.integration.test.cjs
++++ b/apps/backend/test/client-booking.integration.test.cjs
+@@ -247,13 +247,34 @@ test('S17-C1 F-01: client-workflows/sessions accepts 6-digit microseconds, milli
+   assert.equal((await req(`${own}/sessions?from=${encodeURIComponent(bad)}&until=${encodeURIComponent(endIso)}`,undefined,'CLIENT')).status,400);
+  }
+ });
+-test('S17-C1 F-05: logout with expired access JWT and valid refreshToken revokes the server session and blocks reuse',async()=>{
++test('S17-C1 F-05: logout with expired access JWT enforces ownership binding and revokes matching server session',async()=>{
+  const { JwtService }=require('@nestjs/jwt');
+  const cfg=loadConfig({ ...process.env, DATABASE_URL: urls.api.href });
+  const pair=await app.get(Sessions).login(users.CLIENT.normalizedEmail,password);
++ const otherPair=await app.get(Sessions).login(users.OTHER.normalizedEmail,password);
+  const jwt=new JwtService({ secret: cfg.signingKey });
+  const decoded=jwt.decode(pair.accessToken);
++ const otherDecoded=jwt.decode(otherPair.accessToken);
+  const expiredAccess=jwt.sign({ sid: decoded.sid },{ subject: decoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
++ const otherExpiredAccess=jwt.sign({ sid: otherDecoded.sid },{ subject: otherDecoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
++ const forgedAccess=new JwtService({ secret: randomBytes(32) }).sign({ sid: decoded.sid },{ subject: decoded.sub, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -60 });
++ // Forged Bearer + valid refreshToken must fail 401 without revoking session
++ const forgedRes=await fetch(base+'/auth/logout',{
++  method:'POST',
++  headers:{ Authorization: 'Bearer '+forgedAccess, 'Content-Type': 'application/json' },
++  body: JSON.stringify({ refreshToken: pair.refreshToken }),
++ });
++ assert.equal(forgedRes.status,401);
++ assert.equal((await db.authSession.findUniqueOrThrow({ where: { id: decoded.sid } })).revokedAt,null);
++ // Cross-user expired Bearer + CLIENT refreshToken must fail 401 without revoking CLIENT session
++ const mismatchRes=await fetch(base+'/auth/logout',{
++  method:'POST',
++  headers:{ Authorization: 'Bearer '+otherExpiredAccess, 'Content-Type': 'application/json' },
++  body: JSON.stringify({ refreshToken: pair.refreshToken }),
++ });
++ assert.equal(mismatchRes.status,401);
++ assert.equal((await db.authSession.findUniqueOrThrow({ where: { id: decoded.sid } })).revokedAt,null);
++ // Matching expired Bearer + same-session refreshToken revokes with 204
+  const logoutRes=await fetch(base+'/auth/logout',{
+   method:'POST',
+   headers:{ Authorization: 'Bearer '+expiredAccess, 'Content-Type': 'application/json' },
+diff --git a/apps/backend/test/s17-c1-contract-auth.unit.test.cjs b/apps/backend/test/s17-c1-contract-auth.unit.test.cjs
+index bd53fae..27b9c2b 100644
+--- a/apps/backend/test/s17-c1-contract-auth.unit.test.cjs
++++ b/apps/backend/test/s17-c1-contract-auth.unit.test.cjs
+@@ -97,25 +97,28 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is
+   let refreshMode = 'ok';
+   let accessMode = 'ok';
+   const sessionsStub = {
+-    parseAccess: (header) => realParser.parseAccess(header),
++    parseAccess: (header, options) => realParser.parseAccess(header, options),
+     logout: async (access, requestId) => {
+       calls.push(['access', access.sessionId, requestId]);
+       if (accessMode === '401') throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
+       if (accessMode === '503') throw new HttpException({ code: 'DATABASE_UNAVAILABLE' }, 503);
+     },
+-    logoutWithRefresh: async (token, requestId) => {
+-      calls.push(['refresh', token, requestId]);
++    logoutWithRefresh: async (token, requestId, expected) => {
++      calls.push(['refresh', token, requestId, expected ?? null]);
++      if (expected && (expected.userId !== userId || expected.sessionId !== sessionId)) {
++        throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
++      }
+       if (refreshMode === '401') throw new HttpException({ code: 'UNAUTHENTICATED' }, 401);
+     },
+   };
+   const controller = new AuthController(sessionsStub);
+ 
+-  // 1. Expired access JWT + valid refreshToken -> falls back to logoutWithRefresh (204)
++  // 1. Expired access JWT + matching valid refreshToken -> falls back with cryptographic ownership binding
+   await controller.logout(
+     { refreshToken },
+     { headers: { authorization: 'Bearer ' + expiredJwt }, requestId: 'req-1' },
+   );
+-  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-1']);
++  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-1', { userId, sessionId }]);
+ 
+   // 2. Valid access JWT -> revokes via access without falling back
+   await controller.logout(
+@@ -124,7 +127,7 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is
+   );
+   assert.deepEqual(calls.pop(), ['access', sessionId, 'req-2']);
+ 
+-  // 3. Valid JWT that fails 401 at DB check (clock skew) + refreshToken -> falls back to refreshToken
++  // 3. Valid JWT that fails 401 at DB check (clock skew) + matching refreshToken -> falls back with ownership binding
+   accessMode = '401';
+   await controller.logout(
+     { refreshToken },
+@@ -132,7 +135,7 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is
+   );
+   assert.deepEqual(calls.slice(-2), [
+     ['access', sessionId, 'req-3'],
+-    ['refresh', refreshToken, 'req-3'],
++    ['refresh', refreshToken, 'req-3', { userId, sessionId }],
+   ]);
+   accessMode = 'ok';
+ 
+@@ -167,13 +170,40 @@ test('F-05: AuthController.logout falls back to refreshToken when access JWT is
+   );
+   refreshMode = 'ok';
+ 
+-  // 7. No Authorization header + valid refreshToken -> logoutWithRefresh
++  // 7. No Authorization header + valid refreshToken -> logoutWithRefresh without expected binding
+   await controller.logout({ refreshToken }, { headers: {}, requestId: 'req-7' });
+-  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-7']);
++  assert.deepEqual(calls.pop(), ['refresh', refreshToken, 'req-7', null]);
+ 
+   // 8. Neither credential -> 401
+   await assert.rejects(
+     controller.logout({}, { headers: {}, requestId: 'req-8' }),
+     (err) => err instanceof HttpException && err.getStatus() === 401,
+   );
++
++  // 9. Forged / wrong-signature Bearer + valid refreshToken -> rejected 401 immediately, NO fallback
++  const wrongKeyJwt = new JwtService({ secret: randomBytes(32) }).sign(
++    { sid: sessionId },
++    { subject: userId, issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -10 },
++  );
++  const callsBeforeForged = calls.length;
++  for (const badAuth of ['Bearer ' + wrongKeyJwt, 'Bearer not-a-jwt', 'Basic dXNlcjpwYXNz']) {
++    await assert.rejects(
++      controller.logout({ refreshToken }, { headers: { authorization: badAuth }, requestId: 'req-9' }),
++      (err) => err instanceof HttpException && err.getStatus() === 401,
++    );
++  }
++  assert.equal(calls.length, callsBeforeForged);
++
++  // 10. Cross-session / cross-user expired Bearer + another session's refreshToken -> rejected 401
++  const otherSessionJwt = jwt.sign(
++    { sid: randomUUID() },
++    { subject: randomUUID(), issuer: 'strength-studio', audience: 'strength-studio-api', algorithm: 'HS256', expiresIn: -10 },
++  );
++  await assert.rejects(
++    controller.logout(
++      { refreshToken },
++      { headers: { authorization: 'Bearer ' + otherSessionJwt }, requestId: 'req-10' },
++    ),
++    (err) => err instanceof HttpException && err.getStatus() === 401,
++  );
+ });
+diff --git a/apps/mobile/lib/api.dart b/apps/mobile/lib/api.dart
+index 2cbbc97..2c377ff 100644
+--- a/apps/mobile/lib/api.dart
++++ b/apps/mobile/lib/api.dart
+@@ -171,7 +171,9 @@ class StudioApi extends ChangeNotifier {
+     }
+     if (epoch != _epoch) {
+       try {
+-        await credentials.delete();
++        if (await credentials.read() == refresh) {
++          await credentials.delete();
++        }
+       } catch (_) {}
+       await _revokePair(pair);
+       throw const ApiFailure('SESSION_EXPIRED');
+@@ -227,14 +229,15 @@ class StudioApi extends ChangeNotifier {
+       method: 'POST',
+       body: jsonEncode({'email': email.trim(), 'password': password}),
+     );
+-    if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
+     if (r.statusCode != 200) {
++      if (epoch != _epoch) throw const ApiFailure('SESSION_EXPIRED');
+       if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+       if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
+         throw const ApiFailure('SERVER_UNAVAILABLE');
+       }
+       throw const ApiFailure('SIGN_IN_DENIED');
+     }
++    // Always route 200 responses through _accept() so a stale login revokes its minted pair.
+     await _accept(Map<String, dynamic>.from(decode(r)), epoch);
+     try {
+       await _loadActor(epoch);
+@@ -264,8 +267,9 @@ class StudioApi extends ChangeNotifier {
+     if (signedIn) return;
+     final epoch = _epoch;
+     try {
+-      _refresh = await credentials.read();
+-      if (epoch != _epoch || _refresh == null) return;
++      final stored = await credentials.read();
++      if (epoch != _epoch || stored == null) return;
++      _refresh = stored;
+       await _rotate();
+       await _loadActor(epoch);
+     } catch (_) {
+@@ -342,7 +346,9 @@ class StudioApi extends ChangeNotifier {
+       await _clear(reason: 'SESSION_EXPIRED');
+       throw const ApiFailure('SESSION_EXPIRED');
+     }
+-    if (r.statusCode >= 500 || (r.statusCode >= 300 && r.statusCode < 400)) {
++    if (r.statusCode < 200 ||
++        r.statusCode >= 500 ||
++        (r.statusCode >= 300 && r.statusCode < 400)) {
+       throw const ApiFailure('SERVER_UNAVAILABLE');
+     }
+     if (r.statusCode == 429) throw const ApiFailure('RATE_LIMITED');
+diff --git a/apps/mobile/test/api_test.dart b/apps/mobile/test/api_test.dart
+index 5ff495e..dbb8204 100644
+--- a/apps/mobile/test/api_test.dart
++++ b/apps/mobile/test/api_test.dart
+@@ -469,4 +469,83 @@ void main() {
+       throwsA(predicate((e) => e.toString() == 'SERVER_UNAVAILABLE')),
+     );
+   });
++  test('F-19: concurrent logout during login revokes the late minted token pair without leaking a server session', () async {
++    final store = MemoryCredentials();
++    final loginStarted = Completer<void>();
++    final loginResponse = Completer<http.Response>();
++    final revoked = <String>[];
++    final api = apiFor(store, (r) {
++      if (r.url.path.endsWith('auth/login')) {
++        loginStarted.complete();
++        return loginResponse.future;
++      }
++      if (r.url.path.endsWith('auth/logout')) {
++        revoked.add(r.body);
++        return http.Response('', 204);
++      }
++      return jsonResponse(actor);
++    });
++    final pendingLogin = api.login('e', 'p');
++    final assertion = expectLater(
++      pendingLogin,
++      throwsA(predicate((e) => e.toString() == 'SESSION_EXPIRED')),
++    );
++    await loginStarted.future;
++    await api.logout();
++    loginResponse.complete(jsonResponse(pair('late')));
++    await assertion;
++    expect(store.value, null);
++    expect(api.signedIn, false);
++    expect(revoked.any((b) => b.contains('refreshlate')), true);
++  });
++  test('F-19: slow restore read completing after explicit login does not overwrite newer account refresh token', () async {
++    final readStarted = Completer<void>();
++    final readCompleter = Completer<String?>();
++    final baseStore = MemoryCredentials();
++    final slowStore = _SlowReadCredentials(
++      baseStore,
++      readStarted: readStarted,
++      readCompleter: readCompleter,
++    );
++    final api = StudioApi(
++      base: Uri.parse('https://studio.example.invalid/api/v1/'),
++      credentials: slowStore,
++      client: MockClient((r) async {
++        if (r.url.path.endsWith('auth/login')) return jsonResponse(pair('B'));
++        if (r.url.path.endsWith('/me')) return jsonResponse({...actor, 'id': 'userB'});
++        if (r.url.path.endsWith('auth/logout')) return http.Response('', 204);
++        return jsonResponse({});
++      }),
++    );
++    final restoring = api.restore();
++    await readStarted.future;
++    await api.login('b', 'p');
++    readCompleter.complete('staleRefreshA');
++    await restoring;
++    expect(baseStore.value, 'refreshB');
++    expect(api.actor?['id'], 'userB');
++    expect(api.signedIn, true);
++  });
++}
++
++class _SlowReadCredentials implements Credentials {
++  _SlowReadCredentials(
++    this.inner, {
++    required this.readStarted,
++    required this.readCompleter,
++  });
++  final MemoryCredentials inner;
++  final Completer<void> readStarted;
++  final Completer<String?> readCompleter;
++  @override
++  Future<String?> read() {
++    if (!readStarted.isCompleted) readStarted.complete();
++    return readCompleter.future;
++  }
++
++  @override
++  Future<void> write(String value) => inner.write(value);
++
++  @override
++  Future<void> delete() => inner.delete();
+ }
+diff --git a/docs/remediation/S17-C1-REMEDIATION-REPORT.md b/docs/remediation/S17-C1-REMEDIATION-REPORT.md
+index f928114..5763456 100644
+--- a/docs/remediation/S17-C1-REMEDIATION-REPORT.md
++++ b/docs/remediation/S17-C1-REMEDIATION-REPORT.md
+@@ -1,10 +1,9 @@
+ # S17-C1 Remediation Report — Mobile/Backend Contract & Authentication Reliability
+ 
+-**Slice:** `S17-C1`  
+-**Findings Addressed:** `F-01` (BLOCKER), `F-05` (HIGH), Partial `F-19` (MEDIUM — authentication/session reliability)  
+-**Base Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af`  
+-**Branch:** `codex/s17-c1-mobile-contract-auth`  
+-**Verdict:** **PARTIAL** *(Implementation and backend unit/build/OpenAPI/dashboard validation complete; live PostgreSQL 17 integration test execution and Flutter SDK `analyze`/`test` execution are BLOCKED in this sandbox host and must run on a PG17 + Flutter host before marking F-01/F-05/auth-F-19 `VERIFIED`.)*
++- **Slice:** `S17-C1`
++- **Findings Addressed:** `F-01` (BLOCKER), `F-05` (HIGH), Partial `F-19` (MEDIUM — authentication/session reliability)
++- **Base Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af` (PR #12 `codex/m5-s17a-effect-advisory-20261201`)
++- **Branch:** `codex/s17-c1-mobile-contract-auth`
+ 
+ ---
+ 
+@@ -24,59 +23,38 @@
+ 
+ ---
+ 
+-## 2. Fixes Implemented
++## 2. Fixes Implemented (Initial C1 + Focused Review Corrections C1-R1..R4)
+ 
++### Initial S17-C1 Fixes
+ - **Backend `apps/backend/src/scheduling/scheduling.dto.ts`:** Exported `offsetInstant` and widened fractional seconds from `(?:\.\d{1,3})?` to `(?:\.\d{1,6})?` (matching PostgreSQL `timestamptz(6)` and RFC 3339 microsecond timestamps) while keeping strict `@IsISO8601({ strict: true, strictSeparator: true })`, `T` separator, explicit `Z` or `±HH:MM` offset, and rejecting >6 fractional digits and invalid calendar dates.
+-- **Backend `apps/backend/src/identity/identity.controller.ts`:** Updated `AuthController.logout()` so a `401` from an expired/invalid Bearer JWT falls back to `sessions.logoutWithRefresh(dto.refreshToken, req.requestId)` when `dto.refreshToken` is supplied, while preserving non-401 error propagation (e.g. `503`) and strict `401` on invalid/revoked/missing credentials.
+-- **Mobile `apps/mobile/lib/api.dart`:**
+-  - Added canonical `formatApiInstant(DateTime value)` producing UTC millisecond ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`, zero microseconds).
+-  - Updated `logout()` to prefer `refreshToken` (with Bearer fallback on 401 when both exist), preserve truthful `logoutUnconfirmed` without sending spurious HTTP requests on repeated logout, and always wipe local memory & secure storage first.
++- **Mobile `apps/mobile/lib/api.dart`, `client.dart`, `client_views.dart`, `coach.dart`:**
++  - Added canonical `formatApiInstant(DateTime value)` producing UTC millisecond ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`, zero microseconds) and applied it to all `from`/`until` API queries.
++  - Updated `logout()` to prefer `refreshToken` (with Bearer fallback on 401 when both exist), preserve truthful `logoutUnconfirmed` without sending spurious HTTP requests on repeated logout, and wipe local memory & secure storage first.
+   - Added `_refreshEpoch` and cleared `_refreshFlight = null` in `_clear()` and `login()`, preventing cross-account/cross-epoch flight sharing.
+   - Added `_rollbackSession(epoch)` and `_revokeCredentials()` so any post-login `/me` failure clears all in-memory & stored credentials and revokes the server session; also revokes/clears any previous session on direct account switch via `login()`.
+-  - Set `followRedirects = false` and `maxRedirects = 0` in `_send()`, and rejected `3xx` redirects as `SERVER_UNAVAILABLE` in `_request()` and `login()` (plus mapping login `5xx` to `SERVER_UNAVAILABLE`).
+-- **Mobile `apps/mobile/lib/client.dart`, `client_views.dart`, `coach.dart`:** Switched all `from`/`until` API query serializations to `formatApiInstant(...)`.
++  - Set `followRedirects = false` and `maxRedirects = 0` in `_send()`, rejected `<200`, `3xx`, and `>=500` responses as `SERVER_UNAVAILABLE` in `_request()` and `login()`.
++
++### Focused Review Corrections (C1-R1 – C1-R4)
++- **C1-R1 (Cryptographic Session Ownership on Expired-JWT Logout Fallback — `session.service.ts` + `identity.controller.ts`):**
++  - Added `options?: { ignoreExpiration?: boolean }` to `Sessions.parseAccess()` and optional `expected?: { userId: string; sessionId: string }` to `Sessions.logoutWithRefresh()`.
++  - When `Authorization` is present on `POST /auth/logout`, `AuthController.logout()` first verifies cryptographic HS256 signature, issuer, audience, and UUID claims (forged/malformed headers fail `401` immediately with zero fallback) and binds any expired-JWT fallback strictly to `{ userId: verified.userId, sessionId: verified.sessionId }` so a cross-user or cross-session `refreshToken` is rejected `401`.
++- **C1-R2 (Async Credential Fencing in `apps/mobile/lib/api.dart`):**
++  - `restore()` reads `credentials.read()` into a local variable and checks `epoch != _epoch` before assigning `_refresh`, preventing a slow restore from overwriting a newer account's `_refresh`.
++  - `_accept()` checks `await credentials.read() == refresh` before deleting stale credentials when `epoch != _epoch`, preventing a stale login/refresh from deleting a newer account's refresh token.
++  - `login()` routes all `200` responses through `_accept()` even when `epoch != _epoch` so a concurrent `logout()` during `POST auth/login` revokes the newly minted server session instead of leaking it.
++- **C1-R3 (Regression Tests):** Added forged-Bearer & cross-session expired-Bearer logout tests (unit + integration) and concurrent login-logout & slow-restore race tests (`api_test.dart`).
++- **C1-R4 (Hygiene & Tracker):** Removed trailing markdown whitespace (`git diff --check` clean) and updated tracker statuses to distinguish `IMPLEMENTED`, `UNIT-TESTED`, `INTEGRATION-TESTED`, `VERIFIED`, and `BLOCKED`.
+ 
+ ---
+ 
+ ## 3. Regression Tests Added
+ 
+ - **Backend Unit (`apps/backend/test/s17-c1-contract-auth.unit.test.cjs` — NEW):**
+-  - Real NestJS `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` against `ScheduleWindowDto`: 6 fractional digits, real `formatApiInstant` `.mmmZ`, no fractional seconds, 1–2 fractional digits, UTC `Z`, `+03:00`, `-05:00`, year boundary (`2026-12-31T23:59:59.999999Z`), leap-day boundary (`2028-02-29T23:59:59.999999+03:00`), and 10 invalid/extra-field rejection cases.
+-  - Real `AuthController.logout` + `JwtService` signed expired JWT fallback: 8 scenarios (expired JWT + valid refresh, valid JWT, clock-skew 401 fallback, 503 non-swallowing, expired JWT without refresh, already-revoked refresh, refresh-only, no credentials).
++  - Real NestJS `ValidationPipe` against `ScheduleWindowDto` (6-digit microseconds, `formatApiInstant` `.mmmZ`, no fractional, 1–2 fractional digits, UTC `Z`, `+03:00`, `-05:00`, year & leap-day boundaries, 10 invalid/extra-field rejections).
++  - Real `AuthController.logout` + `JwtService` signed JWT fallback (10 scenarios incl. forged signature rejection and cross-session mismatch rejection).
+ - **Backend Integration (`apps/backend/test/client-booking.integration.test.cjs`):**
+-  - Live HTTP `GET /api/v1/client-workflows/sessions` verifying 6-digit microseconds, milliseconds, no-fractional, `+03:00`, `-05:00`, and 5 invalid timestamps.
+-  - Live HTTP `POST /api/v1/auth/logout` with signed expired HS256 JWT + valid `refreshToken` verifying `204`, DB `revokedAt != null`, `401` on subsequent `/auth/refresh`, and `401` on repeated `/auth/logout`.
+-- **Mobile Tests (`apps/mobile/test/api_test.dart`, `client_experience_test.dart`):**
+-  - `formatApiInstant` precision, UTC conversion, and leap/year boundary tests.
+-  - `logout()` expired-access revocation via `refreshToken`, already-revoked session handling, and repeated logout no-op behavior.
+-  - Post-login `/me` failure credential wipe & server revocation.
+-  - Account switch mid-refresh `_refreshFlight` isolation test.
+-  - `followRedirects == false` / `maxRedirects == 0` and `302`/`307` rejection tests.
+-  - `ClientFixture` now enforces strict backend `offsetInstant` regex on `client-workflows/sessions` (no mock bypass).
+-
+----
+-
+-## 4. Validation Matrix
+-
+-| Validation | Result | Command | Evidence |
+-|---|---|---|---|
+-| Prisma validate & generate | **PASS** | `prisma validate && prisma generate` | Valid schema (58 models / 18 enums); Prisma Client `6.19.3` generated |
+-| Backend TypeScript build | **PASS** | `tsc -p tsconfig.json` | Exit 0, zero errors |
+-| Backend unit tests (S17-C1 + existing runnable) | **PASS** | `node --test test/{membership-activation,membership-lifecycle,onboarding,security,s17-c1-contract-auth}.unit.test.cjs` | **18 passed, 0 failed, 0 skipped** (includes 3/3 new S17-C1 suites) |
+-| Backend `effect-advisory` unit test | **BLOCKED** | `node --test test/effect-advisory.unit.test.cjs` | Sandbox copied `effect@3.21.0` from `487872d`; `pnpm`/network unavailable |
+-| Backend integration syntax | **PASS** | `node --check test/client-booking.integration.test.cjs` | Exit 0 |
+-| Backend integration execution | **BLOCKED** | `pnpm test:integration` | PostgreSQL 17 / Docker absent in sandbox |
+-| OpenAPI drift check | **PASS** | `node dist/openapi.js && git diff --exit-code -- packages/api-contract/openapi.json` | Exit 0, zero contract drift (142 ops) |
+-| Dashboard typecheck & build | **PASS** | `tsc --noEmit && NEXT_TELEMETRY_DISABLED=1 next build` | Exit 0, 29 routes compiled cleanly |
+-| Flutter `analyze` & `flutter test` | **BLOCKED** | `flutter analyze && flutter test` | Flutter/Dart SDK absent in sandbox |
+-| Whitespace / diff hygiene | **PASS** | `git diff --check` | Exit 0 |
+-
+----
+-
+-## 5. Remaining Risks & Reviewer Verification
+-
+-- **Must execute on a PG17 + Flutter + pnpm host (or CI):**
+-  1. `pnpm install --frozen-lockfile && pnpm verify` (runs all 19 backend unit tests incl. `effect-advisory` + all 232+ backend integration tests incl. the 2 new S17-C1 live HTTP tests).
+-  2. `cd apps/mobile && flutter pub get --enforce-lockfile && flutter analyze && flutter test` (runs all 74+ Flutter tests incl. the 6 new S17-C1 tests + strict `ClientFixture` contract enforcement).
+-- **Zero migration impact:** No SQL migrations or Prisma schema changes in S17-C1.
+-- **Zero unrelated business-rule changes:** Booking, financial, attendance, and permission policies are untouched.
++  - Live HTTP `GET /api/v1/client-workflows/sessions` timestamp matrix.
++  - Live HTTP `POST /api/v1/auth/logout` testing forged Bearer (401, session kept), cross-user expired Bearer + CLIENT refresh (401, session kept), matching expired Bearer + same-session refresh (204, revoked), and post-revocation refresh/logout refusal (401).
++- **Mobile (`apps/mobile/test/api_test.dart`, `client_experience_test.dart`):**
++  - 8 new unit tests covering `formatApiInstant`, expired-access logout revocation, already-revoked & repeated logout, post-login `/me` rollback, mid-refresh account-switch `_refreshFlight` isolation, `followRedirects: false` & `3xx` rejection, concurrent logout during login revocation, and slow `restore()` fencing.
++  - `ClientFixture` enforces strict backend `offsetInstant` regex on `client-workflows/sessions`.
+diff --git a/docs/remediation/S17-REMEDIATION-ROADMAP.md b/docs/remediation/S17-REMEDIATION-ROADMAP.md
+index 54585ad..d089d39 100644
+--- a/docs/remediation/S17-REMEDIATION-ROADMAP.md
++++ b/docs/remediation/S17-REMEDIATION-ROADMAP.md
+@@ -1,8 +1,8 @@
+ # Strength Studio — S17 Remediation Roadmap
+ 
+-**Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af`  
+-**Authoritative Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`  
+-**Tracker:** `docs/remediation/S17-REMEDIATION-TRACKER.md`  
++- **Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af`
++- **Authoritative Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`
++- **Tracker:** `docs/remediation/S17-REMEDIATION-TRACKER.md`
+ 
+ ---
+ 
+@@ -10,10 +10,10 @@
+ 
+ | Order | Slice | Priority | Findings Covered | Core Objective | Hard Dependencies | Gate Impact |
+ |---|---|---|---|---|---|---|
+-| 1 | **S17-C1** | **P0 (Staging Blocker)** | `F-01`, `F-05`, Auth `F-19` | Fix Mobile-Backend timestamp contract (`ScheduleWindowDto` + `formatApiInstant`), expired-JWT mobile logout revocation, `_refreshFlight` epoch cleanup, post-login `/me` rollback, and `followRedirects: false`. | None | Unblocks live Mobile <-> Backend contract & session security |
++| 1 | **S17-C1** | **P0 (Staging Blocker)** | `F-01`, `F-05`, Auth `F-19` | Fix Mobile-Backend timestamp contract (`ScheduleWindowDto` + `formatApiInstant`), expired-JWT mobile logout revocation with cryptographic session-ownership binding, `_refreshEpoch` cleanup, post-login `/me` rollback, async credential fencing, and `followRedirects: false`. | None | Unblocks live Mobile <-> Backend contract & session security |
+ | 2 | **S17-C2** | **P0 (Staging Blocker)** | `F-02` | Explicit staging-safe runtime workflow toggles (keeping safe prod defaults), bounded notification/delivery worker loop with clean shutdown, and allowlisted sandbox SMTP adapter. | `S17-C1` | Unblocks staging onboarding, recovery, attendance & inbox E2E |
+ | 3 | **S17-C3** | **P0 (Staging Blocker)** | `F-03`, Partial `F-15`, `F-20.5`, `F-20.9` | Non-prod idempotent staging bootstrap, Express `trust proxy` + BFF per-actor rate-limit isolation, startup fail-fast config validation, Dashboard `next.config` security headers, BFF method cleanup, Nginx/systemd/Docker templates, and staging-safe backup script. | `S17-C2` | Unblocks safe isolated staging deployment |
+-| 4 | **S17-C4** | **P0 (Staging Gate)** | `F-04` | Integrated candidate qualification across stacked PRs #8–#11 + S17-A + S17-C1..C3 with zero-skip live PG17 migrations, 230+ backend, 76+ Dashboard Chrome, 68+ Flutter, OpenAPI, audit, and encrypted restore rehearsal. | `S17-C1`..`S17-C3`, PG17/Flutter/Chrome host, PR review | **M6 Isolated Staging Gate** |
++| 4 | **S17-C4** | **P0 (Staging Gate)** | `F-04` | Integrated candidate qualification across stacked PRs #8–#12 + S17-C1..C3 with zero-skip live PG17 migrations, 230+ backend, 76+ Dashboard Chrome, 68+ Flutter, OpenAPI, audit, and encrypted restore rehearsal. | `S17-C1`..`S17-C3`, PG17/Flutter/Chrome CI/host, PR review | **M6 Isolated Staging Gate** |
+ | 5 | **S17-D1** | **P1 (Pre-Beta)** | `F-06`, `F-07`, `F-14`, `F-18` | Coherent Booking -> Attendance -> Entitlement -> Membership lifecycle integrity (block post-verify cancel, prevent stranded queues, historical verification eligibility, commitment-aware adjustments, `ACTIVE` client check, target session validation, orphaned change cleanup, `SCHEDULED` termination). | `S17-C4`, **O-09** owner approval for `F-07`/`F-14` | Pre-Beta Domain Integrity |
+ | 6 | **S17-D2** | **P1 (Pre-Beta)** | `F-08`, `F-09`, `F-11`, `F-20.1` | Remove exclusive `FOR UPDATE` from read-only finance GETs, restore `RefundResolution.state` in BFF, reconcile `FinanceService.detail()` settlement lines, and implement approved package renewal cardinality. | `S17-C4`, **O-17/KH-07** owner approval for `F-11` | Pre-Beta Financial Integrity |
+ | 7 | **S17-D3** | **P1 (Pre-Beta)** | `F-10`, `F-12`, `F-17`, `F-20.10` | Unblock delegated Staff `payment.record` & `payment.correction.request` navigation in Dashboard, reject 11 phantom Staff grants, enforce `X-Studio-Actor` on legacy BFF writes, revoke prior session on account switch, and add Staff/Coach password recovery. | `S17-C4`, **O-02** owner approval for `F-12` | Pre-Beta Access & RBAC Integrity |
+diff --git a/docs/remediation/S17-REMEDIATION-TRACKER.md b/docs/remediation/S17-REMEDIATION-TRACKER.md
+index a8f1bac..50bb868 100644
+--- a/docs/remediation/S17-REMEDIATION-TRACKER.md
++++ b/docs/remediation/S17-REMEDIATION-TRACKER.md
+@@ -1,9 +1,11 @@
+ # Strength Studio — S17 Remediation Tracker (F-01 through F-21)
+ 
+-**Program:** S17-B Defect Remediation & Release Readiness Program  
+-**Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af` (`codex/m5-s17a-effect-advisory-20261201`)  
+-**Source Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`  
+-**Last Updated:** 1 December 2026  
++- **Program:** S17-B Defect Remediation & Release Readiness Program
++- **Baseline Candidate SHA:** `fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af` (`codex/m5-s17a-effect-advisory-20261201`)
++- **Source Qualification Report:** `docs/qualification/M5-S17-B-INTEGRATION-QUALIFICATION.md`
++- **Last Updated:** 1 December 2026
++
++**Status Vocabulary:** `NOT INVESTIGATED` | `CONFIRMED` | `OWNER DECISION REQUIRED` | `IMPLEMENTED` | `UNIT-TESTED` | `INTEGRATION-TESTED` | `VERIFIED` | `BLOCKED` | `NOT REPRODUCIBLE`
+ 
+ **Current Gate States (Authoritative — Do Not Silently Change):**
+ - **Staging Readiness (M6 Gate):** `NO-GO`
+@@ -17,11 +19,11 @@
+ 
+ | Finding | Severity | Confirmed? | Root Cause | Remediation Slice | Status | Files | Tests | Evidence | Remaining Risk |
+ |---|---|---|---|---|---|---|---|---|---|
+-| **F-01** | BLOCKER | Confirmed | Client Mobile sends 6-digit microsecond ISO-8601 timestamps from `DateTime.now().toUtc().toIso8601String()` (`client.dart:32,357`, `client_views.dart:447,515`) while Backend `ScheduleWindowDto` (`scheduling.dto.ts:6`) rejects >3 fractional digits with HTTP 400. | **S17-C1** | TESTED | `apps/backend/src/scheduling/scheduling.dto.ts`, `apps/mobile/lib/api.dart`, `client.dart`, `client_views.dart`, `coach.dart` | `s17-c1-contract-auth.unit.test.cjs`, `client-booking.integration.test.cjs`, `api_test.dart`, `client_experience_test.dart` | Real NestJS `ValidationPipe` unit tests PASS (2/2 suites); backend/dashboard builds & OpenAPI PASS | Live PG17 integration + Flutter `analyze`/`test` BLOCKED in sandbox (required for VERIFIED) |
++| **F-01** | BLOCKER | Confirmed | Client Mobile sends 6-digit microsecond ISO-8601 timestamps from `DateTime.now().toUtc().toIso8601String()` (`client.dart:32,357`, `client_views.dart:447,515`) while Backend `ScheduleWindowDto` (`scheduling.dto.ts:6`) rejects >3 fractional digits with HTTP 400. | **S17-C1** | UNIT-TESTED | `apps/backend/src/scheduling/scheduling.dto.ts`, `apps/mobile/lib/api.dart`, `client.dart`, `client_views.dart`, `coach.dart` | `s17-c1-contract-auth.unit.test.cjs`, `client-booking.integration.test.cjs`, `api_test.dart`, `client_experience_test.dart` | Real NestJS `ValidationPipe` unit tests PASS (2/2); backend/dashboard builds & OpenAPI PASS; awaiting hosted CI PG17 + Flutter run | Pending CI `verify` (PG17) & `mobile` (Flutter) pass before marking `VERIFIED` |
+ | **F-02** | BLOCKER | Confirmed | `loadConfig()` (`config.ts:4-15,43-44`) never enables `attendanceCaptureForTesting` or `notificationsForTesting`, and no background dispatcher or sandbox SMTP adapter is wired for `Notifications`, `OnboardingDeliveryService`, or `RecoveryDeliveryService`. | **S17-C2** | CONFIRMED | `apps/backend/src/platform/config.ts`, `attendance/`, `notifications/`, `onboarding/delivery.service.ts`, `accounts/recovery-delivery.service.ts` | None yet | Confirmed in S17-B & `/api/v1/operations/readiness` | Blocks staging end-to-end onboarding, attendance & notifications |
+ | **F-03** | BLOCKER | Confirmed | `local-seed.ts:5-9` refuses non-dev/non-loopback DBs; `app.ts:75,128` omits `trust proxy` and throttles all Dashboard BFF users in one IP bucket; `DASHBOARD_ORIGIN`/`ONBOARDING_DELIVERY_KEY` fail late (503); zero deployment/Nginx/systemd packaging assets exist. | **S17-C3** | CONFIRMED | `apps/backend/src/local-seed.ts`, `app.ts`, `platform/config.ts`, `apps/dashboard/next.config.*`, `infra/` | None yet | Confirmed in S17-B code inspection | Blocks staging deployment, bootstrap & multi-user QA |
+-| **F-04** | BLOCKER | Confirmed | Stacked milestone PRs (#8 M1, #9 M2, #10 M3, #11 M4, S17-A) remain unmerged (`main` at `1fb9c22`); live PG17 migrations, 230 backend integration tests, 76 Dashboard Chrome tests, 68 Flutter tests, and encrypted restore rehearsal blocked in sandbox host. | **S17-C4** | BLOCKED | Repository-wide, `.github/workflows/foundation.yml` | Blocked on PG17/Docker/Flutter/Chrome | S17-B Phase 2 command matrix | Staging gate remains NO-GO until zero-skip live matrix passes |
+-| **F-05** | HIGH | Confirmed | `StudioApi.logout()` (`api.dart:335-359`) omits `refreshToken` whenever `_access != null`; `AuthController.logout` (`identity.controller.ts:36-41`) parses expired 300s Bearer first and throws 401 without falling back to `refreshToken`, leaving 7-day server session active. | **S17-C1** | TESTED | `apps/backend/src/identity/identity.controller.ts`, `apps/mobile/lib/api.dart` | `s17-c1-contract-auth.unit.test.cjs`, `client-booking.integration.test.cjs`, `api_test.dart` | Real `AuthController`/`JwtService` unit test PASS (8 scenarios); backend build PASS | Live PG17 integration + Flutter `test` BLOCKED in sandbox (required for VERIFIED) |
++| **F-04** | BLOCKER | Confirmed | Stacked milestone PRs (#8 M1, #9 M2, #10 M3, #11 M4, #12 S17-A) remain unmerged (`main` at `1fb9c22`); integrated live PG17 migrations, backend integration, Dashboard Chrome, Flutter, and encrypted restore rehearsal must pass on the final staging candidate SHA. | **S17-C4** | BLOCKED | Repository-wide, `.github/workflows/foundation.yml` | Pending C1–C3 completion + full live CI | S17-B Phase 2 command matrix | Staging gate remains NO-GO until zero-skip live matrix passes |
++| **F-05** | HIGH | Confirmed | `StudioApi.logout()` (`api.dart:335-359`) omitted `refreshToken` whenever `_access != null`; `AuthController.logout` (`identity.controller.ts:36-41`) threw 401 on expired 300s Bearer without falling back to `refreshToken`, leaving 7-day server session active. | **S17-C1** | UNIT-TESTED | `apps/backend/src/identity/identity.controller.ts`, `session.service.ts`, `apps/mobile/lib/api.dart` | `s17-c1-contract-auth.unit.test.cjs` (10 scenarios incl. forged & cross-session checks), `client-booking.integration.test.cjs`, `api_test.dart` | Real `AuthController`/`JwtService` unit test PASS (10/10 scenarios); backend build PASS; awaiting hosted CI PG17 + Flutter run | Pending CI `verify` (PG17) & `mobile` (Flutter) pass before marking `VERIFIED` |
+ | **F-06** | HIGH | Confirmed | `BookingService.decide(..., 'cancel')` (`booking.service.ts:173-206`) omits `verification` and attendance checks, allowing cancellation of verified bookings (orphaning `-1 CONSUMPTION`) and stranding unverified attendance in `ATTENDANCE_REVIEW`/`RETURNED` queues. | **S17-D1** | CONFIRMED | `apps/backend/src/bookings/booking.service.ts`, `attendance/attendance.service.ts`, `operations-center/queries.ts` | None yet | Confirmed in S17-B | Data integrity risk for attendance/booking states |
+ | **F-07** | HIGH | Confirmed | `serviceEligibility()` (`entitlement.service.ts:41-47`) checks `effectiveStatus(m, now) !== 'ACTIVE'` at verification time instead of session time, permanently blocking verification of legitimate past sessions after expiry or post-session suspension/termination. | **S17-D1** | OWNER DECISION REQUIRED (O-09) | `apps/backend/src/entitlements/entitlement.service.ts`, `attendance/attendance.service.ts` | None yet | Confirmed in S17-B | Requires O-09 owner confirmation on historical verification policy |
+ | **F-08** | HIGH | Confirmed | Read-only `FinanceService.list/detail/history` (`finance.service.ts:28-33,222,249,296`) call `lock_purchase_for_activation()` (`FOR UPDATE`), locking up to 51 purchases per GET request and contending with financial writes under `lock_timeout = 2s`. | **S17-D2** | CONFIRMED | `apps/backend/src/finance/finance.service.ts` | None yet | Confirmed in S17-B | `503 RETRY_TRANSACTION` under concurrent finance load |
+@@ -31,11 +33,11 @@
+ | **F-12** | HIGH | Confirmed | `recovery.service.ts:12-24`, `recovery-delivery.service.ts:63`, and `recovery_complete_password()` (`20261129093000:48`) restrict password recovery strictly to `CLIENT`/`ADMIN`; `STAFF` and `COACH` have no recovery/reset path. | **S17-D3** | OWNER DECISION REQUIRED (O-02) | `apps/backend/src/accounts/recovery*.ts`, SQL migration | None yet | Confirmed in S17-B | Locked-out Staff/Coaches have no supported recovery |
+ | **F-13** | HIGH | Confirmed | `ClientWorkflows.decide()` (`client-workflow.service.ts:325-378`) emits 3 triggering audit actions on reschedule (6 outbox rows) / 2 on cancel (4 outbox rows); `notification_enqueue()` (`20261130110000:86-87`) unconditionally inserts `EMAIL` rows in `PAUSED` even when `emailEnabled=false`. | **S17-D4** | CONFIRMED | `apps/backend/src/client-workflows/client-workflow.service.ts`, `notifications/`, SQL migration | None yet | Confirmed in S17-B | Duplicate client notifications & unbounded `NOTIFICATION_PAUSED` queue |
+ | **F-14** | HIGH | Confirmed | `AttendanceOutcome` has only `ATTENDED` (no `NO_SHOW`/retraction after return); past unverified `CONFIRMED` bookings permanently consume `activeCommitment`; `EntitlementService.adjust()/reverse()` ignore `activeCommitment` and `project()` diverges from `remainingCommitments`. | **S17-D1** | OWNER DECISION REQUIRED (O-09) | `apps/backend/prisma/schema.prisma`, `attendance/`, `entitlements/entitlement.service.ts`, `bookings/booking.service.ts` | None yet | Confirmed in S17-B | Deadlocked returned attendance & over-adjusted entitlements |
+-| **F-15** | HIGH | Confirmed | `infra/backup/studio_backup.py:11` refuses non-test DBs (`DISPOSABLE_TEST_ONLY`); no staging/prod backup script, off-VPS replication, key custody, scheduler, alerting, or post-restore session revocation / outbox pause runbook. | **S17-C3** (partial) / **S17-D5** (full) | CONFIRMED (O-12 for prod) | `infra/backup/*`, ops runbooks | 3/3 policy unit tests PASS; live restore BLOCKED | Confirmed in S17-B | No automated off-VPS recovery or measured RPO/RTO |
++| **F-15** | HIGH | Confirmed | `infra/backup/studio_backup.py:11` refuses non-test DBs (`DISPOSABLE_TEST_ONLY`); no staging/prod backup script, off-VPS replication, key custody, scheduler, alerting, or post-restore session revocation / outbox pause runbook. | **S17-C3** (partial) / **S17-D5** (full) | CONFIRMED (O-12 for prod) | `infra/backup/*`, ops runbooks | 3/3 policy unit tests PASS; live restore in CI | Confirmed in S17-B | No automated off-VPS recovery or measured RPO/RTO |
+ | **F-16** | MEDIUM | Confirmed | Full-table `UPDATE` for `studio_api` on 4 Foundation tables (`20261104000100:255`); unchecked `staff_profile` INSERT; `notification_outbox` CHECK bugs & missing UPDATE trigger; unguarded numeric cast in `guard_correction_source()`; 8 unindexed FKs incl. `finance_entry(original_entry_id)`; 25 `@default(now())` vs `clock_timestamp()` Prisma drifts. | **S17-D6** | CONFIRMED | `apps/backend/prisma/schema.prisma`, new additive SQL migration | None yet | Confirmed in S17-B SQL audit | Privilege & schema-diff hygiene; hot-query scan on `REFUND_RETURNED` |
+ | **F-17** | MEDIUM | Confirmed | 11 dormant/phantom Staff grants accepted with `204` (`permissions.ts:52-63`) yet denied by `hasAction()` and hidden by `teamView()`; legacy Dashboard write relays omit `X-Studio-Actor`; Dashboard login switch omits prior-session revoke; Argon2 process cap of 2 (`429 AUTH_BUSY`). | **S17-D3** | CONFIRMED | `apps/backend/src/identity/permissions.ts`, `session.service.ts`, `apps/dashboard/app/api/*` | None yet | Confirmed in S17-B | Confusing phantom grants & stale-tab cross-account write risk |
+ | **F-18** | MEDIUM | Confirmed | Membership lifecycle cannot terminate `SCHEDULED` or cancel/early-resume scheduled/fixed-end suspension; `BookingService.requireClient()` allows `DISABLED` clients; `ClientWorkflows.change()` accepts invalid target sessions; orphaned change requests; `requiresReview` missing from Ops Center; cancelled session does not cancel/notify bookings. (Waitlist, Coach availability, workload warnings, Client overlap are unimplemented out-of-scope features.) | **S17-D1** | CONFIRMED | `apps/backend/src/memberships/`, `bookings/`, `client-workflows/`, `scheduling/`, `operations-center/` | None yet | Confirmed in S17-B | Operational edge-case dead ends & silent schedule disruptions |
+-| **F-19** | MEDIUM | Confirmed | **Auth part (S17-C1):** `_clear()` leaves stale `_refreshFlight`, post-login `/me` failure leaves orphaned refresh token on disk, `_send` leaves `followRedirects: true` & 3xx unhandled, login 5xx mapped as `SIGN_IN_DENIED`. **Native/Device part (S17-D7):** offline cold start deletes refresh token before send; missing Android `FLAG_SECURE` / iOS `SceneDelegate` blur; resume skips `/me`; iOS Keychain uninstall persistence; missing `CFBundleLocalizations`; ~14 missing error translations; 58 S16 physical-device cases unexecuted. | **S17-C1** (auth) / **S17-D7** (native/QA) | FIXED (C1 auth) / CONFIRMED (D7 native) | `apps/mobile/lib/api.dart`, `main.dart`, `strings.dart`, `android/`, `ios/` | `apps/mobile/test/api_test.dart` (3 new F-19 suites) | Code & diff inspected in S17-C1 | Flutter `analyze`/`test` BLOCKED in sandbox; native privacy & 58 S16 device cases remain for D7 |
++| **F-19** | MEDIUM | Confirmed | **Auth part (S17-C1):** `_clear()` left stale `_refreshFlight`, post-login `/me` failure left orphaned refresh token on disk, `_send` left `followRedirects: true` & 3xx unhandled, login 5xx mapped as `SIGN_IN_DENIED`, stale `restore()`/`_accept()`/`login()` async races. **Native/Device part (S17-D7):** offline cold start deletes refresh token before send; missing Android `FLAG_SECURE` / iOS `SceneDelegate` blur; resume skips `/me`; iOS Keychain uninstall persistence; missing `CFBundleLocalizations`; ~14 missing error translations; 58 S16 physical-device cases unexecuted. | **S17-C1** (auth) / **S17-D7** (native/QA) | IMPLEMENTED (C1 auth) / CONFIRMED (D7 native) | `apps/mobile/lib/api.dart`, `main.dart`, `strings.dart`, `android/`, `ios/` | `apps/mobile/test/api_test.dart` (5 new F-19 suites) | C1 code & review fixes complete; awaiting hosted CI `mobile` run | Pending CI `mobile` pass for auth subset; native privacy & 58 S16 device cases remain for D7 |
+ | **F-20** | MEDIUM | Confirmed | Cross-cutting contract/UI/backend defects (see Section 2 sub-item breakdown below): `FinanceService.detail()` missing `UNALLOCATION`/`CREDIT_APPLY`; `Notifications.complete()` disabled-user misclassification; UUIDv4 sorting on 5 feeds; `/studio-settings` disconnected; BFF `OPTIONS`/`PUT`/`DELETE` gaps; dead retry code; local TZ in notifications UI; missing error mappings; missing `next.config` headers; missing Admin sidebar links. | **S17-C3**, **S17-D2**, **S17-D4**, **S17-D8** | CONFIRMED | Multiple across `apps/backend` & `apps/dashboard` | None yet | Confirmed in S17-B | Tracked individually in Section 2 |
+ | **F-21** | LOW | Confirmed | `HA-UI-01` duplicate notice in `onboarding-flow.tsx`; 54 untyped 2xx OpenAPI ops; Coach RTL chevron; missing client login/refund-cap validation; `logoutWithRefresh()` skips `consumedAt`; untrimmed `NotificationReplayDto.reason`; `PurchaseFundingService.audit()` omits installment events; Coach `history()` exposes `membershipId`/`adminId`; `payment_guard_verification()` missing `search_path`; 5 trigger functions missing `REVOKE PUBLIC`; `studio_backup.py` `retention()` skips `manifestMac` & `restore()` temp-disk buffering before `finalize()`. | **S17-D8** (backup items in **S17-D5**) | CONFIRMED | Multiple across repo | None yet | Confirmed in S17-B | Minor UX, schema-doc & defense-in-depth hygiene |
+ 
+@@ -97,9 +99,9 @@ flowchart TD
+ 
+ ## 5. Environment Blockers & Physical-Device QA Status
+ 
+-### Current Sandbox Environment Limitations
+-- **Available:** Node.js `v20.19.5`, TypeScript `5.9.3`, Prisma CLI `6.19.3`, Next.js `16.4.5`, Python `3.12` (`cryptography 41.0.7`), `git`, `openssl`.
+-- **Unavailable (BLOCKED in sandbox):** PostgreSQL 17 server & client (`psql`, `pg_dump`, `pg_restore`), Docker/Compose, `pnpm` CLI + network (needed for `effect@3.22.1` frozen install & `pnpm audit`), Google Chrome, Flutter `3.50.1` / Dart `3.14` SDK, Android SDK / emulator, macOS / Xcode / iOS simulator.
++### Current Host Environment Limitations
++- **Available locally:** Node.js `v20.19.5`, TypeScript `5.9.3`, Prisma CLI `6.19.3`, Next.js `16.4.5`, Python `3.12` (`cryptography 41.0.7`), Google Chrome (`/usr/bin/google-chrome`), `git`, `openssl`, `gh` CLI (authenticated).
++- **Unavailable locally (resolved via hosted GitHub Actions CI `Foundation` workflow):** PostgreSQL 17 server & client (`psql`, `pg_dump`, `pg_restore`), Docker/Compose, `pnpm` CLI, Flutter `3.50.1` / Dart `3.14` SDK, Android SDK, macOS / Xcode / iOS simulator.
+ 
+ ### Physical-Device QA Matrix (58 S16 Cases)
+ | Platform | Executed | Passed | Failed | Blocked | Status |
+@@ -121,15 +123,13 @@ flowchart TD
+ | Baseline (`fdd1f2f`) | OpenAPI drift check | **PASS** | `node dist/openapi.js` + `diff` | 142 ops, 0 diff |
+ | Baseline (`fdd1f2f`) | Dashboard typecheck + build | **PASS** | `tsc --noEmit && next build` | 29 routes, 0 errors |
+ | Baseline (`fdd1f2f`) | Backup unit tests | **PASS** | `python3 -m unittest discover -s infra/backup -v` | 3/3 PASS |
+-| Baseline (`fdd1f2f`) | Backend/Dashboard/Flutter/Restore live suites | **BLOCKED** | PG17 / Chrome / Flutter / `pg_dump` | Absent in sandbox |
+ | **S17-C1** | Prisma validate + generate | **PASS** | `prisma validate && prisma generate` | 58 models, 18 enums |
+ | **S17-C1** | Backend build | **PASS** | `tsc -p tsconfig.json` | 0 errors |
+-| **S17-C1** | Backend runnable unit tests | **PASS** | `node --test test/{membership-activation,membership-lifecycle,onboarding,security,s17-c1-contract-auth}.unit.test.cjs` | 18/18 PASS (incl. 3 new C1 suites) |
+-| **S17-C1** | Backend `effect-advisory` unit test | **BLOCKED** | `node --test test/effect-advisory.unit.test.cjs` | Offline sandbox has `effect@3.21.0` copied from `487872d` (`pnpm`/network absent) |
+-| **S17-C1** | Backend integration syntax check | **PASS** | `node --check test/client-booking.integration.test.cjs` | Syntax valid; live PG17 run BLOCKED |
++| **S17-C1** | Backend runnable unit tests | **PASS** | `node --test test/{membership-activation,membership-lifecycle,onboarding,security,s17-c1-contract-auth}.unit.test.cjs` | 18/18 PASS (incl. 10 logout ownership/signature scenarios) |
++| **S17-C1** | Backend integration syntax | **PASS** | `node --check test/client-booking.integration.test.cjs` | Exit 0 |
+ | **S17-C1** | OpenAPI drift check | **PASS** | `node dist/openapi.js && git diff --exit-code -- packages/api-contract/openapi.json` | 142 ops, 0 diff |
+ | **S17-C1** | Dashboard typecheck + build | **PASS** | `tsc --noEmit && next build` | 29 routes, 0 errors |
+-| **S17-C1** | Live PG17 integration & Flutter analyze/test | **BLOCKED** | `pnpm test:integration`, `flutter analyze`, `flutter test` | PG17 & Flutter SDK absent in sandbox |
++| **S17-C1** | Hosted CI (`verify`, `mobile`, `ios-compile`) | **PENDING** | GitHub Actions `foundation.yml` on C1 Draft PR | Triggered upon push |
+ 
+ ---
+ 
+-- 
+2.43.0
+

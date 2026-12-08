@@ -34,7 +34,7 @@ import { SchedulingService } from './scheduling/scheduling.service';
 import { StudioController } from './studio/studio.controller';
 
 @Module({})
-class AppModule {}
+class AppModule { }
 
 export async function createApp(config: Config) {
   const app = await NestFactory.create<NestExpressApplication>({

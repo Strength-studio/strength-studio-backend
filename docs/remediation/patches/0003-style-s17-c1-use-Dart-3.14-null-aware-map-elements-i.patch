@@ -1,0 +1,35 @@
+From d546467d44da787ae3db697bf4351a8c484c08ad Mon Sep 17 00:00:00 2001
+From: kraken15th <ahmedkarrar79@gmail.com>
+Date: Tue, 1 Dec 2026 14:16:04 +0200
+Subject: [PATCH 3/3] style(s17-c1): use Dart 3.14 null-aware map elements in
+ logout payload
+
+---
+ apps/mobile/lib/api.dart | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/apps/mobile/lib/api.dart b/apps/mobile/lib/api.dart
+index 2c377ff..bfd86f6 100644
+--- a/apps/mobile/lib/api.dart
++++ b/apps/mobile/lib/api.dart
+@@ -136,7 +136,7 @@ class StudioApi extends ChangeNotifier {
+         'auth/logout',
+         method: 'POST',
+         token: refresh == null ? access : null,
+-        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
++        body: jsonEncode({'refreshToken': ?refresh}),
+       );
+       if (r.statusCode == 401 && refresh != null && access != null) {
+         await _send('auth/logout', method: 'POST', token: access, body: '{}');
+@@ -439,7 +439,7 @@ class StudioApi extends ChangeNotifier {
+         'auth/logout',
+         method: 'POST',
+         token: refresh == null ? access : null,
+-        body: jsonEncode({if (refresh != null) 'refreshToken': refresh}),
++        body: jsonEncode({'refreshToken': ?refresh}),
+       );
+       if (r.statusCode == 204) {
+         logoutUnconfirmed = false;
+-- 
+2.43.0
+
