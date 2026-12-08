@@ -561,6 +561,8 @@ export class AttendancePolicyService {
     if (r && (await this.withdrawal(tx, r.id)))
       blocks.push("WITHDRAWAL_PENDING");
     const d = r?.details as Snapshot | null;
+    if (d && !d.versionId && r?.outcome === "NO_SHOW")
+      failures.push("CHARGING_POLICY_NOT_CONFIGURED");
     if (
       d?.flags.includes("LATE_SUBMISSION") &&
       !(await tx.attendancePolicyEvent.findFirst({
@@ -610,9 +612,17 @@ export class AttendancePolicyService {
           policySnapshot?: Prisma.JsonValue;
         } | null
       )?.policySnapshot;
-    const cancellationPolicy =
-      (sourceSnapshot as unknown as { policy?: Policy } | null)?.policy ??
-      d?.policy;
+    const cancellationSnapshot = sourceSnapshot as unknown as {
+      id?: string | null;
+      policy?: Policy;
+    } | null;
+    const cancellationPolicy = cancellationSnapshot?.policy ?? d?.policy;
+    if (
+      d &&
+      r?.outcome === "CANCELLED" &&
+      (cancellationSnapshot?.policy ? !cancellationSnapshot.id : !d.versionId)
+    )
+      failures.push("CHARGING_POLICY_NOT_CONFIGURED");
     const cancellationAt = cancellation?.createdAt ?? cancelAudit?.createdAt;
     const needsPolicy = d
       ? r!.outcome === "CANCELLED"
@@ -1129,13 +1139,19 @@ export class AttendancePolicyService {
         "attendance.verify",
       );
       if (user.role !== "CLIENT" && !reviewer) throw failure(403, "FORBIDDEN");
+      const scope = !reviewer ? { clientId: user.id } : {};
+      if (after) {
+        const anchor = await tx.attendanceDispute.findFirst({
+          where: { id: after, ...scope },
+          select: { id: true },
+        });
+        if (!anchor) throw failure(400, "INVALID_ATTENDANCE_CURSOR");
+      }
       const rows = await tx.attendanceDispute.findMany({
-        where: {
-          ...(!reviewer ? { clientId: user.id } : {}),
-          ...(after ? { id: { gt: after } } : {}),
-        },
-        orderBy: { id: "asc" },
+        where: scope,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 51,
+        ...(after ? { cursor: { id: after }, skip: 1 } : {}),
       });
       return {
         items: await Promise.all(

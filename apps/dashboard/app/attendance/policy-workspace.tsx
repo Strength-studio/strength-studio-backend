@@ -185,11 +185,13 @@ export function PolicySubmissionForm({
 }
 function Configuration({
   policy,
+  configured,
   types,
   save,
   disabled,
 }: {
   policy: Row;
+  configured: boolean;
   types: Row[];
   save: (v: Row) => void;
   disabled: boolean;
@@ -197,6 +199,21 @@ function Configuration({
   return (
     <details>
       <summary>Attendance and cancellation policy</summary>
+      {!configured && (
+        <p role="status">
+          Studio configuration is pending. Set a minimum for each session type
+          and explicitly choose charging and cancellation permissions. No-show
+          and cancellation verification requires a reasoned Admin decision
+          until a charging policy is saved.
+        </p>
+      )}
+      {configured &&
+        types.some((t) => policy.minimumMinutes?.[t.id] === undefined) && (
+          <p role="status">
+            Minimum duration is pending for one or more session types. Completed
+            attendance for those types requires Admin review until configured.
+          </p>
+        )}
       <form
         key={JSON.stringify(policy)}
         onSubmit={(e) => {
@@ -217,7 +234,7 @@ function Configuration({
           p.reminderHours = String(f.get("reminderHours"))
             .split(",")
             .map(Number);
-          p.noShowCharge = f.get("noShowCharge") === "on";
+          p.noShowCharge = f.get("noShowCharge") === "CHARGE_ONE";
           p.cancellationCharge = f.get("cancellationCharge");
           p.clientCancellation = f.get("clientCancellation");
           for (const t of types) {
@@ -240,7 +257,11 @@ function Configuration({
             title={title}
             type="number"
             required
-            value={policy[name]}
+            value={
+              !configured && name === "cancellationNoticeHours"
+                ? undefined
+                : policy[name]
+            }
           />
         ))}
         <Input
@@ -260,30 +281,46 @@ function Configuration({
           />
         ))}
         <label>
-          <input
+          Verified no-show charge
+          <select
             name="noShowCharge"
-            type="checkbox"
-            defaultChecked={policy.noShowCharge}
-          />{" "}
-          Charge one session for a verified no-show
+            required
+            defaultValue={
+              configured ? (policy.noShowCharge ? "CHARGE_ONE" : "NO_CHARGE") : ""
+            }
+          >
+            <option value="" disabled>
+              Choose studio policy
+            </option>
+            <option value="NO_CHARGE">No charge</option>
+            <option value="CHARGE_ONE">Charge one session</option>
+          </select>
         </label>
         <label>
           Cancellation charge
           <select
             name="cancellationCharge"
-            defaultValue={policy.cancellationCharge}
+            required
+            defaultValue={configured ? policy.cancellationCharge : ""}
           >
-            {["NONE", "ALWAYS", "SHORT_NOTICE"].map((v) => (
-              <option key={v}>{v}</option>
-            ))}
+            <option value="" disabled>
+              Choose studio policy
+            </option>
+            <option value="NONE">No charge</option>
+            <option value="ALWAYS">Charge one session</option>
+            <option value="SHORT_NOTICE">Charge one session for short notice</option>
           </select>
         </label>
         <label>
           Client cancellation
           <select
             name="clientCancellation"
-            defaultValue={policy.clientCancellation}
+            required
+            defaultValue={configured ? policy.clientCancellation : ""}
           >
+            <option value="" disabled>
+              Choose studio policy
+            </option>
             <option value="REQUEST">Request approval</option>
             <option value="DIRECT">Direct cancellation</option>
           </select>
@@ -379,13 +416,28 @@ export function AttendancePolicyWorkspace({
       ops.setMessage(String(e));
     }
   }
+  async function loadTypes() {
+    try {
+      const items: Row[] = [];
+      let after: string | null = null;
+      do {
+        const page = await ops.read(
+          "session-types?limit=100" + (after ? "&after=" + after : ""),
+        );
+        items.push(...page.items);
+        after = page.nextCursor;
+      } while (after);
+      setTypes(items);
+    } catch (e) {
+      ops.setMessage(e instanceof Error ? e.message : "Session types unavailable");
+    }
+  }
   useEffect(() => {
     if (ops.ready) {
       void load();
       void ops.read(base + "configuration").then(setConfiguration);
       if (actor.role !== "COACH") void loadDisputes();
-      if (actor.role === "ADMIN")
-        void ops.read("session-types?limit=100").then((p) => setTypes(p.items));
+      if (actor.role === "ADMIN") void loadTypes();
     }
   }, [ops.ready, sessionId]);
   async function send(path: string, v: Row) {
@@ -453,6 +505,7 @@ export function AttendancePolicyWorkspace({
       {actor.role === "ADMIN" && configuration && (
         <Configuration
           policy={configuration.policy}
+          configured={Boolean(configuration.id)}
           types={types}
           disabled={disabled}
           save={async (v) => {
