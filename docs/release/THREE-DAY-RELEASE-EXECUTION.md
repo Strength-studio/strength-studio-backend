@@ -64,3 +64,94 @@
 | **APP-16** | Logout | Add a confirmation dialog | **Medium** | **Genuinely missing** | `client.dart:244`, `client_views.dart:1078`, `coach.dart:170` | **Implement in Phase 3:** Add `studioConfirm` logout dialog for both Client and Coach |
 | **APP-17** | Time | Consider 12-hour AM/PM format | **Medium** | **Business decision required** | `lib/strings.dart:231-242` (24h `+03`) | **Implement clean 12-hour AM/PM display** in `studioTime` (EN AM/PM, AR ص/م) |
 | **APP-18** | Dark mode | Consider adding dark mode | **Low** | **Genuinely missing** | `lib/main.dart:202` | Defer to post-launch (Low priority) |
+
+---
+
+## 4. Mission A — Release-Image CVE Investigation & Remediation (`VERIFIED`)
+
+### A1. Root Cause of Run `50516701911` Failure
+All 6 fixable High CVEs in `studio-image-audit/postgres.json` originated in `usr/local/bin/gosu` compiled by stage `gosu-builder` (`golang:1.27.4-bookworm`, `stdlib v1.27.4`):
+
+| CVE | Severity | Image / Layer | Package | Installed | Fixed | Remediation |
+|---|---|---|---|---|---|---|
+| `CVE-2026-97044` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.26.12, 1.27.5` | Pinned `golang:1.27.5-bookworm` |
+| `CVE-2026-97047` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.26.12, 1.27.5` | Pinned `golang:1.27.5-bookworm` |
+| `CVE-2026-97048` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.26.12, 1.27.5` | Pinned `golang:1.27.5-bookworm` |
+| `CVE-2026-97049` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.26.12, 1.27.5` | Pinned `golang:1.27.5-bookworm` |
+| `CVE-2026-97050` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.27.5` | Pinned `golang:1.27.5-bookworm` |
+| `CVE-2026-97053` | HIGH | `postgres` (`usr/local/bin/gosu`) | Go `stdlib` | `v1.27.4` | `1.26.12, 1.27.5` | Pinned `golang:1.27.5-bookworm` |
+
+### A2. Final Pinned Immutable Digests (`infra/docker/postgres.Dockerfile`, commit `4d4c33b`)
+- `golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e`
+- `postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8`
+- **Verification Evidence:** Backend CI Run [`50526082958`](https://github.com/Strength-studio/strength-studio-backend/actions/runs/50526082958) (`4d4c33bd07e8828f3c89e1735f24f5bf355a53e7`) — `staging-assets`, `verify`, and `c4-requalification` **ALL PASSED (3/3 GREEN)** with **0 fixable High/Critical CVEs** across all 5 release images (`backend`, `dashboard`, `migrator`, `postgres`, `nginx`). Unfixed upstream Debian CVEs (no vendor fix available) remain recorded in the `server-security-4d4c33b` CI artifact for owner awareness.
+
+---
+
+## 5. Mission B & C — Consolidated PR, OpenAPI Parity & CI Evidence (`VERIFIED`)
+
+- **Consolidated Backend Draft PR:** [PR #23](https://github.com/Strength-studio/strength-studio-backend/pull/23) (`codex/release-candidate-three-day` → `main`)
+  - **Verified Code SHA:** `4d4c33bd07e8828f3c89e1735f24f5bf355a53e7`
+  - **Backend CI (3/3 GREEN):** [Run #50526082958](https://github.com/Strength-studio/strength-studio-backend/actions/runs/50526082958)
+  - **Superseded PRs (safe to close after owner approves PR #23):** PRs `#8`–`#22`. Do not merge individually.
+- **Mobile Release Candidate:** `Strength-studio/strength-studio-app-` `codex/release-candidate-three-day` @ `b5aa685114178e532d80fd63e92c1d82868874ef`
+  - **Mobile CI (3/3 GREEN):** [Run #50517379253](https://github.com/Strength-studio/strength-studio-app-/actions/runs/50517379253) (`analyze-test-contract`, `android-build` unsigned qualification build, `ios-compile` no-codesign qualification build; 104/104 Flutter tests passed)
+- **OpenAPI Byte Parity (`VERIFIED`):**
+  - `packages/api-contract/openapi.json` == `contracts/openapi.snapshot.json`
+  - `SHA-256`: `53081959a0f3e7a86cefcb28579f67d020d001e8dae0f92e15d91d06a318e6ca`
+
+---
+
+## 6. Mission D — Hostinger KVM1 Production Deployment Checklist
+
+### Completed Immediately Without Owner Credentials (`VERIFIED` in CI)
+- `compose.production.yml` and `infra/nginx/production.conf.template` syntax validated in CI (`50526082958`).
+- All 5 production Docker images built, Trivy-scanned (0 fixable High/Critical), and rehearsed in a disposable Compose project.
+- `scripts/ops/kvm1-preflight.py`, `infra/backup/studio_backup.py`, `infra/systemd/strength-studio-production.service`, and `infra/systemd/strength-studio-backup.{service,timer}` validated.
+
+### Ordered Execution Checklist (Requires Owner KVM1 SSH, DNS & Secrets — `CONFIGURATION BLOCKED`)
+1. **Preflight & Host Hardening:** Verify Ubuntu 24.04, CPU/RAM/disk (`python3 scripts/ops/kvm1-preflight.py`), Docker Engine + Compose v2, UFW firewall (`22/tcp`, `80/tcp`, `443/tcp` only), SSH key-only login (`PermitRootLogin no`).
+2. **DNS & TLS:** Point production `A` records (`api.<domain>`, `dashboard.<domain>`) to KVM1 IP; provision Let's Encrypt TLS certificates and render `infra/nginx/production.conf.template`.
+3. **Secrets & Environment:** Populate `/etc/strength-studio/.env.production` from `.env.production.example` (distinct `AUTH_SIGNING_KEY`, `ONBOARDING_DELIVERY_KEY`, strong `POSTGRES_PASSWORD`, `DASHBOARD_ORIGIN`, `TRUSTED_PROXY_IPS`, live `SMTP_*`, `BACKUP_ENCRYPTION_KEY`). Never commit secrets.
+4. **Database & Migrations:** Start `postgres`, run `migrator` (`prisma migrate deploy` — 43 migrations), verify schema version.
+5. **First Admin Bootstrap:** Run `production-bootstrap` once with owner-supplied initial Admin email/password.
+6. **Application Startup & Health Checks:** Start `backend`, `dashboard`, `nginx` via `infra/systemd/strength-studio-production.service`; verify `GET https://api.<domain>/api/v1/health` (`200 OK`) and Dashboard login over HTTPS.
+7. **Live SMTP & Backup/Restore Drill:** Trigger one test verification email over STARTTLS; enable `strength-studio-backup.timer`, run one encrypted backup (`studio_backup.py`), and verify restore into a disposable DB.
+8. **Rollback Procedure:** Retain previous image digests + pre-migration encrypted backup; on failure, stop `backend`/`dashboard`, restore pre-migration backup, and re-deploy previous pinned images.
+9. **Mobile Production Release Build:** Set `--dart-define=API_BASE_URL=https://api.<domain>/api/v1/`, supply `android/key.properties` (`-PrequireReleaseSigning=true`), and sign iOS via Apple Developer / TestFlight.
+
+---
+
+## 7. Mission E — Owner Decision Register & Physical Device Acceptance
+
+### Outstanding Owner Decisions (`OWNER DECISION` / `CONFIGURATION BLOCKED`)
+| ID | Item | Status | Decision / Action Required from Owner |
+|---|---|---|---|
+| **E1 (`SS-11`)** | Admin deactivation & handover | `OWNER DECISION` | Approve rule for disabling/replacing an Admin (currently returns `409 ADMIN_LIFECYCLE_POLICY_PENDING`). |
+| **E2 (`SS-12`)** | Late booking cancellation cutoff | `OWNER DECISION` | Specify exact hours-before-session cutoff and whether late cancellation deducts entitlement. |
+| **E3 (`APP-12`)** | Installment UI vs Tamara | `OWNER DECISION` | Confirm whether to hide installment UI on mobile while preserving backend ledger, and confirm Tamara timeline. |
+| **E4 (`APP-13`)** | Studio intro, contracts & policies | `OWNER DECISION` | Provide approved English & Arabic studio introduction, contracts, and policy text. |
+| **E5 (`SS-14`)** | Mobile store signing | `CONFIGURATION BLOCKED` | Provide Android release keystore (`android/key.properties`) and Apple Developer / TestFlight signing access. |
+
+### Physical Device Acceptance Checklist (iOS & Android — Not Yet Executed)
+- [ ] Login, token refresh, logout confirmation dialog, and session persistence across app restart
+- [ ] Client profile self-edit (`APP-01`) and persistence after refresh
+- [ ] Client coach directory (`APP-02`) and availability date picker (`APP-04`)
+- [ ] Client booking request + post-booking confirmation dialog (`APP-03`)
+- [ ] Coach `Pick date` navigation (`APP-05`) and assigned session cancellation (`APP-06`)
+- [ ] Client receives cancellation notification (`APP-07`)
+- [ ] Attendance submission, history, and dispute navigation
+- [ ] English and Arabic full RTL layout check (no text overflow)
+- [ ] Offline/error handling and HTTPS API connectivity against live KVM1
+
+---
+
+## 8. Updated Release Gates (G1 – G5)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| **G1: Source Integrity** | **PASS (`VERIFIED`)** | Consolidated Backend Draft PR `#23` (`4d4c33b`) + Mobile `b5aa685`; byte-identical OpenAPI (`53081959...`). |
+| **G2: Engineering & Security Integrity** | **PASS (`VERIFIED`)** | Backend CI `50526082958` 3/3 GREEN (0 fixable High/Critical CVEs across all 5 images); Mobile CI `50517379253` 3/3 GREEN (104/104 tests). |
+| **G3: Infrastructure Readiness** | **CONFIGURATION BLOCKED** | Repo assets verified; blocked on Owner KVM1 SSH, DNS, TLS, live SMTP, and production secrets. |
+| **G4: Business Acceptance** | **OWNER DECISION** | Blocked on Owner decisions `E1`–`E4` and physical-device QA (`E6`). |
+| **G5: Release Authorization** | **OWNER DECISION** | Blocked on Owner approval to merge PR `#23`, close superseded PRs `#8`–`#22`, and provide mobile signing keys (`E5`). |
