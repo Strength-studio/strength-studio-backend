@@ -142,11 +142,20 @@ export class SchedulingService {
   }
 
   async cancel(ctx: WriteContext, id: string, dto: CancelScheduledSessionDto) {
+    return this.cancelSession(ctx, id, dto, false);
+  }
+
+  async cancelOwn(ctx: WriteContext, id: string, dto: CancelScheduledSessionDto) {
+    return this.cancelSession(ctx, id, dto, true);
+  }
+
+  private async cancelSession(ctx: WriteContext, id: string, dto: CancelScheduledSessionDto, ownOnly: boolean) {
     const sessionId = id.toLowerCase();
+    const action = ownOnly ? 'schedule.read_own' : manage;
     await this.commands.run({
-      ...ctx, action: manage, operation: 'schedule.cancel', args: [sessionId, dto.expectedRevision, dto.reason],
+      ...ctx, action, operation: ownOnly ? 'schedule.cancel_own' : 'schedule.cancel', args: [sessionId, dto.expectedRevision, dto.reason],
       write: async tx => {
-        const { row, now } = await this.editable(tx, ctx, sessionId, dto.expectedRevision);
+        const { row, now } = await this.editable(tx, ctx, sessionId, dto.expectedRevision, ownOnly);
         await tx.scheduledSession.update({ where: { id: sessionId }, data: {
           cancelledAt: now, cancellationReason: dto.reason, updatedAt: now, revision: { increment: 1 },
         } });
@@ -192,7 +201,7 @@ export class SchedulingService {
             },
           });
         }
-        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId,actorRole:(await tx.user.findUniqueOrThrow({where:{id:ctx.access.userId},select:{role:true}})).role,permission:'schedule.manage',policySnapshot:JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
+        await this.event(tx, ctx, AuditAction.SCHEDULED_SESSION_CANCELLED, sessionId, { coachId: row.coachId, actorRole: (await tx.user.findUniqueOrThrow({ where: { id: ctx.access.userId }, select: { role: true } })).role, permission: action, policySnapshot: JSON.parse(JSON.stringify(await loadAttendancePolicy(tx))) }, dto.reason);
         return { status: 204 };
       },
     });
@@ -204,13 +213,14 @@ export class SchedulingService {
     }
   }
 
-  private async editable(tx: Transaction, ctx: WriteContext, id: string, revision: number) {
+  private async editable(tx: Transaction, ctx: WriteContext, id: string, revision: number, ownOnly = false) {
     const [row] = await tx.$queryRaw<Pick<ScheduledSession, 'coachId' | 'startsAt' | 'endsAt' | 'cancelledAt' | 'revision'>[]>`
       SELECT coach_id AS "coachId", starts_at AS "startsAt", ends_at AS "endsAt", cancelled_at AS "cancelledAt", revision
       FROM scheduled_session WHERE id = ${id}::uuid FOR UPDATE`;
     const now = await databaseTime(tx);
-    await this.sessions.authorize(tx, ctx.access, [manage]);
+    await this.sessions.authorize(tx, ctx.access, [ownOnly ? 'schedule.read_own' : manage]);
     if (!row) throw failure(404, 'SCHEDULED_SESSION_NOT_FOUND');
+    if (ownOnly && row.coachId !== ctx.access.userId) throw failure(403, 'FORBIDDEN');
     if (row.cancelledAt || row.startsAt <= now) throw failure(409, 'SCHEDULED_SESSION_NOT_EDITABLE');
     if (row.revision !== revision) throw failure(409, 'SCHEDULED_SESSION_CHANGED');
     return { row, now };

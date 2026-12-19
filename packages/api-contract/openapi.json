@@ -1654,6 +1654,54 @@
         ]
       }
     },
+    "/api/v1/client-workflows/coaches": {
+      "get": {
+        "operationId": "ClientWorkflowController_coaches",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Client booking workflows"
+        ]
+      }
+    },
+    "/api/v1/client-workflows/profile": {
+      "patch": {
+        "operationId": "ClientWorkflowController_updateProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOwnProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Client booking workflows"
+        ]
+      }
+    },
     "/api/v1/client-workflows/sessions/{id}/memberships": {
       "get": {
         "operationId": "ClientWorkflowController_choices",
@@ -6628,6 +6676,60 @@
         ]
       }
     },
+    "/api/v1/scheduling/my-sessions/{sessionId}/cancel": {
+      "post": {
+        "operationId": "SchedulingController_cancelOwn",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelScheduledSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel an upcoming assigned session with a reason (Coach)",
+        "tags": [
+          "Scheduling"
+        ]
+      }
+    },
     "/api/v1/bookings": {
       "get": {
         "operationId": "BookingController_list",
@@ -9459,6 +9561,18 @@
         "required": [
           "type",
           "reason"
+        ]
+      },
+      "UpdateOwnProfileDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "displayName"
         ]
       },
       "OwnBookingDto": {

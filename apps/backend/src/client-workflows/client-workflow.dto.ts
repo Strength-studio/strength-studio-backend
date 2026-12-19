@@ -38,3 +38,11 @@ export class BookingChangeDecisionDto {
   @MaxLength(500)
   reason!: string;
 }
+export class UpdateOwnProfileDto {
+  @ApiProperty({ maxLength: 120 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(120)
+  displayName!: string;
+}

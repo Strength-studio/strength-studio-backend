@@ -18,6 +18,7 @@ import {
   BookingChangeDto,
   BookingChangeDecisionDto,
   OwnBookingDto,
+  UpdateOwnProfileDto,
 } from './client-workflow.dto';
 type Context = { access: AccessContext; key?: string; requestId: string };
 @Injectable()
@@ -88,6 +89,66 @@ export class ClientWorkflows {
   async choices(a: AccessContext, id: string) {
     await this.db.command((tx) => this.authorize(tx, a));
     return { items: await this.bookings.choices(a.userId, id) };
+  }
+  async coaches(a: AccessContext) {
+    return this.db.command(async (tx) => {
+      await this.authorize(tx, a);
+      const now = await databaseTime(tx);
+      const rows = await tx.coachProfile.findMany({
+        where: { user: { role: 'COACH', accountState: 'ACTIVE' } },
+        orderBy: [{ displayName: 'asc' }, { userId: 'asc' }],
+        select: { userId: true, displayName: true },
+      });
+      const counts = rows.length
+        ? await tx.scheduledSession.groupBy({
+            by: ['coachId'],
+            where: {
+              coachId: { in: rows.map((r) => r.userId) },
+              cancelledAt: null,
+              startsAt: { gte: now },
+            },
+            _count: { id: true },
+          })
+        : [];
+      const byCoach = new Map(counts.map((c) => [c.coachId, c._count.id]));
+      return {
+        items: rows.map((r) => ({
+          coachId: r.userId,
+          displayName: r.displayName,
+          upcomingSessions: byCoach.get(r.userId) ?? 0,
+        })),
+        asOf: now,
+      };
+    });
+  }
+  async updateOwnProfile(ctx: Context, d: UpdateOwnProfileDto) {
+    return this.db.command(async (tx) => {
+      await this.authorize(tx, ctx.access);
+      const before = await tx.clientProfile.findUniqueOrThrow({
+        where: { userId: ctx.access.userId },
+        select: { userId: true, displayName: true, user: { select: { normalizedEmail: true } } },
+      });
+      const updated = await tx.clientProfile.update({
+        where: { userId: ctx.access.userId },
+        data: { displayName: d.displayName },
+        select: { userId: true, displayName: true },
+      });
+      if (before.displayName !== updated.displayName) {
+        await audit(tx, {
+          actorId: ctx.access.userId,
+          requestId: ctx.requestId,
+          action: 'CLIENT_PROFILE_UPDATED',
+          targetType: 'USER',
+          targetId: updated.userId,
+          redactedDetails: { selfService: true, fields: ['displayName'] },
+        });
+      }
+      return {
+        userId: updated.userId,
+        displayName: updated.displayName,
+        email: before.user.normalizedEmail,
+      };
+    });
   }
   request(a: Context, d: OwnBookingDto) {
     return this.bookings.create(a, { ...d, clientId: a.access.userId }, true);

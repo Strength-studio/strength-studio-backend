@@ -5,6 +5,7 @@ import {
   Headers,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -20,9 +21,10 @@ import {
   OwnBookingDto,
   BookingChangeDto,
   BookingChangeDecisionDto,
+  UpdateOwnProfileDto,
 } from './client-workflow.dto';
 function context(r: StudioRequest, key?: string) {
-  if (r.method === 'POST' && !r.is('application/json'))
+  if ((r.method === 'POST' || r.method === 'PATCH') && !r.is('application/json'))
     throw failure(400, 'INVALID_INPUT');
   return { access: r.access!, key, requestId: r.requestId };
 }
@@ -36,6 +38,21 @@ export class ClientWorkflowController {
     @Query() q: ScheduleWindowDto,
   ) {
     return this.service.available(r.access!, q);
+  }
+  @Get('coaches') @RequireAction('booking.request') coaches(
+    @Req() r: StudioRequest,
+    @Query() q: EmptyOnboardingQuery,
+  ) {
+    return this.service.coaches(r.access!);
+  }
+  @Patch('profile')
+  @RequireAction('booking.request')
+  updateProfile(
+    @Req() r: StudioRequest,
+    @Body() d: UpdateOwnProfileDto,
+    @Query() q: EmptyOnboardingQuery,
+  ) {
+    return this.service.updateOwnProfile(context(r), d);
   }
   @Get('sessions/:id/memberships') @RequireAction('booking.request') choices(
     @Req() r: StudioRequest,

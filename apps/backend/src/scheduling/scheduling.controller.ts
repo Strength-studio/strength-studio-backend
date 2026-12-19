@@ -80,4 +80,16 @@ export class SchedulingController {
     @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
     return this.scheduling.cancel(context(req, key), id, dto);
   }
+
+  @Post('my-sessions/:sessionId/cancel')
+  @RequireAction('schedule.read_own')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Cancel an upcoming assigned session with a reason (Coach)' })
+  @ApiParam({ name: 'sessionId', schema: { type: 'string', format: 'uuid' } })
+  @ApiNoContentResponse()
+  cancelOwn(@Param('sessionId', ParseUUIDPipe) id: string, @Body() dto: CancelScheduledSessionDto,
+    @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
+    return this.scheduling.cancelOwn(context(req, key), id, dto);
+  }
 }
