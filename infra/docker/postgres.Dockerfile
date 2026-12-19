@@ -9,6 +9,6 @@ RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /gosu .
 FROM postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
 ARG STUDIO_SOURCE_SHA=development
 LABEL org.opencontainers.image.revision=$STUDIO_SOURCE_SHA
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y && rm -rf /var/lib/apt/lists/*
 COPY --from=gosu-builder --chmod=0755 /gosu /usr/local/bin/gosu
 RUN gosu nobody true
