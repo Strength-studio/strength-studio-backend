@@ -101,7 +101,7 @@ export async function purchaseMembershipRelay(request: NextRequest, parts: strin
     const { membership, purchaseType, fundingStatus, overrideUsed, overrideReason } = body ?? {};
     const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
     if (!membership || typeof membership.id !== 'string' || !purchaseUuid.test(membership.id)
-      || membership.purchaseId !== id || membership.status !== 'ACTIVE' || typeof membership.activatedAt !== 'string'
+      || membership.purchaseId !== id || (membership.status !== 'ACTIVE' && membership.status !== 'SCHEDULED') || typeof membership.activatedAt !== 'string'
       || !Number.isFinite(Date.parse(membership.activatedAt))
       || typeof membership.validFrom !== 'string' || !calendarDate.test(membership.validFrom)
       || typeof membership.validThrough !== 'string' || !calendarDate.test(membership.validThrough)
@@ -112,8 +112,8 @@ export async function purchaseMembershipRelay(request: NextRequest, parts: strin
       || (overrideUsed && typeof overrideReason !== 'string')) {
       return reply({ code: 'DASHBOARD_UNAVAILABLE' }, 503);
     }
-    const { id: membershipId, activatedAt, validFrom, validThrough, initialSessionAllowance } = membership;
-    return reply({ membership: { id: membershipId, purchaseId: id, status: 'ACTIVE', activatedAt,
+    const { id: membershipId, status: membershipStatus, activatedAt, validFrom, validThrough, initialSessionAllowance } = membership;
+    return reply({ membership: { id: membershipId, purchaseId: id, status: membershipStatus, activatedAt,
       validFrom, validThrough, initialSessionAllowance }, purchaseType, fundingStatus, overrideUsed,
       ...(overrideUsed ? { overrideReason } : {}) });
   } catch {

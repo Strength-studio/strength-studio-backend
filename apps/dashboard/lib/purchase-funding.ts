@@ -23,7 +23,7 @@ export type ActivationResult = {
   membership: {
     id: string;
     purchaseId: string;
-    status: 'ACTIVE';
+    status: 'ACTIVE' | 'SCHEDULED';
     activatedAt: string;
     validFrom: string;
     validThrough: string;

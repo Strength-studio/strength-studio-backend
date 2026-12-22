@@ -155,3 +155,45 @@ All 6 fixable High CVEs in `studio-image-audit/postgres.json` originated in `usr
 | **G3: Infrastructure Readiness** | **CONFIGURATION BLOCKED** | Repo assets verified; blocked on Owner KVM1 SSH, DNS, TLS, live SMTP, and production secrets. |
 | **G4: Business Acceptance** | **OWNER DECISION** | Blocked on Owner decisions `E1`–`E4` and physical-device QA (`E6`). |
 | **G5: Release Authorization** | **OWNER DECISION** | Blocked on Owner approval to merge PR `#23`, close superseded PRs `#8`–`#22`, and provide mobile signing keys (`E5`). |
+
+---
+
+## 9. PR #23 Final Pre-Merge Audit (427 / 427 Changed Files Inspected)
+
+**Audited PR:** [PR #23](https://github.com/Strength-studio/strength-studio-backend/pull/23) (`codex/release-candidate-three-day` → `main`)  
+**Audited Baseline HEAD:** `022164e3c9647f76537ae7d86e6c45d32fb1d419` (vs `origin/main` `faacb156291a7f9270b4fd267ee3504b5dc23970`)  
+**Review Coverage:** **427 / 427 changed files inspected (100%)** across 4 parallel read-only audit groups:
+- **Group 1 (79/79):** Auth, Permissions, Platform, Onboarding, Notifications, Operations Center & Backend Tests
+- **Group 2 (79/79):** Finance, Memberships, Entitlements, Attendance, Bookings, Scheduling, Client Workflows & all 43 Prisma Migrations
+- **Group 3 (88/88):** Dashboard App, BFF Routes, Relays & Security Headers (`apps/dashboard/`)
+- **Group 4 (180/180):** Infra, Dockerfiles, Nginx, Backup/Restore, CI, Scripts, OpenAPI & Docs (plus root manifest files = 427 total)
+
+### Findings Classified by Priority
+
+#### P0 (Release-Blocking)
+- **None (0 P0 findings).**
+
+#### P1 (Fixed in This Audit Pass)
+1. **P1-1 (`FIXED`) — Coach `cancelOwn` crashed with HTTP 500 when an open `BookingChangeRequest` existed**
+   - **Location:** `apps/backend/src/scheduling/scheduling.service.ts:154-202`, `apps/backend/prisma/migrations/20261205111000_staff_delegation_authority/migration.sql:213-225`
+   - **Root Cause:** `booking_change_decision_guard()` did not allow a `COACH` cancelling their own assigned session to close superseded open `BookingChangeRequest`s.
+   - **Fix:** Added additive migration `20261223000000_coach_cancel_own_decision_guard` (migration #44) updating `booking_change_decision_guard()` and `studio_schema_readiness()`, and updated `apps/backend/src/platform/schema-version.ts`.
+2. **P1-2 (`FIXED`) — Dashboard BFF rejected future-dated (`SCHEDULED`) membership activations with `503`**
+   - **Location:** `apps/dashboard/lib/purchase-funding-relay.ts:103,114`, `apps/dashboard/lib/purchase-funding.ts:25`
+   - **Root Cause:** BFF hardcoded `membership.status !== 'ACTIVE'`, rejecting valid `SCHEDULED` future-dated activations committed by the backend.
+   - **Fix:** Accepted `'ACTIVE' | 'SCHEDULED'` in `purchase-funding-relay.ts` and `purchase-funding.ts`.
+
+#### P2 (Non-Blocking; 1 Fixed, 6 Documented)
+- **P2-1 (`FIXED`):** `GET /client-workflows/coaches` (`client-workflow.service.ts:97`) now filters `emailVerifiedAt: { not: null }`.
+- **P2-2 (`DEFERRED`):** Separate per-service Argon2id counters (`session.service.ts:116`, `onboarding.service.ts:199`, `recovery.service.ts:138`).
+- **P2-3 (`DEFERRED`):** `/api/v1/auth/refresh` and `/api/v1/auth/logout` not in `IP_ONLY_PATHS` (`studio-throttler.guard.ts:14-23`).
+- **P2-4 (`DEFERRED`):** `POST /scheduling/my-sessions/:sessionId/cancel` reuses `schedule.read_own` and omits 400/404/409 Swagger decorators (`scheduling.controller.ts:84-94`).
+- **P2-5 (`DEFERRED`):** `apps/dashboard/app/attendance/page.tsx:28` and `apps/dashboard/app/purchase-funding/page.tsx:25` staff permission helper consistency; `OPTIONS`/`PUT`/`DELETE` `Allow` header parity in `apps/dashboard/app/api/studio/v1/[...path]/route.ts:142-193`.
+- **P2-6 (`DEFERRED`):** `compose.staging.yml:11` / `compose.dev.yml:3` still pin older `postgres:17.12-bookworm` digest (production `postgres.Dockerfile` uses patched digest).
+- **P2-7 (`DEFERRED`):** `infra/backup/README.md:3-9` still says "strictly refuses production" despite `PRODUCTION_OPERATIONAL` support in `studio_backup.py`.
+
+### Verdicts
+- **PR #23 Merge Recommendation:** **APPROVE WITH CONDITIONS**
+  - Conditions: (1) Hosted CI passes 3/3 GREEN on the new HEAD commit (including migration #44); (2) Owner reviews and approves merging PR `#23` into `main` and closing superseded PRs `#8`–`#22`.
+- **Production Deployment Readiness Verdict:** **ENGINEERING READY — CONFIGURATION & OWNER BLOCKED**
+  - All code, 44 additive migrations, immutable container digests, Nginx TLS templates, systemd units, and encrypted backup/restore tooling are verified. Live KVM1 deployment cannot begin until the owner supplies KVM1 SSH access, DNS/TLS domain, live SMTP & production `.env` secrets, mobile signing keys, and business decisions `E1`–`E4`.

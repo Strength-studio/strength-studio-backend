@@ -95,7 +95,7 @@ export class ClientWorkflows {
       await this.authorize(tx, a);
       const now = await databaseTime(tx);
       const rows = await tx.coachProfile.findMany({
-        where: { user: { role: 'COACH', accountState: 'ACTIVE' } },
+        where: { user: { role: 'COACH', accountState: 'ACTIVE', emailVerifiedAt: { not: null } } },
         orderBy: [{ displayName: 'asc' }, { userId: 'asc' }],
         select: { userId: true, displayName: true },
       });
