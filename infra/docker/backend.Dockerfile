@@ -49,7 +49,7 @@ RUN cp -a /tmp/generated-prisma/.prisma "$(node -p "require('node:path').resolve
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 ARG STUDIO_SOURCE_SHA=development
 LABEL org.opencontainers.image.revision=$STUDIO_SOURCE_SHA
-LABEL io.strength-studio.schema="20261205131000_account_deletion_requests"
+LABEL io.strength-studio.schema="20261223000000_coach_cancel_own_decision_guard"
 LABEL io.strength-studio.attendance-policy="ABP-v1"
 WORKDIR /app
 ENV NODE_ENV=staging
