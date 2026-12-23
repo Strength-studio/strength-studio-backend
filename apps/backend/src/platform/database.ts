@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { BeforeApplicationShutdown, Inject, Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { CONFIG, Config } from './config';
 import { failure } from './http';
@@ -6,12 +6,12 @@ import { failure } from './http';
 export type Transaction = Prisma.TransactionClient;
 
 @Injectable()
-export class Database extends PrismaClient implements OnModuleDestroy {
+export class Database extends PrismaClient implements BeforeApplicationShutdown {
   constructor(@Inject(CONFIG) config: Config) {
     super({ datasourceUrl: config.databaseUrl, errorFormat: 'minimal' });
   }
 
-  onModuleDestroy() {
+  beforeApplicationShutdown() {
     return this.$disconnect();
   }
 

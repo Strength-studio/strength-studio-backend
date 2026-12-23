@@ -20,6 +20,7 @@ const databaseClock = require('../dist/platform/database.js');
 const password = 'integration-only fixture passphrase';
 const allowedOrigin = 'http://localhost:3001';
 const databaseName = `studio_test_${randomBytes(8).toString('hex')}`;
+const legacyMembershipFields={id:true,createdAt:true,status:true,purchaseId:true,activatedAt:true,validFrom:true,validThrough:true,initialSessionAllowance:true};
 const prismaDirectory = resolve(__dirname, '../prisma');
 let owner, migrator, runtime, app, base, users, sessions, created = false;
 
@@ -230,7 +231,7 @@ test('client and coach cannot access another account; staff grants remain indepe
 });
 
 test('both activation routes and commission reads stay Admin-only even with a stored legacy grant', async () => {
-  await expectStatus(400, `/staff-grants/${users.staff.id}/membership.activate`, grantOptions(true));
+  // A stored legacy row without approvedAt remains ineffective after the upgrade.
   await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'MEMBERSHIP_ACTIVATE', changedById: users.admin.id,
   } });
@@ -245,7 +246,7 @@ test('both activation routes and commission reads stay Admin-only even with a st
   await expectStatus(409, membership + '/activate', { method: 'POST', access: sessions.admin.accessToken });
   await expectStatus(400, membership + '/activate-exception', { method: 'POST', access: sessions.admin.accessToken, body: { reason: ' ' } });
   await expectStatus(409, membership + '/activate-exception', { method: 'POST', access: sessions.admin.accessToken, body: { reason: 'Test reason' } });
-  await expectStatus(409, '/admin/commissions', { access: sessions.admin.accessToken });
+  await expectStatus(200, '/admin/commissions', { access: sessions.admin.accessToken });
 });
 
 test('concurrent idempotent publication commits one revision, one result, and one audit record', async () => {
@@ -529,10 +530,8 @@ test('Admin records one complimentary Purchase with frozen terms, evidence and a
   const retry = await migrator.idempotencyKey.findFirstOrThrow({ where: { key: write.key, operation: complimentaryOperation } });
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, acceptance.id);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count({where:{membershipId:membership.id}}),0, 'issuance alone must not grant units');
+  assert.equal(await migrator.paymentAllocation.count({where:{purchaseId:purchase.id}}),0, 'complimentary issuance must not fabricate funding');
   await assert.rejects(runtime.$executeRaw`UPDATE complimentary_acceptance SET purpose = 'Changed' WHERE id = ${acceptance.id}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`UPDATE purchase SET terms = '{}' WHERE id = ${purchase.id}::uuid`,
@@ -606,7 +605,17 @@ test('complimentary acceptance rejects unauthorized actors and invalid agreement
   }));
   const write = acceptanceRequest(offer);
   const before = await acceptanceCounts();
-  await expectStatus(204, `/staff-grants/${users.staff.id}/purchase.record`, grantOptions(true));
+  // F-17: Dormant Staff grant purchase.record is rejected upfront (400 INVALID_STAFF_PERMISSION),
+  // and even a legacy DB grant row cannot authorize complimentary acceptance.
+  assert.equal(
+    (await expectStatus(400, `/staff-grants/${users.staff.id}/purchase.record`, grantOptions(true))).code,
+    'INVALID_STAFF_PERMISSION',
+  );
+  await migrator.staffGrant.upsert({
+    where: { staffUserId_permission: { staffUserId: users.staff.id, permission: 'PURCHASE_RECORD' } },
+    create: { staffUserId: users.staff.id, permission: 'PURCHASE_RECORD', changedById: users.admin.id },
+    update: { revokedAt: null, changedById: users.admin.id },
+  });
   for (const role of ['staff', 'coach', 'client']) {
     await expectStatus(403, complimentaryPath, { ...write, access: sessions[role].accessToken });
   }
@@ -734,7 +743,7 @@ test('payment, membership and scheduling migrations preserve historical records 
       normalizedEmail: 'upgrade-client@studio.example', role: Role.CLIENT, accountState: AccountState.ACTIVE,
       client: { create: { displayName: 'Upgrade fixture' } },
     } });
-    const type = await upgradeDb.sessionType.create({ data: { code: 'UPGRADE-SESSION', name: 'Original session', mode: 'GROUP' } });
+    const type = await legacySessionType(upgradeDb, { data: { code: 'UPGRADE-SESSION', name: 'Original session', mode: 'GROUP' } });
     const offer = await upgradeDb.package.create({ data: { code: 'UPGRADE-PACKAGE' } });
     const version = await upgradeDb.packageVersion.create({ data: {
       packageId: offer.id, version: 1, name: 'Original package', description: 'Original description', kind: 'SESSION',
@@ -793,17 +802,19 @@ test('payment, membership and scheduling migrations preserve historical records 
         body: JSON.stringify(payload),
       });
     }
-    const legacyPost = await upgradeRequester();
-    const paidAcceptance = await legacyPost(positivePricePath, paidBody, paidKey);
-    assert.equal(paidAcceptance.status, 201);
-    const { purchaseId: paidId } = await paidAcceptance.json();
+    // Seed exact historical issuance at its schema boundary. Current binaries require the complete current schema.
+    const [{terms:paidTerms}]=await upgradeDb.$queryRaw`SELECT purchase_terms_for_version(${paidVersion.id}::uuid) AS terms`;
+    const issued=await upgradeDb.purchase.create({data:{clientId:client.id,packageVersionId:paidVersion.id,type:'POSITIVE_PRICE',acceptedById:admin.id,acceptedAt,terms:paidTerms,acceptance:{create:{agreementMethod:paidBody.agreementMethod,agreementEvidence:paidBody.agreementEvidence,purpose:paidBody.purpose}}},select:{id:true,acceptance:{select:{id:true}}}});
+    const paidId=issued.id;
+    await upgradeDb.auditLog.create({data:{actorId:admin.id,action:'PURCHASE_ACCEPTED_RECORDED',targetType:'PURCHASE',targetId:paidId,requestId:randomUUID(),redactedDetails:{packageVersionId:paidVersion.id,agreementMethod:paidBody.agreementMethod,acceptanceId:issued.acceptance.id}}});
+    await upgradeDb.idempotencyKey.create({data:{actorId:admin.id,operation:positivePriceOperation,key:paidKey,requestDigest:digest(JSON.stringify([client.id,paidOffer.id,paidVersion.id,paidBody.agreementMethod,paidBody.agreementEvidence,paidBody.purpose])),expiresAt:new Date(Date.now()+600000),resultStatus:201,resultReference:paidId}});
     const paidPurchase = () => upgradeDb.purchase.findUniqueOrThrow({
       where: { id: paidId }, include: { acceptance: true, membership: { select: { id: true } } },
     });
     const paidBefore = await paidPurchase();
     const paidAudit = await upgradeDb.auditLog.findFirstOrThrow({ where: { targetType: 'PURCHASE', targetId: paidId } });
     const paidRetry = await upgradeDb.idempotencyKey.findFirstOrThrow({ where: { operation: positivePriceOperation, key: paidKey } });
-    await upgradeApp.close();
+    await upgradeApp?.close();
     upgradeApp = undefined;
 
     const recordingMigration = '20261112000600_payment_recording';
@@ -825,16 +836,21 @@ test('payment, membership and scheduling migrations preserve historical records 
     assert.deepEqual(unverifiedPayment.receipt, { ...legacyPayment.receipt, verified_by: null, verified_at: null });
     const verificationKey = randomUUID();
     const verifyPath = `/payments/${legacyPaymentId}/verify`;
-    const preAllocationPost = await upgradeRequester();
-    const verification = await preAllocationPost(verifyPath, {}, verificationKey);
-    assert.equal(verification.status, 200);
-    const verifiedResponse = await verification.json();
-    assert.deepEqual(verifiedResponse, { paymentId: legacyPaymentId, status: 'VERIFIED' });
+    // Seed the exact historical verification facts at the old schema boundary.
+    // The current binary requires the fully migrated finance schema; replay is
+    // exercised below against the latest schema, without inventing authorization.
+    const verifiedResponse={paymentId:legacyPaymentId,status:'VERIFIED'};
+    await upgradeDb.$transaction(async tx=>{
+      const [{now}]=await tx.$queryRaw`SELECT clock_timestamp() AS now`;
+      await tx.payment.update({where:{id:legacyPaymentId},data:{status:'VERIFIED',verifiedById:admin.id,verifiedAt:now}});
+      await tx.auditLog.create({data:{actorId:admin.id,action:'PAYMENT_VERIFIED',targetType:'PAYMENT',targetId:legacyPaymentId,requestId:randomUUID(),redactedDetails:{}}});
+      await tx.idempotencyKey.create({data:{actorId:admin.id,operation:'payment.verify',key:verificationKey,requestDigest:digest(JSON.stringify([legacyPaymentId])),expiresAt:new Date(Date.now()+600000),resultStatus:200,resultReference:legacyPaymentId}});
+    });
     const verifiedPayment = await upgradeDb.payment.findUniqueOrThrow({ where: { id: legacyPaymentId } });
     const verificationAudit = await upgradeDb.auditLog.findFirstOrThrow({
       where: { action: 'PAYMENT_VERIFIED', targetId: legacyPaymentId },
     });
-    await upgradeApp.close();
+    await upgradeApp?.close();
     upgradeApp = undefined;
 
     const allocationMigration = '20261113000200_payment_allocation';
@@ -865,7 +881,7 @@ test('payment, membership and scheduling migrations preserve historical records 
       SELECT to_jsonb(payment_allocation) AS record FROM payment_allocation`;
     assert.deepEqual(historicalAllocations, [historicalAllocation]);
     const purchase = await upgradeDb.purchase.findUniqueOrThrow({
-      where: { id: originalPurchase.id }, include: { acceptance: true, membership: true },
+      where: { id: originalPurchase.id }, include: { acceptance: true, membership: {select:legacyMembershipFields} },
     });
     const { acceptance, membership, ...purchaseFields } = purchase;
     assert.deepEqual(purchaseFields, originalPurchase);
@@ -890,6 +906,10 @@ test('payment, membership and scheduling migrations preserve historical records 
     assert.deepEqual(await upgradeDb.auditLog.findUniqueOrThrow({ where: { id: paidAudit.id } }), paidAudit);
     assert.deepEqual(await upgradeDb.idempotencyKey.findUniqueOrThrow({ where: { id: paidRetry.id } }), paidRetry);
 
+    // Historical shape assertions above run before the new columns exist.
+    // The current application is then exercised only against its fully migrated schema.
+    deployMigrations(api,migration);
+    assert.deepEqual(await upgradeDb.membership.findUniqueOrThrow({where:{id:membershipId},select:legacyMembershipFields}),purchase.membership);
     const upgradedPost = await upgradeRequester();
     const response = await upgradedPost(complimentaryPath, body, retry.key);
     assert.equal(response.status, 201);
@@ -904,6 +924,8 @@ test('payment, membership and scheduling migrations preserve historical records 
     const verifiedReplay = await upgradedPost(verifyPath, {}, verificationKey);
     assert.equal(verifiedReplay.status, 200);
     assert.deepEqual(await verifiedReplay.json(), verifiedResponse);
+    const blocked=await upgradedPost(`/payments/${legacyPaymentId}/allocations`,{purchaseId:paidId,amount:'50.00'},randomUUID());assert.equal(blocked.status,409);assert.equal((await blocked.json()).code,'PAYMENT_NOT_AUTHORIZED');
+    const authorized=await upgradedPost(`/payments/${legacyPaymentId}/authorize`,{evidenceExceptionReason:'Explicit historical evidence and duplicate-source review'},randomUUID());assert.equal(authorized.status,200);
     const allocation = await upgradedPost(`/payments/${legacyPaymentId}/allocations`, { purchaseId: paidId, amount: '50.00' }, randomUUID());
     assert.equal(allocation.status, 201);
     assert.equal(await upgradeDb.paymentAllocation.count(), 2);
@@ -1092,6 +1114,7 @@ async function paymentCounts() {
 }
 
 test('Admin records an immutable unverified payment with no purchase or membership effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const offer = await acceptanceOffer('123.40');
   await expectStatus(201, positivePricePath, acceptanceRequest(offer));
   const complimentary = await acceptanceOffer();
@@ -1139,10 +1162,7 @@ test('Admin records an immutable unverified payment with no purchase or membersh
   assert.equal(retry.resultStatus, 201);
   assert.equal(retry.resultReference, payment.id);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable', 'installment',
-        'finance_event', 'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.deepEqual(await migrator.$queryRaw`
     SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payment'
       AND column_name IN ('purchase_id', 'allocated_at')`, []);
@@ -1265,6 +1285,7 @@ function verificationKeys() {
 }
 
 test('Admin verifies an existing payment and writes one audit without changing receipt or purchase state', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const recording = paymentRequest();
   const receipt = await expectStatus(201, paymentPath, recording);
   const original = await migrator.payment.findUniqueOrThrow({ where: { id: receipt.paymentId } });
@@ -1296,10 +1317,7 @@ test('Admin verifies an existing payment and writes one audit without changing r
   assert.deepEqual(await expectStatus(201, paymentPath, recording), receipt);
   assert.deepEqual(await purchases(), purchaseSnapshot);
   assert.deepEqual(await paymentCounts(), paymentsBefore);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'allocation', 'receivable',
-        'finance_event', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   assert.equal(await migrator.paymentAllocation.count(), allocationsBefore);
 
   await assert.rejects(runtime.$executeRaw`
@@ -1327,7 +1345,6 @@ test('verification denies unauthenticated users and all non-Admin roles includin
   const original = await recordPaymentForVerification();
   const path = verifyPaymentPath(original.id);
   const grantPath = `/staff-grants/${users.staff.id}`;
-  assert.equal((await expectStatus(400, grantPath + '/payment.verify', grantOptions(true))).code, 'INVALID_STAFF_PERMISSION');
   await expectStatus(204, grantPath + '/payment.record', grantOptions(true));
   const legacyGrant = await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'PAYMENT_VERIFY', changedById: users.admin.id,
@@ -1429,12 +1446,22 @@ const allocationRequest = (purchaseId, amount) => adminWrite({ purchaseId, amoun
 async function verifiedPayment() {
   const { id } = await recordPaymentForVerification();
   await expectStatus(200, verifyPaymentPath(id), adminWrite());
+  await expectStatus(200, `/payments/${id}/authorize`, adminWrite({evidenceExceptionReason:'Explicit fixture evidence review and duplicate-source check'}));
   return migrator.payment.findUniqueOrThrow({ where: { id } });
 }
 
 async function allocationPurchase(overrides, price = '25.00') {
   const offer = await acceptanceOffer(price);
   return expectStatus(201, positivePricePath, acceptanceRequest(offer, overrides));
+}
+
+async function historicalOverfundingFixture(paymentId,purchaseId,amount) {
+  // Disposable owner-only import of a pre-integrity legacy fact. Restore the
+  // production-strength runtime trigger before invoking or asserting any API.
+  await migrator.$executeRaw`ALTER TABLE payment_allocation DISABLE TRIGGER payment_guard_allocation`;
+  try { await migrator.$executeRaw`INSERT INTO payment_allocation(payment_id,purchase_id,amount,allocated_by,currency)
+    VALUES(${paymentId}::uuid,${purchaseId}::uuid,${amount}::numeric,${users.admin.id}::uuid,'SAR')`; }
+  finally { await migrator.$executeRaw`ALTER TABLE payment_allocation ENABLE TRIGGER payment_guard_allocation`; }
 }
 
 async function allocationCounts() {
@@ -1459,10 +1486,10 @@ async function assertAllocationAudits(allocations) {
 }
 
 test('Admin records partial allocations across purchases and spends the exact remainder without financial side effects', async () => {
+  const entitlementBefore=await migrator.entitlementEntry.count();
   const payment = await verifiedPayment();
   const { purchaseId } = await allocationPurchase(undefined, '500.00');
-  const complimentary = await expectStatus(201, complimentaryPath, acceptanceRequest(await acceptanceOffer()));
-  const second = await migrator.purchaseAcceptance.findUniqueOrThrow({ where: { id: complimentary.acceptanceId } });
+  const second = await allocationPurchase(undefined, '500.00');
   const purchases = () => migrator.purchase.findMany({
     orderBy: { id: 'asc' }, include: { acceptance: true, membership: true },
   });
@@ -1492,10 +1519,7 @@ test('Admin records partial allocations across purchases and spends the exact re
   assert.deepEqual(await allocationCounts(), counts.map(count => count + 3));
   assert.deepEqual(await migrator.payment.findUniqueOrThrow({ where: { id: payment.id } }), payment);
   assert.deepEqual(await purchases(), beforePurchases);
-  assert.deepEqual(await migrator.$queryRaw`
-    SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-      AND table_name IN ('finance_account', 'installment', 'receivable', 'finance_event',
-        'revenue', 'credit_lot', 'refund', 'entitlement_entry')`, []);
+  assert.equal(await migrator.entitlementEntry.count(),entitlementBefore, 'financial workflow must not grant or consume sessions');
   await assert.rejects(runtime.$executeRaw`UPDATE payment_allocation SET amount = 1 WHERE id = ${first.allocationId}::uuid`,
     error => error.meta?.code === '42501');
   await assert.rejects(runtime.$executeRaw`DELETE FROM payment_allocation WHERE id = ${first.allocationId}::uuid`,
@@ -1507,7 +1531,6 @@ test('allocation is denied to non-Admins even with recording and legacy allocati
   const { purchaseId } = await allocationPurchase();
   const path = allocationPath(payment.id);
   const grantPath = `/staff-grants/${users.staff.id}`;
-  assert.equal((await expectStatus(400, grantPath + '/payment.allocate', grantOptions(true))).code, 'INVALID_STAFF_PERMISSION');
   await expectStatus(204, grantPath + '/payment.record', grantOptions(true));
   const legacy = await migrator.staffGrant.create({ data: {
     staffUserId: users.staff.id, permission: 'PAYMENT_ALLOCATE', changedById: users.admin.id,
@@ -1606,11 +1629,11 @@ test('concurrent Admin allocations wait on the payment row and the losing reques
           SELECT count(*)::int AS waiting, bool_or(${pid} = ANY(pg_blocking_pids(pid))) AS "behindPaymentLock"
           FROM pg_stat_activity
           WHERE datname = ${databaseName} AND usename = 'studio_api'
-            AND wait_event_type = 'Lock' AND query LIKE '%FROM payment WHERE id%'`;
+            AND wait_event_type = 'Lock' AND (query LIKE '%FROM payment WHERE id%' OR query LIKE '%FROM finance_account WHERE client_id%')`;
         if (waiting === 2 && behindPaymentLock) return;
         await delay(15);
       }
-      assert.fail('Both allocation commands must wait for the payment row');
+      assert.fail('Both allocation commands must wait in the account/payment lock chain');
     });
   } finally {
     await attempts;
@@ -1709,8 +1732,7 @@ test('purchase funding uses frozen terms and exactly sums allocations across ver
   });
   assert.equal((await expectStatus(409, allocationPath(second.id), allocationRequest(purchaseId, '0.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
   // Preserve the defensive read regression for legacy/direct-DB overfunded records.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${second.id}::uuid, ${purchaseId}::uuid, 0.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(second.id,purchaseId,'0.01');
   const error = await expectStatus(409, path, admin);
   assert.equal(error.code, 'PURCHASE_OVERFUNDED');
   assert.deepEqual(Object.keys(error).sort(), ['code', 'requestId']);
@@ -1752,14 +1774,25 @@ test('purchase funding validates IDs and denies non-Admins including Staff with 
     assert.equal((await expectStatus(403, path, { access: sessions[role].accessToken })).code, 'FORBIDDEN');
   }
 
-  const grants = ['purchase.read', 'finance.read'];
+  const grants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
   try {
-    for (const grant of grants) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true));
+    for (const [grant, perm] of grants) {
+      await migrator.staffGrant.upsert({
+        where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+        create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+        update: { revokedAt: null, changedById: users.admin.id },
+      });
+    }
     const staff = { access: sessions.staff.accessToken };
     assert.equal((await expectStatus(403, path, staff)).code, 'FORBIDDEN');
     assert.equal((await expectStatus(403, fundingPath(randomUUID()), staff)).code, 'FORBIDDEN');
   } finally {
-    for (const grant of grants) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(false));
+    for (const [, perm] of grants) {
+      await migrator.staffGrant.updateMany({
+        where: { staffUserId: users.staff.id, permission: perm },
+        data: { revokedAt: new Date(), changedById: users.admin.id },
+      });
+    }
   }
 });
 
@@ -1903,8 +1936,15 @@ test('complimentary activation reuses the pending membership and creates no fina
 test('membership activation denies unauthenticated, Staff with grants, Coach, and Client requests', async () => {
   const { purchaseId } = await allocationPurchase();
   const path = activationPath(purchaseId);
-  const assigned = ['payment.record', 'purchase.read', 'finance.read'];
-  for (const grant of assigned) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(true));
+  await expectStatus(204, `/staff-grants/${users.staff.id}/payment.record`, grantOptions(true));
+  const dormantGrants = [['purchase.read', 'PURCHASE_READ'], ['finance.read', 'FINANCE_READ']];
+  for (const [grant, perm] of dormantGrants) {
+    await migrator.staffGrant.upsert({
+      where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+      create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+      update: { revokedAt: null, changedById: users.admin.id },
+    });
+  }
   const legacy = await migrator.staffGrant.findUniqueOrThrow({
     where: { staffUserId_permission: { staffUserId: users.staff.id, permission: 'MEMBERSHIP_ACTIVATE' } },
   });
@@ -1920,7 +1960,13 @@ test('membership activation denies unauthenticated, Staff with grants, Coach, an
     assert.equal((await expectStatus(404, activationPath(randomUUID()), adminWrite({}))).code, 'PURCHASE_NOT_FOUND');
     assert.equal(await migrator.membership.count({ where: { purchaseId } }), 0);
   } finally {
-    for (const grant of assigned) await expectStatus(204, `/staff-grants/${users.staff.id}/${grant}`, grantOptions(false));
+    await expectStatus(204, `/staff-grants/${users.staff.id}/payment.record`, grantOptions(false));
+    for (const [, perm] of dormantGrants) {
+      await migrator.staffGrant.updateMany({
+        where: { staffUserId: users.staff.id, permission: perm },
+        data: { revokedAt: new Date(), changedById: users.admin.id },
+      });
+    }
   }
 });
 
@@ -2005,9 +2051,7 @@ test('activation rejects overfunding, malformed snapshots and purchases without 
   const path = activationPath(purchaseId);
   const payment = await verifiedPayment();
   assert.equal((await expectStatus(409, allocationPath(payment.id), allocationRequest(purchaseId, '25.01'))).code, 'PAYMENT_ALLOCATION_EXCEEDS_PURCHASE_PRICE');
-  // A historical overfunded fixture must still be refused by activation.
-  await migrator.$executeRaw`INSERT INTO payment_allocation (payment_id, purchase_id, amount, allocated_by)
-    VALUES (${payment.id}::uuid, ${purchaseId}::uuid, 25.01, ${users.admin.id}::uuid)`;
+  await historicalOverfundingFixture(payment.id,purchaseId,'25.01');
   assert.equal((await expectStatus(409, path, adminWrite(activateWithOverride))).code, 'PURCHASE_OVERFUNDED');
   await migrator.$executeRaw`UPDATE purchase SET terms = jsonb_set(terms, '{price}', '25'::jsonb) WHERE id = ${purchaseId}::uuid`;
   assert.equal((await expectStatus(500, path, adminWrite({}))).code, 'INTERNAL_ERROR');
@@ -2068,8 +2112,12 @@ test('scheduling authorization scopes Coaches to themselves and denies Staff eve
   assert(coaches.some(row => row.id === other.id));
   assert(!coaches.some(row => row.id === users.client.id));
 
-  for (const permission of ['schedule.read', 'schedule.manage']) {
-    await expectStatus(204, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(true));
+  for (const [permission, perm] of [['schedule.read', 'SCHEDULE_READ'], ['schedule.manage', 'SCHEDULE_MANAGE']]) {
+    await migrator.staffGrant.upsert({
+      where: { staffUserId_permission: { staffUserId: users.staff.id, permission: perm } },
+      create: { staffUserId: users.staff.id, permission: perm, changedById: users.admin.id },
+      update: { revokedAt: null, changedById: users.admin.id },
+    });
   }
   for (const role of ['coach', 'staff', 'client']) {
     const access = sessions[role].accessToken;
@@ -2080,8 +2128,11 @@ test('scheduling authorization scopes Coaches to themselves and denies Staff eve
     await expectStatus(403, schedulePath + '/' + sessionId + '/cancel', { ...adminWrite({ reason: 'Test' }), access });
     if (role !== 'coach') await expectStatus(403, self, { access });
   }
-  for (const permission of ['schedule.read', 'schedule.manage']) {
-    await expectStatus(204, '/staff-grants/' + users.staff.id + '/' + permission, grantOptions(false));
+  for (const perm of ['SCHEDULE_READ', 'SCHEDULE_MANAGE']) {
+    await migrator.staffGrant.updateMany({
+      where: { staffUserId: users.staff.id, permission: perm },
+      data: { revokedAt: new Date(), changedById: users.admin.id },
+    });
   }
   for (const id of [sessionId, another.sessionId]) {
     await expectStatus(204, schedulePath + '/' + id + '/cancel', adminWrite({ expectedRevision: 1, reason: 'Fixture complete' }));
@@ -2235,7 +2286,7 @@ const dateColumn = value => new Date(value + 'T00:00:00Z');
 
 async function bookingMembership(db, actorId, clientId, sessionTypeId, {
   kind = 'SESSION', allowance = kind === 'SESSION' ? 2 : null, activatedAt = new Date(),
-  through = calendarAt(activatedAt, 5), active = true,
+  through = calendarAt(activatedAt, 5), active = true, legacy = false,
 } = {}) {
   const offer = await db.package.create({ data: { code: 'BOOK-' + randomUUID().slice(0, 8).toUpperCase() } });
   const version = await db.packageVersion.create({ data: {
@@ -2245,17 +2296,17 @@ async function bookingMembership(db, actorId, clientId, sessionTypeId, {
   } });
   await db.packageVersion.update({ where: { id: version.id }, data: { publishedAt: activatedAt } });
   const [{ terms }] = await db.$queryRaw`SELECT purchase_terms_for_version(${version.id}::uuid) AS terms`;
-  const { membership } = await db.purchase.create({
-    data: {
-      clientId, packageVersionId: version.id, type: 'COMPLIMENTARY', acceptedById: actorId, acceptedAt: activatedAt, terms,
-      acceptance: { create: { agreementMethod: 'VERBAL_AGREEMENT', agreementEvidence: 'Fixture', purpose: 'Booking fixture' } },
-      membership: { create: active ? {
-        status: 'ACTIVE', activatedAt, validFrom: dateColumn(riyadhDate(activatedAt)), validThrough: dateColumn(through),
-        initialSessionAllowance: allowance,
-      } : {} },
-    },
-    select: { membership: true },
-  });
+  const purchase = await db.purchase.create({ data: {
+    clientId, packageVersionId: version.id, type: 'COMPLIMENTARY', acceptedById: actorId, acceptedAt: activatedAt, terms,
+    acceptance: { create: { agreementMethod: 'VERBAL_AGREEMENT', agreementEvidence: 'Fixture', purpose: 'Booking fixture' } },
+  },select:{id:true}});
+  // Explicit historical columns avoid asking the current Prisma client to insert
+  // defaults for columns which did not exist at this migration boundary.
+  const [{id}]=await db.$queryRaw`INSERT INTO membership(purchase_id,status,activated_at,valid_from,valid_through,initial_session_allowance)
+    VALUES(${purchase.id}::uuid,${active?'ACTIVE':'PENDING_ACTIVATION'}::membership_status,${active?activatedAt:null},
+      ${active?dateColumn(riyadhDate(activatedAt)):null},${active?dateColumn(through):null},${active?allowance:null}) RETURNING id`;
+  const membership=await db.membership.findUniqueOrThrow({where:{id},...(legacy?{select:legacyMembershipFields}:{})});
+  await require('./entitlement-fixture.cjs')(db,membership,actorId);
   return membership;
 }
 
@@ -2304,11 +2355,6 @@ test('booking routes require Admin even with stored Staff grants and validate ex
   const other = await fixture.membership('other');
   const data = bookingInput(session, membership);
   const permissions = ['BOOKING_READ', 'BOOKING_ASSIST', 'BOOKING_APPROVE', 'BOOKING_CANCEL_DECIDE'];
-  for (const permission of permissions) {
-    const name = permission.toLowerCase().replaceAll('_', '.');
-    assert.equal((await expectStatus(400, '/staff-grants/' + users.staff.id + '/' + name, grantOptions(true))).code,
-      'INVALID_STAFF_PERMISSION');
-  }
   await migrator.staffGrant.createMany({ data: permissions.map(permission => ({
     staffUserId: users.staff.id, changedById: users.admin.id, permission,
   })) });
@@ -2545,7 +2591,7 @@ test('PostgreSQL enforces active booking uniqueness, restrictive references and 
     VALUES (${clientId}::uuid, ${sessionId}::uuid, ${membershipId}::uuid) RETURNING id`;
   const indexes = await migrator.$queryRaw`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'booking'`;
   assert.deepEqual(indexes.map(index => index.indexname).sort(), [
-    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_pkey',
+    'booking_active_client_session_key', 'booking_client_id_idx', 'booking_current_verification_id_key', 'booking_id_scheduled_session_id_key', 'booking_membership_id_status_idx', 'booking_membership_key', 'booking_pkey',
     'booking_scheduled_session_id_created_at_id_idx', 'booking_scheduled_session_id_status_idx',
   ]);
   assert.match(indexes.find(index => index.indexname === 'booking_active_client_session_key').indexdef,
@@ -2740,8 +2786,8 @@ test('booking migration upgrades the accepted scheduling baseline and preserves 
       displayName: 'Upgrade Coach', user: { create: { normalizedEmail: 'upgrade-booking-coach@studio.example',
         role: 'COACH', accountState: 'ACTIVE' } },
     } });
-    const type = await db.sessionType.create({ data: { code: 'UPGRADE-BOOKING', name: 'Historical session type', mode: 'GROUP' } });
-    const membership = await bookingMembership(db, admin.id, client.userId, type.id);
+    const type = await legacySessionType(db, { data: { code: 'UPGRADE-BOOKING', name: 'Historical session type', mode: 'GROUP' } });
+    const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(scheduleDate());
     const session = await db.scheduledSession.create({ data: {
       sessionTypeId: type.id, coachId: coach.userId, startsAt, endsAt: new Date(+startsAt + 3600_000), bufferMinutes: 0, capacity: 2,
@@ -2753,10 +2799,12 @@ test('booking migration upgrades the accepted scheduling baseline and preserves 
     copy(bookingMigration);
     deployMigrations(api, migration, schema);
     assert.deepEqual(await db.scheduledSession.findUniqueOrThrow({ where: { id: session.id } }), session);
-    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id } }), membership);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id }, select:legacyMembershipFields }), membership);
     assert.deepEqual(await db.auditLog.findUniqueOrThrow({ where: { id: audit.id } }), audit);
     assert.deepEqual(await readPurchase(), purchase);
     assert.equal(await db.booking.count(), 0);
+    deployMigrations(api,migration);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({where:{id:membership.id},select:legacyMembershipFields}),membership);
     upgradedApp = await startApp({ ...loadConfig({ ...process.env, DATABASE_URL: api.href }), host: '127.0.0.1', port: 0 });
     const { accessToken } = await upgradedApp.get(Sessions).login(admin.normalizedEmail, password);
     const response = await fetch(await upgradedApp.getUrl() + '/api/v1/bookings', {
@@ -2818,8 +2866,6 @@ test('attendance reads only the scoped roster and refuses Admin, Staff, Client a
     create: { staffUserId: users.staff.id, permission: 'ATTENDANCE_READ', changedById: users.admin.id },
     update: { revokedAt: null },
   });
-  assert.equal((await expectStatus(400, '/staff-grants/' + users.staff.id + '/attendance.read', grantOptions(true))).code,
-    'INVALID_STAFF_PERMISSION');
   for (const actor of [sessions.admin, sessions.staff, sessions.client]) {
     await expectStatus(403, f.path, f.submit(undefined, { access: actor.accessToken }));
     if (actor !== sessions.admin) await expectStatus(403, attendancePath(f.session), { access: actor.accessToken });
@@ -2887,7 +2933,7 @@ test('attendance rejects an invalid roster atomically and records only explicitl
   }
   for (const entries of [
     [], [[attended(f.confirmed)]], [attended(f.confirmed), attended({ id: f.confirmed.id.toUpperCase() })],
-    [{ ...attended(f.confirmed), expectedRevision: '0' }], [{ ...attended(f.confirmed), outcome: 'NO_SHOW' }],
+    [{ ...attended(f.confirmed), expectedRevision: '0' }], [{ ...attended(f.confirmed), outcome: 'UNKNOWN_OUTCOME' }],
     [{ ...attended(f.confirmed), membershipId: f.membership.id }],
   ]) await expectStatus(400, f.path, f.submit(entries));
 
@@ -3113,7 +3159,7 @@ test('reaffirmation requires the latest returned revision and acknowledgment of 
   const f = await returnedAttendance();
   const path = participantPath(f) + '/reaffirm';
   assert.equal((await expectStatus(409, participantPath(f) + '/return', returnRequest(f))).code, 'ATTENDANCE_STATE_CONFLICT');
-  for (const fields of [{ outcome: 'NO_SHOW' }, { outcome: 'LATE_CANCELLED' }, { reviewedReturnId: undefined }, { note: 'no fields' }]) {
+  for (const fields of [{ outcome: 'UNKNOWN_OUTCOME' }, { outcome: 'LATE_CANCELLED' }, { reviewedReturnId: undefined }, { note: 'no fields' }]) {
     await expectStatus(400, path, f.reaffirmRequest(fields));
   }
   assert.equal((await expectStatus(409, path, f.reaffirmRequest({ reviewedReturnId: randomUUID() }))).code, 'ATTENDANCE_RETURN_STALE');
@@ -3316,20 +3362,20 @@ test('return migration upgrades the merged attendance baseline without changing 
     const coach = await db.coachProfile.create({ data: { displayName: 'Upgrade coach', user: { create: {
       normalizedEmail: 'attendance-upgrade-coach@example.invalid', role: 'COACH', accountState: 'ACTIVE',
     } } } });
-    const type = await db.sessionType.create({ data: { code: 'ATTENDANCE-UPGRADE', name: 'Upgrade attendance', mode: 'GROUP' } });
-    const membership = await bookingMembership(db, admin.id, client.userId, type.id);
+    const type = await legacySessionType(db, { data: { code: 'ATTENDANCE-UPGRADE', name: 'Upgrade attendance', mode: 'GROUP' } });
+    const membership = await bookingMembership(db, admin.id, client.userId, type.id, {legacy:true});
     const startsAt = new Date(Date.now() - 3600_000);
     const session = await db.scheduledSession.create({ data: {
       sessionTypeId: type.id, coachId: coach.userId, startsAt, endsAt: new Date(+startsAt + 1800_000), bufferMinutes: 0, capacity: 2,
     } });
-    const booking = await db.booking.create({ data: {
+    const booking = await db.booking.create({ select:{id:true,clientId:true,membershipId:true,scheduledSessionId:true,status:true,createdAt:true,updatedAt:true}, data: {
       clientId: client.userId, membershipId: membership.id, scheduledSessionId: session.id, status: 'CONFIRMED',
     } });
-    const attendance = await db.sessionAttendance.create({ data: {
+    const attendance = await db.sessionAttendance.create({ select:{scheduledSessionId:true,servedCoachId:true,servedStartsAt:true,servedSessionTypeId:true}, data: {
       scheduledSessionId: session.id, servedCoachId: coach.userId, servedStartsAt: startsAt, servedSessionTypeId: type.id,
     } });
     const participant = await db.attendanceParticipant.create({ data: { bookingId: booking.id, scheduledSessionId: session.id } });
-    const revision = await db.attendanceRevision.create({ data: {
+    const revision = await db.attendanceRevision.create({ select:{id:true,bookingId:true,revision:true,outcome:true,submittedById:true,submittedAt:true}, data: {
       bookingId: booking.id, revision: 1, outcome: 'ATTENDED', submittedById: coach.userId, submittedAt: startsAt,
     } });
     const [baseline] = await db.$queryRaw`SELECT to_regclass('public.attendance_review_decision')::text AS review`;
@@ -3337,11 +3383,11 @@ test('return migration upgrades the merged attendance baseline without changing 
     copy('20261123000100_attendance_return_reaffirmation');
     deployMigrations(api, migration, schema);
     deployMigrations(api, migration, schema);
-    assert.deepEqual(await db.attendanceRevision.findUniqueOrThrow({ where: { id: revision.id } }), revision);
+    assert.deepEqual(await db.attendanceRevision.findUniqueOrThrow({ select:{id:true,bookingId:true,revision:true,outcome:true,submittedById:true,submittedAt:true},where: { id: revision.id } }), revision);
     assert.deepEqual(await db.attendanceParticipant.findUniqueOrThrow({ where: { bookingId: booking.id } }), participant);
-    assert.deepEqual(await db.sessionAttendance.findUniqueOrThrow({ where: { scheduledSessionId: session.id } }), attendance);
-    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id } }), membership);
-    assert.deepEqual(await db.booking.findUniqueOrThrow({ where: { id: booking.id } }), booking);
+    assert.deepEqual(await db.sessionAttendance.findUniqueOrThrow({ select:{scheduledSessionId:true,servedCoachId:true,servedStartsAt:true,servedSessionTypeId:true},where: { scheduledSessionId: session.id } }), attendance);
+    assert.deepEqual(await db.membership.findUniqueOrThrow({ where: { id: membership.id }, select:legacyMembershipFields }), membership);
+    assert.deepEqual(await db.booking.findUniqueOrThrow({ select:{id:true,clientId:true,membershipId:true,scheduledSessionId:true,status:true,createdAt:true,updatedAt:true},where: { id: booking.id } }), booking);
     assert.equal(await db.attendanceReviewDecision.count(), 0);
     const [{ canInsert, canUpdate, canDelete }] = await db.$queryRaw`SELECT
       has_table_privilege('studio_api', 'attendance_review_decision', 'INSERT') AS "canInsert",
@@ -3365,12 +3411,13 @@ test('S1-A retries every audited stage after rollback and response loss without 
     ['PURCHASE_ACCEPTED_RECORDED', () => [positivePricePath, acceptance], result => { purchaseId = result.purchaseId; }],
     ['PAYMENT_RECORDED', () => [paymentPath, recording], result => { paymentId = result.paymentId; }],
     ['PAYMENT_VERIFIED', () => [verifyPaymentPath(paymentId), adminWrite()], () => {}],
+    ['PAYMENT_AUTHORIZED',()=>[`/payments/${paymentId}/authorize`,adminWrite({evidenceExceptionReason:'Explicit fixture evidence and duplicate review'})],()=>{}],
     ['PAYMENT_ALLOCATED', () => [allocationPath(paymentId), allocationRequest(purchaseId, '20.00')], () => {}],
     ['MEMBERSHIP_ACTIVATED', () => [activationPath(purchaseId), adminWrite({})], () => {}],
   ];
   for (const [action, args, receive] of stages) {
     const [path, options] = args();
-    const status = ['PAYMENT_VERIFIED', 'MEMBERSHIP_ACTIVATED'].includes(action) ? 200 : 201;
+    const status = ['PAYMENT_VERIFIED','PAYMENT_AUTHORIZED', 'MEMBERSHIP_ACTIVATED'].includes(action) ? 200 : 201;
     const before = await Promise.all([migrator.purchase.count(), migrator.payment.count(), migrator.paymentAllocation.count(), migrator.membership.count(), migrator.idempotencyKey.count()]);
     await migrator.$executeRawUnsafe(`ALTER TABLE audit_log ADD CONSTRAINT s1a_reject_stage CHECK (action <> '${action}') NOT VALID`);
     try {
@@ -3569,6 +3616,7 @@ test('S1-B1 keeps an edited Client eligible for S1-A and disablement preserves a
   const { purchaseId } = await expectStatus(201, positivePricePath, acceptanceRequest(offer, { clientId: client.id }));
   const { paymentId } = await expectStatus(201, paymentPath, paymentRequest({ clientId: client.id, amount: '20.00' }));
   await expectStatus(200, verifyPaymentPath(paymentId), adminWrite());
+  await expectStatus(200,`/payments/${paymentId}/authorize`,adminWrite({evidenceExceptionReason:'Explicit fixture evidence review'}));
   await expectStatus(201, allocationPath(paymentId), allocationRequest(purchaseId, '20.00'));
   assert.equal(await migrator.membership.count({ where: { purchaseId } }), 0);
   await expectStatus(200, activationPath(purchaseId), adminWrite({}));
@@ -3724,7 +3772,7 @@ test('Next.js BFF keeps tokens server-side and enforces origin, CSRF, rotation a
     }
     const me = await browser('/api/studio/v1/me');
     assert.equal((await me.json()).id, users.other.id);
-    assert.equal((await browser('/api/studio/v1/admin/commissions')).status, 404);
+    assert.equal((await browser('/api/studio/v1/admin/commissions')).status, 403);
     const oldRefresh = jar.get('__Host-ss_refresh');
     const csrf = (await (await browser('/api/session/csrf')).json()).csrfToken;
     assert.equal((await browser('/api/session/refresh', { method: 'POST', origin: dashboard })).status, 403);
@@ -3741,4 +3789,38 @@ test('Next.js BFF keeps tokens server-side and enforces origin, CSRF, rotation a
     if (processHandle.exitCode === null) processHandle.kill('SIGTERM');
     await exited;
   }
+});
+
+// Historical upgrade fixtures run before metadata columns exist. Insert only the original columns.
+async function legacySessionType(database, {data}) {
+ const [row]=await database.$queryRaw`INSERT INTO session_type(code,name,mode) VALUES(${data.code},${data.name},${data.mode}::session_type_mode) RETURNING id,created_at AS "createdAt",code,name,mode,archived_at AS "archivedAt"`;
+ return row;
+}
+
+
+test('explicit Staff booking delegation preserves audit attribution and schedule cancellation can safely reject pending changes',async()=>{
+ const priorUsers=users,priorSessions=sessions;users={...users};sessions={...sessions};
+ const passwordHash=await hashPassword(password);
+ for(const role of ['admin','staff','client']){const r=role.toUpperCase();users[role]=await migrator.user.create({data:{normalizedEmail:randomUUID()+'@delegation.invalid',role:r,accountState:'ACTIVE',emailVerifiedAt:new Date(),passwordHash,...(r==='CLIENT'?{client:{create:{displayName:'Delegated test Client'}}}:{})}});sessions[role]=await app.get(Sessions).login(users[role].normalizedEmail,password);}
+ try{
+ const f=await bookingFixture(), session=await f.session(), membership=await f.membership();
+ const grants=['booking.read','booking.assist','booking.approve','booking.cancel.decide'];
+ for(const a of grants)await expectStatus(204,`/staff-grants/${users.staff.id}/${a}`,grantOptions(true));
+ const write=body=>({...adminWrite(body),access:sessions.staff.accessToken});
+ const {bookingId}=await expectStatus(201,'/bookings',write(bookingInput(session,membership)));
+ await expectStatus(204,bookingDecision(bookingId,'approve'),write({}));
+ await expectStatus(204,bookingDecision(bookingId,'cancel'),write({reason:'Delegated cancellation'}));
+ const event=await migrator.auditLog.findFirstOrThrow({where:{targetId:bookingId,action:'BOOKING_CANCELLED'}});
+ assert.equal(event.redactedDetails.actorRole,'STAFF');
+ assert.equal(await migrator.entitlementEntry.count({where:{membershipId:membership.id,kind:'CONSUMPTION'}}),0);
+ const next=await f.session({startsAt:new Date(+session.startsAt+7200000),endsAt:new Date(+session.endsAt+7200000)});
+ const id=await createBooking(next,membership);await expectStatus(204,bookingDecision(id,'approve'),adminWrite({}));
+ const changeId=randomUUID();const audit=await migrator.auditLog.create({data:{actorId:users.client.id,action:'BOOKING_CHANGE_REQUESTED',targetType:'BOOKING_CHANGE_REQUEST',targetId:changeId,requestId:randomUUID(),redactedDetails:{}}});
+ await migrator.bookingChangeRequest.create({data:{id:changeId,bookingId:id,clientId:users.client.id,kind:'CANCEL',reason:'Pending Client request',auditId:audit.id}});
+ for(const a of grants)await expectStatus(204,`/staff-grants/${users.staff.id}/${a}`,grantOptions(false));
+ await expectStatus(204,`/staff-grants/${users.staff.id}/schedule.manage`,grantOptions(true));
+ await expectStatus(204,'/scheduling/sessions/'+next.id+'/cancel',write({expectedRevision:next.revision,reason:'Authorized schedule cancellation'}));
+ assert.equal((await migrator.bookingChangeDecision.findUniqueOrThrow({where:{requestId:changeId}})).decision,'REJECTED');
+ await expectStatus(204,`/staff-grants/${users.staff.id}/schedule.manage`,grantOptions(false));
+ }finally{users=priorUsers;sessions=priorSessions;}
 });

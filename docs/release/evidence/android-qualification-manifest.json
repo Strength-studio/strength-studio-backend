@@ -1,0 +1,60 @@
+{
+  "sourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "applicationId": "com.strengthstudio.strength_studio",
+  "applicationIdFinal": false,
+  "apiOrigin": "https://studio.example.invalid/api/v1/",
+  "targetSdk": 36,
+  "minSdk": 24,
+  "pubspecLockSha256": "cca76ec1b8f4a84ecfdac394d5875cbdacdbc569f96fa24f8dc82de11bf16f73",
+  "artifacts": [
+    {
+      "kind": "debug-apk",
+      "file": "app-debug.apk",
+      "sha256": "2a7193d2c7c0328599d333120e88b9f287f8a62b3e2a399081b411f0e1bb961c",
+      "bytes": 167870407,
+      "unsigned": false,
+      "elf64Aligned16KiB": [
+        "lib/arm64-v8a/libVkLayer_khronos_validation.so",
+        "lib/arm64-v8a/libdartjni.so",
+        "lib/arm64-v8a/libflutter.so",
+        "lib/x86_64/libdartjni.so",
+        "lib/x86_64/libflutter.so"
+      ]
+    },
+    {
+      "kind": "unsigned-release-apk",
+      "file": "app-release.apk",
+      "sha256": "09b99be831f58b1cafeabf3edc6b2c8c7347192939da9cf33567b78a482951da",
+      "bytes": 54360227,
+      "unsigned": true,
+      "elf64Aligned16KiB": [
+        "lib/arm64-v8a/libapp.so",
+        "lib/arm64-v8a/libdartjni.so",
+        "lib/arm64-v8a/libflutter.so",
+        "lib/x86_64/libapp.so",
+        "lib/x86_64/libdartjni.so",
+        "lib/x86_64/libflutter.so"
+      ]
+    },
+    {
+      "kind": "unsigned-release-aab",
+      "file": "app-release.aab",
+      "sha256": "06ef2ac361d4f20a38a87d67d3951465c3dc753d5c255abdab207e4882e40316",
+      "bytes": 53594179,
+      "unsigned": true,
+      "elf64Aligned16KiB": [
+        "base/lib/arm64-v8a/libapp.so",
+        "base/lib/arm64-v8a/libdartjni.so",
+        "base/lib/arm64-v8a/libflutter.so",
+        "base/lib/x86_64/libapp.so",
+        "base/lib/x86_64/libdartjni.so",
+        "base/lib/x86_64/libflutter.so"
+      ]
+    }
+  ],
+  "distributionReady": false,
+  "physicalDevices": "NOT_TESTED",
+  "runtime16KiB": "NOT_TESTED",
+  "providerDelivery": "NOT_TESTED",
+  "playUploadPerformed": false
+}

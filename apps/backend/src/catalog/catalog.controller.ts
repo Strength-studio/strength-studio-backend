@@ -1,9 +1,9 @@
 import { applyDecorators, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequireAction, StudioRequest } from '../platform/http';
 import {
   ArchivePackageDto, ArchiveSessionTypeDto, CatalogPageDto, CreatePackageDto, CreateSessionTypeDto,
-  CreateVersionDto, EditVersionDto, PublishVersionDto,
+  CreateVersionDto, EditVersionDto, EditSessionTypeDto, PublishVersionDto, SessionTypePageDto, ManagedSessionTypePageDto,
 } from './catalog.dto';
 import { CatalogService } from './catalog.service';
 
@@ -79,8 +79,21 @@ export class CatalogController {
   }
 
   @Get('session-types') @RequireAction('catalog.read')
+  @ApiOkResponse({ type: SessionTypePageDto })
   listSessionTypes(@Query() query: CatalogPageDto) {
     return this.catalog.listSessionTypes(query);
+  }
+
+  @Get('session-types/management') @RequireAction('catalog.manage')
+  @ApiOkResponse({ type: ManagedSessionTypePageDto })
+  managedSessionTypes(@Query() query: CatalogPageDto, @Req() req: StudioRequest) {
+    return this.catalog.managedSessionTypes(req.access!, query);
+  }
+
+  @Patch('session-types/:sessionTypeId') @CatalogWrite() @HttpCode(204)
+  editSessionType(@Param('sessionTypeId', ParseUUIDPipe) id: string, @Body() dto: EditSessionTypeDto,
+    @Headers('idempotency-key') key: string | undefined, @Req() req: StudioRequest) {
+    return this.catalog.editSessionType(command(req, key), id.toLowerCase(), dto);
   }
 
   @Post('session-types') @CatalogWrite()

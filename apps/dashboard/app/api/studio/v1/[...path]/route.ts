@@ -1,3 +1,12 @@
+import { accountRequestPath, accountRequestRelay } from '../../../../../lib/account-request-relay';
+import { commissionPath, commissionRelay } from '../../../../../lib/commission-relay';
+import {attendancePolicyRelay} from '../../../../../lib/attendance-policy-relay';
+import {operationsCenterRelay} from '../../../../../lib/operations-center-relay';
+import {clientWorkflowRelay} from '../../../../../lib/client-workflow-relay';
+import {notificationRelay} from '../../../../../lib/notification-relay';
+import {financialPath,financialRelay} from '../../../../../lib/financial-relay';
+import { integrityPath, integrityRelay } from '../../../../../lib/integrity-relay';
+import { operationsPath, operationsRelay } from '../../../../../lib/operations-relay';
 import { NextRequest, NextResponse } from 'next/server';
 import { onboardingRelay, onboardingRoute } from '../../../../../lib/onboarding-relay';
 import { attendanceHistoryResponse, attendanceQuery, attendanceResponse, attendanceRoute } from '../../../../../lib/attendance';
@@ -8,7 +17,9 @@ import { purchaseRelay } from '../../../../../lib/purchase-funding-relay';
 import { commercialRelay } from '../../../../../lib/commercial-relay';
 import { clientWriteRelay, clientWriteRoute, rejectedClientWrite } from '../../../../../lib/client-write-relay';
 import { schedulingQuery, schedulingResponse, schedulingRoute } from '../../../../../lib/scheduling';
-import { accessCookie, api, refreshCookie, reply, trustedOrigin, validCsrf } from '../../../../../lib/session';
+import { accessCookie, api, forwardedClientIp, refreshCookie, reply, resolveIdentity, trustedOrigin, validCsrf } from '../../../../../lib/session';
+
+const actorUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Route = { params: Promise<{ path: string[] }> };
 
@@ -42,6 +53,15 @@ function rejectedAttendanceRequest(parts: string[]) {
 
 async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST' | 'PATCH') {
   const { path: parts } = await route.params;
+  if (accountRequestPath(parts))return accountRequestRelay(request,parts);
+  if (commissionPath(parts))return commissionRelay(request,parts);
+  if (parts[0]==='attendance-policy')return attendancePolicyRelay(request,parts);
+  if (parts[0]==='operations') return operationsCenterRelay(request,parts);
+  if (parts[0]==='client-workflows') return clientWorkflowRelay(request,parts);
+  if (parts[0]==='notifications') return notificationRelay(request,parts);
+  if (financialPath(parts)) return financialRelay(request,parts);
+  if (integrityPath(parts)) return integrityRelay(request, parts);
+  if (operationsPath(parts)) return operationsRelay(request, parts);
   if (onboardingRoute(request.method, parts)) return onboardingRelay(request, parts);
   if (clientWriteRoute(request.method, parts) || parts[0] === 'users') return clientWriteRelay(request, parts);
   if (parts[0] === 'purchases' && ['positive-price', 'complimentary'].includes(parts[1])) return commercialRelay(request, parts);
@@ -61,21 +81,31 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
   const token = request.cookies.get(accessCookie)?.value;
   if (!token) return reply({ code: 'UNAUTHENTICATED' }, 401);
   try {
+    const forwardedFor = forwardedClientIp(request);
     if (method !== 'GET') {
       const refresh = request.cookies.get(refreshCookie)?.value;
       if (!trustedOrigin(request) || !refresh || !validCsrf(request, refresh)) return reply({ code: 'CSRF_DENIED' }, 403);
     }
     if (legacy) {
-      const result = await api(legacy, method, { token });
+      if (legacy === 'me') {
+        const identity = await resolveIdentity(token, forwardedFor);
+        if (!identity.ok) return reply({ code: 'API_REQUEST_FAILED' }, identity.status);
+        return reply(identity.actor);
+      }
+      const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+      if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      const identity = await resolveIdentity(token, forwardedFor);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      const result = await api(legacy, method, { token, forwardedFor });
       if (!result.ok) return reply({ code: 'API_REQUEST_FAILED' }, result.status);
       const body = await result.json();
-      return reply(legacy === 'me' ? { id: body.id, email: body.email, role: body.role }
-        : { ticket: body.ticket, expiresAt: body.expiresAt });
+      return reply({ ticket: body.ticket, expiresAt: body.expiresAt });
     }
     if (client) {
       const query = clientQuery(client, request.nextUrl.searchParams);
       if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
-      const result = await readClientRoute(client, parts.join('/'), token, query);
+      const result = await readClientRoute(client, parts.join('/'), token, query, forwardedFor);
       return result.ok ? reply(result.data) : reply(result.error, result.status);
     }
     const query = attendance ? attendanceQuery(attendance, request.nextUrl.searchParams)
@@ -83,13 +113,19 @@ async function forward(request: NextRequest, route: Route, method: 'GET' | 'POST
       : scheduling ? schedulingQuery(scheduling, request.nextUrl.searchParams)
       : catalog ? catalogQuery(catalog, request.nextUrl.searchParams) : null;
     if (!query) return reply({ code: 'INVALID_INPUT' }, 400);
-    let options: Parameters<typeof api>[2] = { token, query };
+    let options: Parameters<typeof api>[2] = { token, query, forwardedFor };
     if (method !== 'GET') {
+      // Bind the rendered actor to the cookie identity; missing metadata must not opt out.
+      const suppliedActor = request.headers.get('x-studio-actor') ?? '';
+      if (!actorUuid.test(suppliedActor)) return reply({ code: 'ACTOR_CHANGED' }, 403);
       const key = request.headers.get('idempotency-key') ?? '';
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return reply({ code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       const payload = await catalogBody(request, booking === 'approve');
       if ('status' in payload) return reply({ code: payload.status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_INPUT' }, payload.status);
-      options = { token, body: payload.body, idempotencyKey: key };
+      const identity = await resolveIdentity(token, forwardedFor);
+      if (!identity.ok) return reply({ code: identity.status === 401 ? 'UNAUTHENTICATED' : 'DASHBOARD_UNAVAILABLE' }, identity.status === 401 ? 401 : 503);
+      if (identity.actor.id !== suppliedActor) return reply({ code: 'ACTOR_CHANGED' }, 403);
+      options = { token, body: payload.body, idempotencyKey: key, forwardedFor };
     }
     const result = await api(parts.join('/'), method, options);
     if (!result.ok) return reply(await catalogError(result), result.status);
@@ -112,8 +148,15 @@ export function HEAD(request: NextRequest, route: Route) {
 
 export async function OPTIONS(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'attendance-policy') return attendancePolicyRelay(request,path);
+  if (path[0] === 'operations') return operationsCenterRelay(request, path);
+  if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
+  if (path[0] === 'notifications') return notificationRelay(request, path);
+  if (financialPath(path)) return financialRelay(request,path);
+  if (integrityPath(path)) return integrityRelay(request, path);
+  if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
-  if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
+  if (path[0] === 'purchases' && ['positive-price', 'complimentary'].includes(path[1])) return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);
   if (path[0] === 'purchases') return purchaseRelay(request, path);
   if (attendanceOrOwnSchedulePath(path)) return rejectedAttendanceRequest(path);
@@ -132,8 +175,15 @@ export function PATCH(request: NextRequest, route: Route) {
 
 export async function PUT(request: NextRequest, route: Route) {
   const { path } = await route.params;
+  if (path[0] === 'attendance-policy') return attendancePolicyRelay(request,path);
+  if (path[0] === 'operations') return operationsCenterRelay(request, path);
+  if (path[0] === 'client-workflows') return clientWorkflowRelay(request, path);
+  if (path[0] === 'notifications') return notificationRelay(request, path);
+  if (financialPath(path)) return financialRelay(request,path);
+  if (integrityPath(path)) return integrityRelay(request, path);
+  if (operationsPath(path)) return operationsRelay(request, path);
   if (path[0] === 'users') return clientWriteRelay(request, path);
-  if (path[0] === 'purchases' && path[1] === 'positive-price') return commercialRelay(request, path);
+  if (path[0] === 'purchases' && ['positive-price', 'complimentary'].includes(path[1])) return commercialRelay(request, path);
   if (path[0] === 'payments') return commercialRelay(request, path);
   if (path[0] === 'purchases') return purchaseRelay(request, path);
   if (attendanceOrOwnSchedulePath(path)) return rejectedAttendanceRequest(path);

@@ -1,0 +1,133 @@
+Observed 2026-12-05 Africa/Cairo. Worktrees share one Git repository.
+
+worktree /home/kraken/Programming/Projects/Strength Studio
+HEAD 487872d3287116c4ab5b7430cfab0b0573b0e292
+branch refs/heads/fix/booking-future-session-validation
+
+worktree /home/kraken/Programming/Projects/Strength Studio Consolidation
+HEAD ffd2131e552adc8da658fbd1476e92e6812bb4cf
+branch refs/heads/integration/strength-studio-consolidation
+
+worktree /home/kraken/Programming/Projects/Strength Studio E2 Review
+HEAD 041fca0fd829fb2b5dc0529e211285e040e7916c
+detached
+
+worktree /home/kraken/Programming/Projects/Strength Studio E3
+HEAD 072e9a6475ddc5502d6095d71c2cb42441875e45
+branch refs/heads/codex/s17-wave-e3-review-remediation
+
+worktree /home/kraken/Programming/Projects/Strength Studio M3-S1
+HEAD c189b9c0314dbea7202524ca2be5399307a3e29c
+branch refs/heads/codex/m3-s1-coach-attendance
+
+worktree /home/kraken/Programming/Projects/Strength Studio M3-S1-PR2
+HEAD beefbe04bde18ef8cf8de4675d22809125daae88
+branch refs/heads/codex/m3-s1-attendance-corrections
+
+worktree /home/kraken/Programming/Projects/Strength Studio M5 S17-A
+HEAD fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af
+branch refs/heads/codex/m5-s17a-effect-advisory-20261201
+
+worktree /home/kraken/Programming/Projects/Strength Studio M5 S17-B
+HEAD fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af
+branch refs/heads/codex/m5-s17b-qualification-20261201
+
+worktree /home/kraken/Programming/Projects/Strength Studio MVP Audit 20261124
+HEAD beefbe04bde18ef8cf8de4675d22809125daae88
+branch refs/heads/codex/full-platform-mvp-audit-20261124
+
+worktree /home/kraken/Programming/Projects/Strength Studio Master Integration
+HEAD afd825f1ffc2282b934e93d3c41c5e07b3971c5c
+branch refs/heads/codex/master-integration-release-20261205
+
+worktree /home/kraken/Programming/Projects/Strength Studio Milestone 1
+HEAD e1bd6b48a55e5e61259a9c924a2ef0227f9f684b
+branch refs/heads/codex/milestone1-business-operations-20261129
+
+worktree /home/kraken/Programming/Projects/Strength Studio Milestone 2
+HEAD c2cfab8438b67743098ebe86ea0c219d42876ef4
+branch refs/heads/codex/milestone-2-integrity-20261129
+
+worktree /home/kraken/Programming/Projects/Strength Studio Milestone 3
+HEAD 5ba3e8cce1170f2076bf148eaca969a060132de2
+branch refs/heads/codex/milestone-3-platform-20261129
+
+worktree /home/kraken/Programming/Projects/Strength Studio Milestone 4
+HEAD d091c306f096fd456cee867ab00770ce24e2fa19
+branch refs/heads/codex/milestone-4-mobile-foundation-20261130
+
+worktree /home/kraken/Programming/Projects/Strength Studio Next Milestone
+HEAD d1c45d999a2b1c93d3c94f52061efdb1f5835d91
+branch refs/heads/codex/m3-technical-readiness
+
+worktree /home/kraken/Programming/Projects/Strength Studio Policy
+HEAD 27a98b108bd74f87671471eb5b7addf0693655f2
+branch refs/heads/codex/attendance-booking-policy-v1
+
+worktree /home/kraken/Programming/Projects/Strength Studio S1-A
+HEAD cb2d3f1a830ace368648eecdc71b5f29ebff1eaa
+branch refs/heads/codex/s1a-commercial-integration
+
+worktree /home/kraken/Programming/Projects/Strength Studio S1-B1
+HEAD 7dfa9264e7420dbd618b50e2c46632169857ce5d
+branch refs/heads/codex/s2a-client-onboarding-20261127
+
+worktree /home/kraken/Programming/Projects/Strength Studio S1-C Complimentary
+HEAD bde69eb17a4bfee25bdf00e023df7d8b014985bc
+branch refs/heads/codex/s1c-complimentary-operations-20261128
+
+worktree /home/kraken/Programming/Projects/Strength Studio S18
+HEAD afd825f1ffc2282b934e93d3c41c5e07b3971c5c
+branch refs/heads/codex/s18-launch-candidate-readiness
+
+worktree /home/kraken/Programming/Projects/Strength Studio S2-A Clean PR
+HEAD af755f81a2f24385766b85d0bfec58cfd338841f
+branch refs/heads/codex/pr-s2a-clean-20261128
+
+
++ codex/attendance-booking-policy-v1                            27a98b1 (/home/kraken/Programming/Projects/Strength Studio Policy) feat(s18): enforce approved attendance booking and dispute policy
++ codex/full-platform-mvp-audit-20261124                        beefbe0 (/home/kraken/Programming/Projects/Strength Studio MVP Audit 20261124) [origin/codex/full-platform-mvp-audit-20261124] Merge pull request #3 from Strength-studio/integration/strength-studio-consolidation
++ codex/m3-s1-attendance-corrections                            beefbe0 (/home/kraken/Programming/Projects/Strength Studio M3-S1-PR2) [origin/main: behind 2] Merge pull request #3 from Strength-studio/integration/strength-studio-consolidation
++ codex/m3-s1-coach-attendance                                  c189b9c (/home/kraken/Programming/Projects/Strength Studio M3-S1) [origin/codex/m3-s1-coach-attendance] feat: add coach attendance submission and admin review
++ codex/m3-technical-readiness                                  d1c45d9 (/home/kraken/Programming/Projects/Strength Studio Next Milestone) [origin/codex/m3-technical-readiness] docs: add milestone 3 technical readiness, next slices, and owner decision brief
++ codex/m5-s17a-effect-advisory-20261201                        fdd1f2f (/home/kraken/Programming/Projects/Strength Studio M5 S17-A) [origin/codex/m5-s17a-effect-advisory-20261201] fix(m5): override Prisma config Effect dependency to remediate ReDoS advisory
++ codex/m5-s17b-qualification-20261201                          fdd1f2f (/home/kraken/Programming/Projects/Strength Studio M5 S17-B) fix(m5): override Prisma config Effect dependency to remediate ReDoS advisory
+* codex/master-integration-release-20261205                     afd825f fix(s18): update Android lint patch for Java 17 release builds
++ codex/milestone-2-integrity-20261129                          c2cfab8 (/home/kraken/Programming/Projects/Strength Studio Milestone 2) [origin/codex/milestone-2-integrity-20261129] fix(m2): guard financial forms during initial loading
++ codex/milestone-3-platform-20261129                           5ba3e8c (/home/kraken/Programming/Projects/Strength Studio Milestone 3) [origin/codex/milestone-3-platform-20261129] docs: close S5-S11 internal-test implementation and review handoff
++ codex/milestone-4-mobile-foundation-20261130                  d091c30 (/home/kraken/Programming/Projects/Strength Studio Milestone 4) [origin/codex/milestone-4-mobile-foundation-20261130] docs(m4): align mobile entry-point handoffs with completed implementation and pending acceptance
++ codex/milestone1-business-operations-20261129                 e1bd6b4 (/home/kraken/Programming/Projects/Strength Studio Milestone 1) [origin/codex/milestone1-business-operations-20261129] test(m1): verify Staff profile editing and record delivery
++ codex/pr-s2a-clean-20261128                                   af755f8 (/home/kraken/Programming/Projects/Strength Studio S2-A Clean PR) [origin/codex/pr-s2a-clean-20261128] feat(onboarding): prepare clean S2-A delivery
++ codex/s17-wave-e3-review-remediation                          072e9a6 (/home/kraken/Programming/Projects/Strength Studio E3) [origin/codex/s17-wave-e3-review-remediation] docs(s17-e3): record independent review and completed qualification
++ codex/s18-launch-candidate-readiness                          afd825f (/home/kraken/Programming/Projects/Strength Studio S18) [origin/codex/s18-launch-candidate-readiness] fix(s18): update Android lint patch for Java 17 release builds
++ codex/s1a-commercial-integration                              cb2d3f1 (/home/kraken/Programming/Projects/Strength Studio S1-A) [origin/codex/s1a-commercial-integration] test: expand concurrency test for attendance reaffirmations with explicit locking scenarios
+  codex/s1b1-client-profile-maintenance-20261127                153690b docs: document S1-B1 merge, post-merge verification, and updated execution roadmap
++ codex/s1c-complimentary-operations-20261128                   bde69eb (/home/kraken/Programming/Projects/Strength Studio S1-C Complimentary) [origin/codex/s1c-complimentary-operations-20261128] feat(commercial): add complimentary purchase operations
++ codex/s2a-client-onboarding-20261127                          7dfa926 (/home/kraken/Programming/Projects/Strength Studio S1-B1) [origin/codex/s2a-client-onboarding-20261127] feat(s2a): finalize admin client onboarding
++ fix/booking-future-session-validation                         487872d (/home/kraken/Programming/Projects/Strength Studio) [origin/fix/booking-future-session-validation] feat: validate that booking session starts after current time
++ integration/strength-studio-consolidation                     ffd2131 (/home/kraken/Programming/Projects/Strength Studio Consolidation) [origin/integration/strength-studio-consolidation] chore: consolidate repository provenance and readiness
+  main                                                          1fb9c22 [origin/main] Implement Admin Client profile maintenance (#5)
+  remotes/origin/codex/full-platform-mvp-audit-20261124         beefbe0 Merge pull request #3 from Strength-studio/integration/strength-studio-consolidation
+  remotes/origin/codex/m3-s1-coach-attendance                   c189b9c feat: add coach attendance submission and admin review
+  remotes/origin/codex/m3-technical-readiness                   d1c45d9 docs: add milestone 3 technical readiness, next slices, and owner decision brief
+  remotes/origin/codex/m5-s17a-effect-advisory-20261201         fdd1f2f fix(m5): override Prisma config Effect dependency to remediate ReDoS advisory
+  remotes/origin/codex/milestone-2-integrity-20261129           c2cfab8 fix(m2): guard financial forms during initial loading
+  remotes/origin/codex/milestone-3-platform-20261129            5ba3e8c docs: close S5-S11 internal-test implementation and review handoff
+  remotes/origin/codex/milestone-4-mobile-foundation-20261130   d091c30 docs(m4): align mobile entry-point handoffs with completed implementation and pending acceptance
+  remotes/origin/codex/milestone1-business-operations-20261129  e1bd6b4 test(m1): verify Staff profile editing and record delivery
+  remotes/origin/codex/pr-s2a-clean-20261128                    af755f8 feat(onboarding): prepare clean S2-A delivery
+  remotes/origin/codex/s17-c1-mobile-contract-auth              d546467 style(s17-c1): use Dart 3.14 null-aware map elements in logout payload
+  remotes/origin/codex/s17-c2-staging-runtime-delivery          3bbcd09 docs(s17-c2): update remediation tracker and add S17-C2 report
+  remotes/origin/codex/s17-c3-staging-bootstrap-deployment      3699cd8 docs(s17-c3): record final security hardening evidence and superseded history
+  remotes/origin/codex/s17-wave-d-unified-remediation           68ca2cd docs(s17-wave-d): publish unified remediation report, S17-C4 requalification report, manifest & updated tracker
+  remotes/origin/codex/s17-wave-e-adversarial-remediation       cf6103e docs(s17-wave-e): publish adversarial remediation & requalification report (ADV-01..ADV-15)
+  remotes/origin/codex/s17-wave-e2-remediation                  041fca0 docs(s17-wave-e2): add Wave E2 remediation & verification report
+  remotes/origin/codex/s17-wave-e3-review-remediation           072e9a6 docs(s17-e3): record independent review and completed qualification
+  remotes/origin/codex/s18-launch-candidate-readiness           afd825f fix(s18): update Android lint patch for Java 17 release builds
+  remotes/origin/codex/s1a-commercial-integration               cb2d3f1 test: expand concurrency test for attendance reaffirmations with explicit locking scenarios
+  remotes/origin/codex/s1b1-client-profile-maintenance-20261127 4630462 Implement Admin Client profile maintenance
+  remotes/origin/codex/s1c-complimentary-operations-20261128    bde69eb feat(commercial): add complimentary purchase operations
+  remotes/origin/codex/s2a-client-onboarding-20261127           7dfa926 feat(s2a): finalize admin client onboarding
+  remotes/origin/fix/booking-future-session-validation          487872d feat: validate that booking session starts after current time
+  remotes/origin/integration/strength-studio-consolidation      ffd2131 chore: consolidate repository provenance and readiness
+  remotes/origin/main                                           1fb9c22 Implement Admin Client profile maintenance (#5)

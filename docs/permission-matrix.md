@@ -2,13 +2,29 @@
 
 This is the canonical action and resource map for the [API contract](api-contract.md). Deny unlisted actions. NestJS services check the current role, grant, and resource on reads and commands. Frontend visibility is presentation only. Each Staff grant is independent, starts disabled, and enables only its named action. The Staff column shows the target grantable actions. Proposed action names and deferred workflow bindings require implementation. See the [Foundation authorization differences](#foundation-authorization-differences).
 
+## Implemented Milestone 1 operations — 29 November 2026
+
+The broader target matrix below retains proposed/deferred permissions. For the current Business & Membership Operations delivery, [the implementation tracker](milestone-1-business-operations.md) and [operational contracts](milestone-1-operations.md) distinguish shipped actions from that target. This section updates the earlier Foundation gaps.
+
+| Implemented boundary | Admin | Staff | Coach | Client / public |
+|---|---|---|---|---|
+| Team provisioning, profile, account/grant history; assignment management | `user.manage`; history also requires `audit.read` | Denied | Denied | Denied |
+| Explicit Staff grants | `staff.grant.manage` | Denied | Denied | Denied |
+| Effective Staff delegation | Approved Admin actions | Exactly `client.manage`, `catalog.read`, `catalog.manage`, `audit.read`, `payment.record`, each explicitly granted | No Staff delegation | No Staff delegation |
+| Own current Client assignments | Through Admin management | Denied | `coach.clients.read`, own assignments only; Client IDs/names | Denied |
+| Registration rollout | `studio.configure`, expected policy revision and reason | Denied | Denied | Public reads availability; Client-only neutral start/resend obey rollout policy |
+| Account setup and recovery | Capability-bound proof flows; recovery for verified ACTIVE Admin | Setup after Admin invitation | Setup after Admin invitation | Separate email/password setup; recovery only for verified ACTIVE Client |
+| Membership lifecycle/read/confirmed-booking queue | `membership.manage`, reasons, expected revision, booking guard | Denied even with legacy grants | Denied | Denied |
+
+No legacy grant record acquires a new effective action. Scheduled-session assignment, financial authority, commissions, attendance and future entitlement rules remain independent. Public proof completion is not an ordinary role/session grant.
+
 ## Resource scope
 
 - **Admin** can act on studio records for listed actions. Admin still follows command state, policy, and integrity checks.
 - **Staff** can act only through the listed grant on eligible records in the single studio. Validate the full target relationship, including the parent purchase, booking, or attendance record. If an approved restriction cannot be enforced, deny the action. There is no implicit grant through another action or role.
-- **Coach** can read their own availability and assigned schedule. Participant and attendance access requires the coach's assignment to that session. Historical attendance uses the served reservation. Return only the client information needed for that assignment.
+- **Coach** can read their own availability and assigned schedule, plus current manually assigned Client IDs/names through `coach.clients.read`. Participant and attendance access requires the coach's assignment to that session. Historical attendance uses the served reservation. Return only the client information needed for that assignment.
 - **Client** can read or act on their own records. Resolve ownership through the client profile and the related purchase, finance account, membership, or booking. Published public offers and eligible slot listings use dedicated views. Private offers require the matching client. Apply the same scope to lists, details, exports, and notification reads.
-- **Invitations** through Admin-only `user.manage` in S2-A create only Client accounts. Staff `client.manage` retains existing reads and confers no onboarding write. The server sets the role. Reject role and grant fields in the request. Coach or Staff account management is a separate Admin action. Email verification and Admin-controlled self-registration are approved. S2-A account enablement is implemented for Admin-invited Clients. Self-registration and initial Admin bootstrap remain gated by [O-02/O-14](open-decisions.md).
+- **Invitations** through Admin-only `user.manage` in S2-A create only Client accounts. Staff `client.manage` retains existing reads and confers no onboarding write. The server sets the role. Reject role and grant fields in the request. Coach or Staff account management is a separate Admin action. Email verification and Admin-controlled self-registration are approved. S2-A account enablement is implemented for Admin-invited Clients. The later Milestone 1 implementation adds fixed-role Staff/Coach invitations, controlled Client self-registration and eligible Client/Admin recovery. Initial Admin bootstrap remains gated by [O-02/O-14](open-decisions.md).
 
 | Action | Admin | Staff grant | Coach | Client |
 |---|---|---|---|---|
@@ -95,3 +111,63 @@ Client can manage invitations or obtain an Admin disclosure. Public endpoints
 consume only exact-stage onboarding capabilities and never grant arbitrary role,
 identity linking, account reactivation or pre-ACTIVE sessions. S1-B1 display-name
 and disablement behavior remains independent. See [implemented contracts](api-contract.md#implemented-s2-a-admin-client-onboarding).
+
+## Implemented S5 permissions
+
+| Action | Admin | Staff | Coach | Client |
+|---|---|---|---|---|
+| attendance.verify / verification queue | Yes, test capture gate for writes | Denied | Denied | Denied |
+| entitlement.read | Studio records | Denied | Denied | Own Membership/ledger, safe fields only |
+| entitlement.adjust / exact reversal | Yes, reason and immutable audit | Denied | Denied | Denied |
+
+Existing assigned-Coach attendance history now includes verification status and
+actor/time. It confers no adjustment, financial or verification authority. Legacy
+grants remain ineffective. No commission permission or private data path changes.
+
+## Implemented S6 permissions
+
+`finance.read`: Admin studio scope, Client own purchases/installments/allocations;
+Staff and Coach denied, including legacy FINANCE_READ/INSTALLMENT_MANAGE grants.
+`installment.manage`: Admin-only plan creation and reasoned due-date revision.
+`payment.allocate` remains Admin-only with exact receipt/purchase/installment
+ownership. No grant is implicitly activated. General reports/exports remain S11.
+
+## 30 November 2026 — M2 financial integrity
+
+Admin alone authorizes receipts, manages receipt namespaces, grants/converts/applies/
+decreases credit, initiates and decides corrections, reallocates sources, decides/
+claims/reconciles refunds and reads reconciliation. Staff require the independent
+`payment.correction.request` grant and can request only; no balance effect or finance
+read is implied. Clients read only their own safe payment/credit/posting/refund
+records and may request their own unapplied receipt refund. Coaches have no finance
+authority. Browser writes also require current actor, Origin/Host, CSRF and retry key.
+
+## M3 notifications
+
+Each current authenticated account reads only its own inbox/preferences and changes
+only own read state/preferences. Admin alone inspects delivery operations and
+replays failed internal jobs in the isolated test harness; Staff/Coach/Client cannot
+inspect another recipient or replay. No notification grants financial or attendance
+verification authority. Production/external dispatch remains paused.
+
+## M3 Client booking authority
+
+`booking.request` is Client-only and always binds Client identity from the current
+session. It permits own availability/choices/history and pending requests, never
+Admin approval or immediate cancellation. Staff/Coach/Admin have no own-Client action
+through this surface. Existing Admin `booking.approve` separately governs change
+review/decisions. Client body/query identity injection is rejected.
+
+M3 Coach mobile integration reuses `schedule.read_own`, `coach.clients.read`, scoped
+`attendance.read/submit/reaffirm` and own inbox. It adds no financial, commission,
+Booking decision, Admin verification or entitlement authority. Current/served
+assignment remains server-checked; production capture stays closed.
+
+## M3 operations and recovery
+
+`operations.read` and `operations.export` are active-Admin only. Staff, Client and
+Coach are denied even with obsolete report/export grants. Export downloads require
+the exporting Admin's current active session. Operational audit excludes commission,
+authentication and proof actions and strips unrecognized details. No Admin page or
+API starts a backup, restores a database, sends email or deploys code. Disposable
+backup tooling requires an explicit private loopback test configuration.

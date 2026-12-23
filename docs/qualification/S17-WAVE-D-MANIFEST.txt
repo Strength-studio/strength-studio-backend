@@ -1,0 +1,83 @@
+STRENGTH STUDIO — S17 WAVE D UNIFIED REMEDIATION & S17-C4 REQUALIFICATION MANIFEST
+==================================================================================
+Generated: 2026-12-01
+Repository: Strength-studio/strength-studio-backend
+Branch: codex/s17-wave-d-unified-remediation
+Draft PR: #16 (https://github.com/Strength-studio/strength-studio-backend/pull/16)
+Stacked Base: codex/s17-c3-staging-bootstrap-deployment (PR #15, 3699cd8b2c1896488929e982cb18073c3cde6985)
+
+FROZEN BASELINE VERIFICATION (ALL UNTOUCHED, OPEN, DRAFT, UNMERGED)
+-------------------------------------------------------------------
+main  : 1fb9c220a4f234f3eb21d87019376b95b7635c7a (16 migrations)
+PR #6 : af755f81a2f24385766b85d0bfec58cfd338841f (OPEN, Draft)
+PR #7 : bde69eb17a4bfee25bdf00e023df7d8b014985bc (OPEN, Draft)
+PR #8 : e1bd6b48a55e5e61259a9c924a2ef0227f9f684b (OPEN, Draft — M1)
+PR #9 : c2cfab8438b67743098ebe86ea0c219d42876ef4 (OPEN, Draft — M2)
+PR #10: 5ba3e8cce1170f2076bf148eaca969a060132de2 (OPEN, Draft — M3)
+PR #11: d091c306f096fd456cee867ab00770ce24e2fa19 (OPEN, Draft — M4)
+PR #12: fdd1f2fe5b51daa15bcb54b78d544ad50c2f31af (OPEN, Draft — M5/S17-A)
+PR #13: d546467d44da787ae3db697bf4351a8c484c08ad (OPEN, Draft — S17-C1)
+PR #14: 3bbcd0918e54493165a7b402d8eb7cac5503568f (OPEN, Draft — S17-C2)
+PR #15: 3699cd8b2c1896488929e982cb18073c3cde6985 (OPEN, Draft — S17-C3)
+
+WAVE D CODE CANDIDATE COMMIT STACK (ABOVE 3699cd8)
+--------------------------------------------------
+7429e32 fix(s17-d1): harden booking cancellation, served-interval eligibility, NO_SHOW/RETRACTED outcomes, and lifecycle edge cases (F-06, F-07, F-14, F-18)
+05e5652 fix(s17-d2): use FOR SHARE finance reads, preserve refund state, enable Staff payment recording, allow repeat renewals & add admin nav links (F-08, F-09, F-10, F-11, F-20.1, F-20.10)
+c653194 fix(s17-d3): enable Staff/Coach recovery, block dormant Staff grants, enforce legacy BFF actor fencing & account-switch revocation (F-12, F-17, F-21)
+edd6e70 fix(s17-d4): deduplicate booking-change notifications, suppress disabled email outbox, fix concurrent suppression, chronological feeds & Riyadh timestamps (F-13, F-20.2, F-20.3, F-20.7, F-21)
+ca87139 fix(s17-d5/d6): harden DB privileges, triggers, indexes, schema defaults & staging backup/restore (F-15, F-16, F-21)
+57c4f47 fix(s17-d7): harden mobile native privacy, iOS Keychain/locales, offline cold start, resume /me, EN/AR errors & Coach RTL (F-19, F-21)
+23d960e fix(s17-d8): resolve remaining F-20/F-21 UX, audit, studio settings clarity & regenerate OpenAPI contract
+9517ce0 test(s17-wave-d): add comprehensive backend unit, PG17 integration & Dashboard BFF regression suites for F-06..F-21
+f83f663 ci(s17-c4): add automated C4 requalification gates for populated 16->31 upgrade, staging backup/restore app boot & Compose fault injection
+852a455 fix(s17-wave-d): resolve CI verify & Gate 1 findings (non-blocking finance reads, DB active-duplicate purchase trigger, session-cancel client notify & test alignment)
+d56d601 fix(s17-wave-d): fix lifecycleCovers empty-suspensions bug, scope purchase duplicate trigger to COMPLIMENTARY/POSITIVE_PRICE & fix Wave D test helpers
+a451277 fix(s17-d1): allow 0-debit verification for NO_SHOW/RETRACTED in verification_requires_debit() trigger & align final test assertions
+519bca2 fix(s17-d1): allow early resume/cancellation of active or scheduled fixed-end suspensions in guard_suspension_history() trigger & fix balance field assertion
+11214f7 test(s17-wave-d): align coach history items[0] & booking change requestId assertions
+56db890 test(s17-wave-d): lowercase fixture email, pass X-Studio-Actor on financial relay & scope account-switch session check
+9dfa931 test(s17-wave-d): align refundId, execution reason & /commercial SSR heading assertions
+7376388 fix(s17-d2): add Admin /bookings and /attendance links to /commercial sidebar & verify in BFF test (F-20.10)
+
+ADDITIVE WAVE D SQL MIGRATIONS (#27..#31 OF 31 TOTAL)
+-----------------------------------------------------
+27. apps/backend/prisma/migrations/20261201120000_s17_d1_attendance_booking/migration.sql
+28. apps/backend/prisma/migrations/20261201121000_s17_d2_purchase_renewals/migration.sql
+29. apps/backend/prisma/migrations/20261201122000_s17_d3_staff_coach_recovery/migration.sql
+30. apps/backend/prisma/migrations/20261201123000_s17_d4_notifications/migration.sql
+31. apps/backend/prisma/migrations/20261201124000_s17_d6_database_hardening/migration.sql
+
+NEW REGRESSION SUITES & CI QUALIFICATION SCRIPTS
+------------------------------------------------
+- apps/backend/test/s17-wave-d.unit.test.cjs
+- apps/backend/test/s17-wave-d.integration.test.cjs
+- apps/dashboard/test/s17-wave-d-bff.integration.test.cjs
+- infra/backup/test_studio_backup.py (expanded from 3 to 7 unit tests)
+- apps/mobile/test/api_test.dart & widget_test.dart (expanded from 76 to 80 Flutter tests)
+- scripts/qualification/populated-upgrade.mjs
+- scripts/qualification/staging-backup-restore.mjs
+- scripts/qualification/compose-fault-injection.sh
+- .github/workflows/foundation.yml (added c4-requalification job)
+
+DELIVERABLE DOCUMENTATION
+-------------------------
+- docs/qualification/S17-WAVE-D-UNIFIED-REMEDIATION.md
+- docs/qualification/S17-C4-REQUALIFICATION.md
+- docs/qualification/S17-WAVE-D-MANIFEST.txt
+- docs/remediation/S17-REMEDIATION-TRACKER.md
+- docs/deployment/staging/ROLLBACK-AND-RECOVERY.md
+- infra/backup/README.md
+
+HOSTED CI VERIFICATION (CODE SHA 7376388280932636fb90993c33e0e57bd8f81aa3)
+--------------------------------------------------------------------------
+Push Run: 46727730863 (5/5 jobs SUCCESS)
+PR Run  : 46727747190 (5/5 jobs SUCCESS)
+- verify            : PASS (7 backup unit, 34 backend unit, 245 PG17 integration, 82 Dashboard HTTP+Chrome, OpenAPI 0 diff)
+- c4-requalification: PASS (Gate 1 populated 16->31 upgrade+boot, Gate 2 staging backup/sanitized restore+boot, Gate 3 Compose fault injection+secret audit)
+- staging-assets    : PASS (Compose topology/32 proxy check, nginx -t, multi-stage Docker security checks)
+- mobile            : PASS (flutter analyze 0 issues, 80/80 Flutter tests, Web release build, Android debug APK)
+- ios-compile       : PASS (macOS Xcode unsigned iOS simulator compile)
+Total Automated Tests: 448 passed, 0 failed, 0 skipped
+Physical Device S16 QA: NOT PERFORMED (58 cases)
+Deployment / Merge Status: NOT AUTHORIZED / DRAFT UNMERGED

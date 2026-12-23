@@ -28,11 +28,17 @@ type Lookup =
   | { state: 'loaded'; funding: PurchaseFunding; membership: MembershipState | null }
   | { state: 'error'; status: number; retry?: () => void };
 
-export function FundingViewer() {
+export function FundingViewer({actorId,initialPurchaseId=''}:{actorId:string;initialPurchaseId?:string}) {
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const [ready, setReady] = useState(false);
   const [activating, setActivating] = useState(false);
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    setReady(true);
+    const trimmed = initialPurchaseId.trim().toLowerCase();
+    if (trimmed && purchaseUuid.test(trimmed)) {
+      void load(trimmed);
+    }
+  }, [initialPurchaseId]);
   const loading = lookup.state === 'loading';
 
   async function load(id: string) {
@@ -71,7 +77,7 @@ export function FundingViewer() {
   return <>
     {!denied && <form className="panel funding-lookup" onSubmit={submit} aria-busy={loading}>
       <label>Purchase ID
-        <input name="purchaseId" type="text" autoComplete="off" spellCheck={false}
+        <input name="purchaseId" defaultValue={initialPurchaseId} type="text" autoComplete="off" spellCheck={false}
           aria-invalid={error?.status === 400 || undefined} aria-describedby={error?.status === 400 ? 'funding-error' : undefined}
           disabled={!ready || loading || activating} />
       </label>
@@ -89,14 +95,14 @@ export function FundingViewer() {
       <h2 id="funding-summary-heading">Funding summary</h2>
       <dl className="terms">
         <div><dt>Purchase ID</dt><dd>{funding.purchaseId}</dd></div>
-        <div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div>
+        <div><dt>Purchase price</dt><dd>{money(funding.purchasePrice)}</dd></div>{funding.effectiveObligationAmount&&<div><dt>Corrected obligation</dt><dd>{money(funding.effectiveObligationAmount)}</dd></div>}
         <div><dt>Allocated amount</dt><dd>{money(funding.allocatedAmount)}</dd></div>
         <div><dt>Remaining amount</dt><dd>{money(funding.remainingAmount)}</dd></div>
         <div><dt>Funding status</dt><dd><span className={'badge ' + fundingLabels[funding.fundingStatus][1]}>
           {fundingLabels[funding.fundingStatus][0]}</span></dd></div>
       </dl>
     </section>}
-    {lookup.state === 'loaded' && <MembershipActivation key={lookup.funding.purchaseId}
+    {lookup.state === 'loaded' && <MembershipActivation actorId={actorId} key={lookup.funding.purchaseId}
       funding={lookup.funding} membership={lookup.membership} onBusy={setActivating}
       onReload={() => void load(lookup.funding.purchaseId)} />}
   </>;

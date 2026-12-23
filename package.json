@@ -11,10 +11,12 @@
     "db:migrate": "node --env-file=.env apps/backend/node_modules/prisma/build/index.js migrate deploy --schema apps/backend/prisma/schema.prisma",
     "dev:api": "node --env-file=.env apps/backend/dist/main.js",
     "seed:local": "node --env-file=.env apps/backend/dist/local-seed.js",
+    "bootstrap:staging": "node --env-file=.env apps/backend/dist/staging-bootstrap.js",
     "openapi": "pnpm --filter @strength-studio/backend openapi",
     "test:unit": "pnpm --filter @strength-studio/backend test:unit",
     "test:integration": "node --env-file=.env --test --test-concurrency=1 apps/backend/test/*.integration.test.cjs",
     "verify": "pnpm db:generate && pnpm build && pnpm test:unit && pnpm test:integration",
-    "dev:dashboard": "node apps/dashboard/local-dev.cjs dev apps/dashboard --hostname 127.0.0.1 --port 3001"
+    "dev:dashboard": "node apps/dashboard/local-dev.cjs dev apps/dashboard --hostname 127.0.0.1 --port 3001",
+    "test:dashboard": "node --experimental-websocket --env-file=.env --test --test-concurrency=1 apps/dashboard/test/*.integration.test.cjs"
   }
 }

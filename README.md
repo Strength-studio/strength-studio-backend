@@ -1,12 +1,14 @@
 # Strength Studio
 
-Single-studio management platform with a NestJS API and Next.js operations dashboard. Implemented slices include identity, public catalog, Client reads, purchases/payments and explicit Membership activation, scheduling, booking, and production-gated attendance submission/return/reaffirmation. The Flutter directory is a documented placeholder, not a delivered mobile application.
+Single-studio management platform backend (`apps/backend`, NestJS/Prisma/PostgreSQL) and operations web dashboard (`apps/dashboard`, Next.js). The Flutter Client/Coach mobile application has been extracted into its dedicated repository: [`Strength-studio/strength-studio-app-`](https://github.com/Strength-studio/strength-studio-app-) (see [repository boundaries](docs/architecture/repository-boundaries.md), [API contract consumption](docs/architecture/api-contract-consumption.md), [mobile extraction report](docs/architecture/mobile-extraction-report.md), and [pending PR merge-readiness audit](docs/qualification/pending-pr-merge-readiness.md)). The consolidated integration includes configurable attendance and booking policy, explicit Staff delegation, private disputes/evidence, manual Admin commission records and own-Coach financial profiles, native registration and audited account deletion requests.
 
-The [consolidation inventory](docs/consolidation/worktree-inventory.md) records source provenance and historical branches. The [consolidation report](docs/consolidation/final-consolidation-report.md) distinguishes integrated, verified, future and production-enabled capabilities. The [application roadmap](docs/milestone-3-next-slices.md) and [pending O-09 owner brief](docs/milestone-3-o09-owner-decision-brief.md) describe proposed work without enabling it.
+Current qualification and launch gates are recorded in the [final readiness report](docs/release/FINAL-READINESS-REPORT.md). Release authority is the [master integration assignment](docs/release/MASTER-ASSIGNMENT-2026-12-05.md), [implementation reconciliation](docs/release/BUSINESS-REQUIREMENTS-RECONCILIATION.md) and [acceptance register](docs/release/ACCEPTANCE-REGISTER.md). Use the [KVM1 runbook](docs/deployment/KVM1-DEPLOYMENT-RUNBOOK.md), [iOS audit](docs/release/IOS-READINESS-AUDIT.md) and [Android release checklist](docs/release/ANDROID-RELEASE-TESTING-CHECKLIST.md). Historical milestone documents remain provenance; old mobile/commission exclusions are superseded.
+
+Public/production release remains blocked by owner configuration, real SMTP commissioning, mandatory push provider/delivery, actual account erasure policy/processor, signing/stores/physical devices, and infrastructure/backup acceptance. Push provider selection is intentionally open and its integration boundary disabled. No VPS deployment, protected PR merge, signing identity creation or store publication has been performed.
 
 ## Local setup
 
-Use Node.js 20.19 or newer, pnpm 10.34.9, and Docker Compose v2. The development PostgreSQL port is bound to loopback. The sample database passwords are for local use. Install pnpm through your existing tooling, or use `npm exec --yes --package=pnpm@10.34.9 -- pnpm` in place of `pnpm`.
+Use supported Node.js 22 (Docker/CI pinned to 22; package minimum 20.19), pnpm 10.34.9, and Docker Compose v2. The development PostgreSQL port is bound to loopback. The sample database passwords are for local use. Install pnpm through your existing tooling, or use `npm exec --yes --package=pnpm@10.34.9 -- pnpm` in place of `pnpm`.
 
 ```sh
 cp .env.example .env
@@ -146,3 +148,45 @@ real sender is added. The [28 November acceptance evidence](docs/s2a-human-accep
 records H01-H10 and S01-S11 PASS (S11 qualified), 14 backend and 11 Dashboard tests,
 and the Low cosmetic HA-UI-01 observation. Formal reviewer acceptance remains
 pending; real-email delivery and production readiness are not approved or assessed.
+
+
+Current implementation mission: [Milestone 1 — Business & Membership Operations](docs/milestone-1-business-operations.md).
+It tracks the integrated S1–S4 implementation, owner decisions, validation evidence
+and explicit acceptance status. See the [operational guide](docs/milestone-1-operations.md)
+for registration, recovery, Team permissions/assignments and Membership workflows.
+
+M2/M3 internal-test implementation report: [program report](docs/milestones-2-3-implementation-report.md).
+S5 introduces the Admin verification queue at `/attendance` and own Client/Admin
+session history at `/entitlements`. Verification remains test-gated; no production
+attendance or external delivery is enabled. Current implemented contracts appear
+in the dated S5 section of the [API contract](docs/api-contract.md).
+
+## M2 financial integrity checkpoint
+
+`/financial-integrity` provides explicit receipt authorization, source-linked credit,
+correction and externally reconciled refund workflows; `/finance` provides immutable
+installments and receivables. Clients receive own safe history. See the
+[implementation report](docs/milestones-2-3-implementation-report.md) and
+[financial contract](docs/milestone-2-financial-contract.md). Run all backend
+integration files with `pnpm test:integration`; run built Dashboard HTTP/Chrome
+suites with `STUDIO_TEST_CHROME=/path/to/chrome pnpm test:dashboard`. Use disposable
+loopback PostgreSQL fixtures. Production activity remains unauthorized.
+
+30 November continuation: S5–S11 implementation is complete within the authorized
+internal-test boundary; final regression/CI evidence is tracked in the
+[program report](docs/milestones-2-3-implementation-report.md). Admin operations
+are at `/operations-center`; [recovery rehearsal](infra/backup/README.md) accepts
+only disposable loopback databases. Draft PRs remain unmerged; production email,
+production capture, off-VPS backup setup, deployment and store release are gated.
+
+M4 S12–S15 mobile implementation and S16 QA/release preparation are tracked in the
+separate stacked Draft PR and [implementation report](docs/milestone-4-implementation-report.md).
+The supplied identity anchors Client/Coach journeys. The [58-case QA handoff](docs/milestone-4/qa/s16-qa-handoff.md)
+and [environment/networking inventory](docs/milestone-4/qa/s16-environment-and-networking.md)
+are ready; physical Android/iOS and full M4 acceptance remain pending approved
+nonproduction infrastructure and the documented acceptance gates.
+
+
+## Current integration scope (2026-12-05)
+
+The isolated master integration branch includes [manual Admin commissions and own-Coach financial profiles](docs/policies/manual-coach-commissions-v1.md), [explicit Staff delegation](docs/release/STAFF-PERMISSION-RECONCILIATION.md), and [editable session types](docs/release/STAGE-THREE-A-RESULTS.md). These latest approved rules supersede historical exclusions. Initial studio attendance/charging settings remain owner-configurable. [Push remains disabled with provider selection open](docs/release/PUSH-INTEGRATION-BOUNDARY.md); mandatory production delivery is still a release gate. See the release documents for exact-source evidence and outstanding acceptance; integration is not deployment or store-publication approval.

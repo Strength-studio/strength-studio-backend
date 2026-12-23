@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AuditAction, AuditTarget, OnboardingPurpose, Prisma } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { currentRegistrationPolicy } from '../accounts/registration-policy';
 import { AccessContext, digest, lockIdentity, Sessions } from '../identity/session.service';
 import { hashPassword } from '../identity/password';
 import { audit } from '../platform/audit';
@@ -22,6 +22,25 @@ export class OnboardingService {
   private available() {
     if (!this.config.onboardingKey || !this.config.dashboardOrigin) throw failure(503, 'ONBOARDING_UNAVAILABLE');
   }
+  private validProfile(user: { role: string; client: unknown; staff: unknown; coach: unknown }) {
+    return user.role === 'CLIENT' ? !!user.client : user.role === 'STAFF' ? !!user.staff : user.role === 'COACH' && !!user.coach;
+  }
+  async register(dto: InviteDto, requestId: string) {
+    this.available();
+    const started = performance.now();
+    try {
+      await this.db.command(async tx => {
+        const [{ id }] = await tx.$queryRaw<{ id: string | null }[]>`
+          SELECT public.onboarding_register_client(${dto.email}, ${dto.displayName}) AS id`;
+        if (!id) return;
+        await tx.clientOnboarding.create({ data: { userId: id, origin: 'SELF_REGISTRATION' } });
+        await this.email(tx, id, dto.email, 1, false, requestId);
+        await audit(tx, { actorId: null, action: AuditAction.SELF_REGISTRATION_STARTED, targetType: AuditTarget.USER,
+          targetId: id, requestId, redactedDetails: { outcome: 'PENDING_VERIFICATION' } });
+      });
+      return { accepted: true };
+    } finally { await new Promise(resolve => setTimeout(resolve, Math.max(0, 80 - (performance.now() - started)))); }
+  }
   private async rejected(requestId: string, stage: string, actorId: string | null = null) {
     await this.db.command(async tx => {
       if (actorId) await lockIdentity(tx, actorId);
@@ -30,19 +49,21 @@ export class OnboardingService {
         redactedDetails: { stage, outcome: 'REJECTED' } });
     });
   }
-  async invite(dto: InviteDto, access: AccessContext, key: string | undefined, requestId: string) {
+  async invite(dto: InviteDto, access: AccessContext, key: string | undefined, requestId: string, role: 'CLIENT' | 'STAFF' | 'COACH' = 'CLIENT') {
     this.available();
     const value = secret();
     let outcome;
     try {
-      outcome = await this.commands.run({ access, action: 'user.manage', operation: 'client.invite', key,
+      outcome = await this.commands.run({ access, action: 'user.manage', operation: role === 'CLIENT' ? 'client.invite' : 'team.invite.' + role, key,
         args: [dto.email, dto.displayName], write: async tx => {
           // The narrow DB function can only create a CLIENT with no credentials.
-          const [{ id }] = await tx.$queryRaw<{ id: string }[]>`
-            SELECT public.onboarding_create_client(${access.userId}::uuid, ${dto.email}, ${dto.displayName}) AS id`;
-          await tx.clientOnboarding.create({ data: { userId: id, createdBy: access.userId } });
+          const [{ id }] = role === 'CLIENT' ? await tx.$queryRaw<{ id: string }[]>`
+            SELECT public.onboarding_create_client(${access.userId}::uuid, ${dto.email}, ${dto.displayName}) AS id`
+            : await tx.$queryRaw<{ id: string }[]>`SELECT public.onboarding_create_team(${access.userId}::uuid, ${dto.email}, ${dto.displayName}, ${role}::user_role) AS id`;
+          await tx.clientOnboarding.create({ data: { userId: id, createdBy: access.userId,
+            origin: role === 'CLIENT' ? 'ADMIN_CLIENT' : role === 'STAFF' ? 'ADMIN_STAFF' : 'ADMIN_COACH' } });
           const challenge = await this.issue(tx, id, OnboardingPurpose.SETUP, 1, value, false);
-          await audit(tx, { actorId: access.userId, action: AuditAction.CLIENT_INVITED,
+          await audit(tx, { actorId: access.userId, action: role === 'CLIENT' ? AuditAction.CLIENT_INVITED : AuditAction.TEAM_INVITED,
             targetType: AuditTarget.USER, targetId: id, requestId,
             redactedDetails: { challengeId: challenge.id, outcome: 'INVITED' } });
           return { status: 201, reference: challenge.id };
@@ -51,7 +72,7 @@ export class OnboardingService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002'
         || (error.code === 'P2010' && error.meta?.code === '23505'))) {
         await this.rejected(requestId, 'INVITE_CONFLICT', access.userId);
-        throw failure(409, 'CLIENT_IDENTITY_CONFLICT');
+        throw failure(409, role === 'CLIENT' ? 'CLIENT_IDENTITY_CONFLICT' : 'TEAM_IDENTITY_CONFLICT');
       }
       throw error;
     }
@@ -63,14 +84,14 @@ export class OnboardingService {
     return { clientId: c.userId, challengeId: c.id, expiresAt: c.expiresAt, linkAvailable: !!value,
       ...(value ? { setupLink: this.config.dashboardOrigin + '/setup#token=' + value } : {}) };
   }
-  private async scoped(tx: Transaction, id: string) {
-    const row = await tx.user.findFirst({ where: { id, role: 'CLIENT', client: { isNot: null } }, include: { onboarding: true } });
+  private async scoped(tx: Transaction, id: string, team = false) {
+    const row = await tx.user.findFirst({ where: { id, ...(team ? { role: { in: ['STAFF', 'COACH'] as ('STAFF' | 'COACH')[] } } : { role: 'CLIENT' as const, client: { isNot: null } }) }, include: { onboarding: true } });
     if (!row?.onboarding) throw failure(404, 'CLIENT_ONBOARDING_NOT_FOUND');
     return row as typeof row & { onboarding: NonNullable<typeof row.onboarding> };
   }
-  async status(id: string, access: AccessContext) {
+  async status(id: string, access: AccessContext, team = false) {
     await this.sessions.authorize(this.db, access, ['user.manage']);
-    const user = await this.db.user.findFirst({ where: { id, role: 'CLIENT', client: { isNot: null } }, include: { onboarding: true } });
+    const user = await this.db.user.findFirst({ where: { id, ...(team ? { role: { in: ['STAFF', 'COACH'] as ('STAFF' | 'COACH')[] } } : { role: 'CLIENT' as const, client: { isNot: null } }) }, include: { onboarding: true } });
     if (!user) throw failure(404, 'CLIENT_NOT_FOUND');
     const o = user.onboarding;
     if (!o) return { status: 'NOT_STARTED' };
@@ -84,13 +105,13 @@ export class OnboardingService {
       delivery: latest?.delivery ? latest.delivery.acceptedAt ? 'ACCEPTED' : latest.delivery.failedAt ? 'FAILED' : 'QUEUED' : null };
   }
   async manage(id: string, kind: 'reissue' | 'revoke', dto: OnboardingCommandDto,
-    access: AccessContext, key: string | undefined, requestId: string) {
+    access: AccessContext, key: string | undefined, requestId: string, team = false) {
     this.available();
     const value = secret();
-    const outcome = await this.commands.run({ access, action: 'user.manage', operation: 'client.onboarding.' + kind,
+    const outcome = await this.commands.run({ access, action: 'user.manage', operation: (team ? 'team.onboarding.' : 'client.onboarding.') + kind,
       key, args: [id, dto.expectedRevision, dto.reason], targetUser: id,
-      scope: tx => this.scoped(tx, id).then(() => {}), write: async tx => {
-        const user = await this.scoped(tx, id), o = user.onboarding;
+      scope: tx => this.scoped(tx, id, team).then(() => {}), write: async tx => {
+        const user = await this.scoped(tx, id, team), o = user.onboarding;
         if (o.revision !== dto.expectedRevision) throw failure(409, 'ONBOARDING_CHANGED');
         if (o.completedAt || o.revokedAt || user.accountState === 'DISABLED'
           || (kind === 'reissue' && user.accountState !== 'INVITED')) throw failure(409, 'ONBOARDING_NOT_ELIGIBLE');
@@ -144,10 +165,10 @@ export class OnboardingService {
         // All onboarding writers serialize on the User before touching child proofs.
         await lockIdentity(tx, candidate.userId, undefined, { targetUser: candidate.userId });
         const c = await tx.onboardingChallenge.findUniqueOrThrow({ where: { id: candidate.id },
-          include: { onboarding: { include: { user: { include: { client: true } } } } } });
+          include: { onboarding: { include: { user: { include: { client: true, staff: true, coach: true } } } } } });
         const o = c.onboarding, user = o.user, now = await databaseTime(tx);
         if (c.consumedAt || c.revokedAt || c.expiresAt <= now || c.revision !== o.revision || o.revokedAt || o.completedAt
-          || user.role !== 'CLIENT' || !user.client || user.passwordHash !== null
+          || !this.validProfile(user) || user.passwordHash !== null
           || user.accountState !== (purpose === 'SETUP' ? 'INVITED' : 'PENDING_VERIFICATION')
           || (purpose === 'PASSWORD' && user.emailVerifiedAt === null)) throw invalid();
         await tx.onboardingChallenge.update({ where: { id: c.id }, data: { consumedAt: now } });
@@ -224,10 +245,11 @@ export class OnboardingService {
     const candidate = await this.db.user.findUnique({ where: { normalizedEmail: email }, select: { id: true } });
     if (candidate) await this.db.command(async tx => {
       await lockIdentity(tx, candidate.id, undefined, { targetUser: candidate.id });
-      const user = await tx.user.findUniqueOrThrow({ where: { id: candidate.id }, include: { onboarding: true, client: true } });
+      const user = await tx.user.findUniqueOrThrow({ where: { id: candidate.id }, include: { onboarding: true, client: true, staff: true, coach: true } });
       const o = user.onboarding, now = await databaseTime(tx);
-      if (!o || o.revokedAt || o.completedAt || user.role !== 'CLIENT' || !user.client || user.passwordHash
+      if (!o || o.revokedAt || o.completedAt || !this.validProfile(user) || user.passwordHash
         || user.accountState !== 'PENDING_VERIFICATION' || !await this.canReplace(tx, user.id, OnboardingPurpose.EMAIL, now)) return;
+      if (o.origin === 'SELF_REGISTRATION' && !(await currentRegistrationPolicy(tx, true)).registrationEnabled) return;
       await this.invalidate(tx, user.id, now);
       await tx.clientOnboarding.update({ where: { userId: user.id }, data: { revision: { increment: 1 } } });
       await this.email(tx, user.id, user.normalizedEmail, o.revision + 1, true, requestId);

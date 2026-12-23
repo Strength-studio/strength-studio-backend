@@ -19,6 +19,7 @@ const reasons: Record<string, string> = {
   ALLOWANCE_EXHAUSTED: 'All membership commitments are in use.',
 };
 const failures: Record<string, string> = {
+  ACTOR_CHANGED: 'Your signed-in account changed. Reload this page before continuing.',
   ...reasons,
   SLOT_FULL: 'The session is full. Capacity may have changed since you opened this page.',
   MEMBERSHIP_NOT_ELIGIBLE: 'The selected membership is no longer eligible for this session. Review its coverage and available commitments.',
@@ -52,7 +53,7 @@ function sessionSearch(from: string, until: string, after?: string) {
 type Client = { id: string; displayName: string; email: string };
 type Decision = { booking: Booking; action: 'reject' | 'cancel' };
 
-function SessionBookings({ sessionId }: { sessionId: string }) {
+function SessionBookings({ sessionId, actorId }: { sessionId: string; actorId: string }) {
   const [page, setPage] = useState<BookingPage>();
   const [clients, setClients] = useState<Page<Client>>();
   const [clientSearch, setClientSearch] = useState('');
@@ -127,7 +128,7 @@ function SessionBookings({ sessionId }: { sessionId: string }) {
         pending.current = newWrite(path, payload);
       }
       try {
-        await write(pending.current);
+        await write(pending.current, undefined, { 'X-Studio-Actor': actorId });
       } catch (failure) {
         if (failure instanceof CatalogError && failure.status === 409) {
           pending.current = null;
@@ -239,7 +240,7 @@ function SessionBookings({ sessionId }: { sessionId: string }) {
   </section>;
 }
 
-export function BookingWorkspace({ initialSession }: { initialSession: string }) {
+export function BookingWorkspace({ initialSession, actorId }: { initialSession: string; actorId: string }) {
   const [windowDates, setWindowDates] = useState(() => ({
     from: riyadhDate(Date.now()), until: riyadhDate(Date.now() + 7 * 86_400_000),
   }));
@@ -284,6 +285,6 @@ export function BookingWorkspace({ initialSession }: { initialSession: string })
       {sessions?.nextCursor && <button type="button" className="button secondary" disabled={loading}
         onClick={() => void search(windowDates.from, windowDates.until, sessions.nextCursor!)}>Load more sessions</button>}
     </section>
-    {selected && <SessionBookings key={selected} sessionId={selected} />}
+    {selected && <SessionBookings key={selected} sessionId={selected} actorId={actorId} />}
   </>;
 }

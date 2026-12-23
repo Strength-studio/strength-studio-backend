@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -28,7 +28,29 @@ jobs:
           sed -i "s/^DASHBOARD_CSRF_KEY=.*/DASHBOARD_CSRF_KEY=$(openssl rand -hex 32)/" .env
           docker compose -f compose.dev.yml up -d --wait
           pnpm db:migrate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare PostgreSQL 17 backup client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install -r infra/backup/requirements.txt
+      - run: python -m unittest discover -s infra/backup
+      - run: python -m unittest discover -s scripts/ops
+      - name: Retention design remains non-executable and pending owner approval
+        run: |
+          python -m unittest discover -s scripts/privacy
+          python scripts/privacy/retention_review.py
+      - run: pnpm audit --prod --audit-level high
+      - run: python -m unittest discover -s scripts/release
       - run: pnpm verify
+      - name: Dashboard HTTP and Chrome regression
+        run: |
+          export STUDIO_TEST_CHROME="$(command -v google-chrome)"
+          test -n "$STUDIO_TEST_CHROME"
+          pnpm test:dashboard
       - name: Check OpenAPI snapshot
         run: |
           pnpm openapi
@@ -36,3 +58,164 @@ jobs:
       - name: Remove CI database
         if: always()
         run: docker compose -f compose.dev.yml down -v
+
+  staging-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate staging Compose configuration
+        run: |
+          docker compose -f compose.staging.yml --env-file .env.staging.example config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          services = cfg["services"]
+          assert not services["postgres"].get("ports"), "postgres must publish zero host ports"
+          nginx_ip = services["nginx"]["networks"]["staging_internal"]["ipv4_address"]
+          dashboard_ip = services["dashboard"]["networks"]["staging_internal"]["ipv4_address"]
+          assert nginx_ip == "172.28.0.10", f"unexpected nginx IP: {nginx_ip}"
+          assert dashboard_ip == "172.28.0.20", f"unexpected dashboard IP: {dashboard_ip}"
+          trusted = services["backend"]["environment"]["TRUSTED_PROXIES"]
+          expected = f"{nginx_ip}/32,{dashboard_ip}/32"
+          assert trusted == expected, f"TRUSTED_PROXIES ({trusted}) must match static proxy /32s ({expected})"
+          internal_net = cfg["networks"]["staging_internal"]
+          assert internal_net.get("internal") is True, "staging_internal must be internal: true"
+          ipam = internal_net["ipam"]["config"][0]
+          assert ipam["subnet"] == "172.28.0.0/24"
+          ip_range = ipam["ip_range"]
+          assert ip_range == "172.28.0.128/25"
+          print(f"PASS: staging Compose topology verified (TRUSTED_PROXIES={trusted}, dynamic range={ip_range})")
+          '
+      - name: Validate Nginx staging reverse proxy syntax
+        run: |
+          CERT_DIR="$(mktemp -d)"
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -subj "/CN=staging.strength-studio.invalid" \
+            -keyout "$CERT_DIR/staging.key" \
+            -out "$CERT_DIR/staging.crt" 2>/dev/null
+          chmod 0644 "$CERT_DIR/staging.crt" "$CERT_DIR/staging.key"
+          docker run --rm \
+            --add-host=backend:127.0.0.1 \
+            --add-host=dashboard:127.0.0.1 \
+            -v "$PWD/infra/nginx/staging.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$CERT_DIR:/etc/nginx/certs:ro" \
+            nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
+          rm -rf "$CERT_DIR"
+      - name: Validate production Compose configuration (Hostinger KVM1)
+        run: |
+          docker compose -f compose.production.yml --env-file .env.production.example config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          services = cfg["services"]
+          assert not services["postgres"].get("ports"), "postgres must publish zero host ports"
+          nginx_ip = services["nginx"]["networks"]["prod_internal"]["ipv4_address"]
+          dashboard_ip = services["dashboard"]["networks"]["prod_internal"]["ipv4_address"]
+          assert nginx_ip == "172.29.0.10", f"unexpected prod nginx IP: {nginx_ip}"
+          assert dashboard_ip == "172.29.0.20", f"unexpected prod dashboard IP: {dashboard_ip}"
+          backend_env = services["backend"]["environment"]
+          trusted = backend_env["TRUSTED_PROXIES"]
+          expected = f"{nginx_ip}/32,{dashboard_ip}/32"
+          assert trusted == expected, f"TRUSTED_PROXIES ({trusted}) must match static proxy /32s ({expected})"
+          assert backend_env["APP_ENV"] == "production" and backend_env["NODE_ENV"] == "production"
+          assert not any(k.startswith("STAGING_") for k in backend_env), "production must contain zero STAGING_* vars"
+          internal_net = cfg["networks"]["prod_internal"]
+          assert internal_net.get("internal") is True, "prod_internal must be internal: true"
+          total_mem = sum(int(services[s].get("mem_limit", 0)) for s in ("postgres", "backend", "dashboard", "nginx"))
+          assert 0 < total_mem <= 2900 * 1024 * 1024, f"KVM1 total mem_limit out of budget: {total_mem}"
+          for name, svc in services.items():
+            assert svc.get("logging", {}).get("driver") == "json-file", f"{name} must configure bounded json-file logging"
+          print(f"PASS: production KVM1 Compose verified (mem_limit={total_mem // (1024*1024)}MiB, TRUSTED_PROXIES={trusted})")
+          '
+      - name: Validate Nginx production reverse proxy template syntax
+        run: |
+          CERT_DIR="$(mktemp -d)"
+          CONF_DIR="$(mktemp -d)"
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -subj "/CN=studio.example.com" \
+            -keyout "$CERT_DIR/privkey.pem" \
+            -out "$CERT_DIR/fullchain.pem" 2>/dev/null
+          chmod 0644 "$CERT_DIR/fullchain.pem" "$CERT_DIR/privkey.pem"
+          PROD_SERVER_NAME=studio.example.com envsubst '${PROD_SERVER_NAME}' \
+            < "$PWD/infra/nginx/production.conf.template" > "$CONF_DIR/default.conf"
+          docker run --rm \
+            --add-host=backend:127.0.0.1 \
+            --add-host=dashboard:127.0.0.1 \
+            -v "$CONF_DIR/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$CERT_DIR:/etc/letsencrypt/live/studio.example.com:ro" \
+            nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
+          rm -rf "$CERT_DIR" "$CONF_DIR"
+      - name: Build and security-check staging Backend and Dashboard images
+        run: |
+          docker build --build-arg STUDIO_SOURCE_SHA="$GITHUB_SHA" -f infra/docker/backend.Dockerfile -t strength-studio/backend:ci-check -t "strength-studio/backend:$GITHUB_SHA" .
+          docker build --build-arg STUDIO_SOURCE_SHA="$GITHUB_SHA" -f infra/docker/dashboard.Dockerfile -t strength-studio/dashboard:ci-check -t "strength-studio/dashboard:$GITHUB_SHA" .
+          test "$(docker run --rm --entrypoint id strength-studio/backend:ci-check -u)" -ne 0
+          test "$(docker run --rm --entrypoint id strength-studio/dashboard:ci-check -u)" -ne 0
+          docker run --rm --entrypoint node strength-studio/backend:ci-check -e "const { PrismaClient } = require('./apps/backend/node_modules/@prisma/client'); const c = new PrismaClient({ datasourceUrl: 'postgresql://127.0.0.1/unused' }); if (typeof c.\$connect !== 'function') process.exit(1);"
+          docker run --rm --entrypoint ./node_modules/.bin/next strength-studio/dashboard:ci-check --version
+          ! docker run --rm --entrypoint sh strength-studio/backend:ci-check -c 'test -f /app/.env'
+          ! docker run --rm --entrypoint sh strength-studio/dashboard:ci-check -c 'test -f /app/.env'
+
+      - name: Build remaining release images and verify portable server package
+        run: |
+          docker build --build-arg STUDIO_SOURCE_SHA="$GITHUB_SHA" --target migrator -f infra/docker/backend.Dockerfile -t "strength-studio/migrator:$GITHUB_SHA" .
+          docker build --build-arg STUDIO_SOURCE_SHA="$GITHUB_SHA" -f infra/docker/postgres.Dockerfile -t "strength-studio/postgres:$GITHUB_SHA" .
+          docker build --build-arg STUDIO_SOURCE_SHA="$GITHUB_SHA" -f infra/docker/nginx.Dockerfile -t "strength-studio/nginx:$GITHUB_SHA" .
+          python3 scripts/release/package_server_images.py --output "$RUNNER_TEMP/studio-server-bundle"
+          python3 scripts/release/package_server_images.py --verify "$RUNNER_TEMP/studio-server-bundle/server-images.manifest.json"
+          rm "$RUNNER_TEMP/studio-server-bundle/strength-studio-server-$GITHUB_SHA.tar.gz"
+      - name: Scan release images for fixed high and critical vulnerabilities
+        run: python3 scripts/ci/scan_images.py
+      - name: Preserve image security and source manifests
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-security-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/studio-image-audit/*.json
+            ${{ runner.temp }}/studio-server-bundle/server-images.manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Rehearse production installation and restart in disposable Compose project
+        run: node scripts/qualification/production-stack.mjs
+
+  c4-requalification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate && pnpm --filter @strength-studio/backend build
+      - name: Prepare PostgreSQL 17 client & backup dependencies
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          python -m pip install -r infra/backup/requirements.txt
+      - name: Start disposable PostgreSQL 17 for upgrade & backup qualification
+        run: |
+          cp .env.example .env
+          sed -i "s/^AUTH_SIGNING_KEY=.*/AUTH_SIGNING_KEY=$(openssl rand -hex 32)/" .env
+          sed -i "s/^DASHBOARD_CSRF_KEY=.*/DASHBOARD_CSRF_KEY=$(openssl rand -hex 32)/" .env
+          docker compose -f compose.dev.yml up -d --wait
+      - name: Gate 1 — Populated DB upgrade (main 16 -> current 43 migrations) & live app boot
+        run: node --env-file=.env scripts/qualification/populated-upgrade.mjs
+      - name: Gate 2 — Operational staging encrypted backup, sanitized restore & live app boot (F-15)
+        run: node --env-file=.env scripts/qualification/staging-backup-restore.mjs
+      - name: Synthetic production-scope encrypted backup and sanitized restore
+        run: STUDIO_QUALIFICATION_DISPOSABLE_CLUSTER_CONFIRMED=true node --env-file=.env scripts/qualification/production-backup.mjs
+      - name: Stop dev PostgreSQL before isolated Compose fault injection
+        if: always()
+        run: docker compose -f compose.dev.yml down -v
+      - name: Gate 3 — Isolated Docker Compose runtime fault injection & secret-leak audit
+        run: bash scripts/qualification/compose-fault-injection.sh

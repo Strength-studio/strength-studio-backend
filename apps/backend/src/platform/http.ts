@@ -21,6 +21,7 @@ export function requestContext(req: StudioRequest, res: Response, next: NextFunc
   const started = performance.now();
   res.setHeader('X-Request-Id', req.requestId);
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
   res.once('finish', () => {
     process.stdout.write(JSON.stringify({ event: 'http', requestId: req.requestId,
       method: req.method, status: res.statusCode, durationMs: Math.round(performance.now() - started) }) + '\n');
@@ -42,6 +43,18 @@ export class ErrorFilter implements ExceptionFilter {
       : status === 400 ? 'INVALID_INPUT'
         : status === 429 ? 'RATE_LIMITED'
           : status === 500 ? 'INTERNAL_ERROR' : HttpStatus[status] ?? 'REQUEST_FAILED';
+    if (status === 500) {
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      process.stderr.write(
+        JSON.stringify({
+          event: 'http_error',
+          requestId: req.requestId,
+          method: req.method,
+          status: 500,
+          errorName,
+        }) + '\n',
+      );
+    }
     res.status(status).json({ code, requestId: req.requestId });
   }
 }

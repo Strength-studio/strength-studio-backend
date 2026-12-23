@@ -63,7 +63,7 @@ export function OnboardingFlow({ step }: { step: 'setup' | 'verify' | 'password'
     const value = data.get('password'); form.reset(); void submit('password', { password: value, flowId: passwordFlow.current });
   }
   return <main className="entry"><section className="panel entry-card onboarding-public" aria-busy={busy}>
-    <h1>{step === 'setup' ? 'Start Client setup' : step === 'verify' ? 'Verify your email' : 'Set your password'}</h1>
+    <h1>{step === 'setup' ? 'Start account setup' : step === 'verify' ? 'Verify your email' : 'Set your password'}</h1>
     {!done && <p>{step === 'setup' ? 'Continue to request a separate verification email. Opening this link does not enable sign-in.'
       : step === 'verify' ? 'Confirm ownership of this email address, then choose your password.' : 'Choose a password of 12–256 characters. Your account becomes active after this step.'}</p>}
     {!done && step !== 'password' && <button className="button primary" disabled={!ready || busy || !proof.current}
@@ -72,8 +72,7 @@ export function OnboardingFlow({ step }: { step: 'setup' | 'verify' | 'password'
       <label>New password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required disabled={!ready || busy} /></label>
       <button className="button primary" disabled={!ready || busy}>Complete setup</button>
     </form>}
-    {done && <p role="status">{doneAction === 'password' ? 'Your account is active. Sign in to continue.' : 'If this request is eligible, verification email delivery has been queued. Check your email.'}</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice ? <p role="status">{notice}</p> : done && <p role="status">{doneAction === 'password' ? 'Your account is active. Sign in to continue.' : 'If this request is eligible, verification email delivery has been queued. Check your email.'}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <a className="button quiet" href="/">Sign in</a>
     {step !== 'password' && <p>A used or expired email proof can be replaced below. An expired unused setup link requires Admin reissue.</p>}

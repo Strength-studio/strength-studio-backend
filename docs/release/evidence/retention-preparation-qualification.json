@@ -1,0 +1,158 @@
+{
+  "checkedAt": "2026-12-06T14:27:18.568896+00:00",
+  "sourceSha": "361bd96c8ff916113e23df47015cb417fcbf3c21",
+  "applicationRuntimeSourceSha": "43a3f15ddcf2a85363a4dcb6ae80db890c76c9cc",
+  "runId": 47659496422,
+  "url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422",
+  "conclusion": "success",
+  "tests": {
+    "backendUnit": 47,
+    "backendPostgresIntegration": 296,
+    "dashboardHTTPChrome": 106,
+    "flutter": 104,
+    "backupPython": 18,
+    "ciBuildRetryPython": 4,
+    "opsPreflightPython": 4,
+    "retentionDesignPython": 6,
+    "releaseHelpersPython": 8
+  },
+  "uniqueTotal": 593,
+  "logSha256": {
+    "verify": "34132641e7fc9450d4680d76e0e7c6cbde0df4d4f87d87189d85f2f72e52773a",
+    "mobile": "e296b9a2685ddb938f88e2128558df4fff6f832d1f00e2b26878b988efbb8264"
+  },
+  "jobs": [
+    {
+      "name": "mobile",
+      "id": 146113521102,
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:12:54Z",
+      "completed_at": "2026-12-06T14:18:51Z",
+      "html_url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422/job/146113521102"
+    },
+    {
+      "name": "staging-assets",
+      "id": 146113521345,
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:12:55Z",
+      "completed_at": "2026-12-06T14:18:57Z",
+      "html_url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422/job/146113521345"
+    },
+    {
+      "name": "c4-requalification",
+      "id": 146113521369,
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:12:55Z",
+      "completed_at": "2026-12-06T14:16:05Z",
+      "html_url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422/job/146113521369"
+    },
+    {
+      "name": "ios-compile",
+      "id": 146113521389,
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:12:56Z",
+      "completed_at": "2026-12-06T14:25:49Z",
+      "html_url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422/job/146113521389"
+    },
+    {
+      "name": "verify",
+      "id": 146113521431,
+      "conclusion": "success",
+      "started_at": "2026-12-06T14:12:54Z",
+      "completed_at": "2026-12-06T14:18:45Z",
+      "html_url": "https://github.com/Strength-studio/strength-studio-backend/actions/runs/47659496422/job/146113521431"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 15991809359,
+      "name": "ios-unsigned-qualification-361bd96c8ff916113e23df47015cb417fcbf3c21",
+      "size_in_bytes": 43876337,
+      "expires_at": "2026-12-20T14:25:41Z",
+      "expired": false
+    },
+    {
+      "id": 15991453254,
+      "name": "server-security-361bd96c8ff916113e23df47015cb417fcbf3c21",
+      "size_in_bytes": 819242,
+      "expires_at": "2026-12-20T14:17:31Z",
+      "expired": false
+    },
+    {
+      "id": 15991373777,
+      "name": "android-qualification-361bd96c8ff916113e23df47015cb417fcbf3c21",
+      "size_in_bytes": 167868220,
+      "expires_at": "2026-12-20T14:18:40Z",
+      "expired": false
+    }
+  ],
+  "imageSecurity": {
+    "sourceSha": "361bd96c8ff916113e23df47015cb417fcbf3c21",
+    "scanner": "0.77.0",
+    "images": [
+      {
+        "image": "backend",
+        "highCritical": 17,
+        "fixAvailable": 0,
+        "unfixed": 17
+      },
+      {
+        "image": "dashboard",
+        "highCritical": 17,
+        "fixAvailable": 0,
+        "unfixed": 17
+      },
+      {
+        "image": "migrator",
+        "highCritical": 17,
+        "fixAvailable": 0,
+        "unfixed": 17
+      },
+      {
+        "image": "postgres",
+        "highCritical": 94,
+        "fixAvailable": 0,
+        "unfixed": 94
+      },
+      {
+        "image": "nginx",
+        "highCritical": 0,
+        "fixAvailable": 0,
+        "unfixed": 0
+      }
+    ],
+    "gate": "PASS",
+    "scope": "fixed HIGH/CRITICAL; unfixed findings require release risk review"
+  },
+  "localBackend": {
+    "unit": {
+      "passed": 47,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "623e610eeb72ec80cfbb05acb12c2352283b3f17454729349cbba478d1d3f0b0"
+    },
+    "backend-full": {
+      "passed": 296,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "4ebe2cdca8373d73a4d148d37b12268df0f3967e872f84d564ea3543cc97d57f"
+    }
+  },
+  "inventory": {
+    "tables": 71,
+    "columns": 545,
+    "foreignKeys": 184,
+    "classificationStatus": "PENDING_OWNER_APPROVAL"
+  },
+  "actualErasure": {
+    "status": "BLOCKED",
+    "reason": "OWNER_POLICY_REQUIRED",
+    "processingEnabled": false,
+    "automaticExpiryEnabled": false,
+    "ownerPolicyApproved": false
+  },
+  "originalS18DiffSha256": "8ade909f30d81b0d4f9b015c74520a5ea4a684323decbacce739ac09fa9901a4",
+  "originalS18Preserved": true,
+  "taskOwnedLocalDatabaseStopped": true,
+  "productionLaunch": "NO_GO"
+}

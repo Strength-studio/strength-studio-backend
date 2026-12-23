@@ -34,10 +34,17 @@ enum StaffPermission {
   PURCHASE_READ             @map("purchase.read")
   PURCHASE_REVIEW           @map("purchase.review")
   PURCHASE_RECORD           @map("purchase.record")
+  PAYMENT_CORRECTION_REQUEST @map("payment.correction.request")
   FINANCE_READ              @map("finance.read")
   INSTALLMENT_MANAGE        @map("installment.manage")
   PAYMENT_RECORD            @map("payment.record")
   PAYMENT_VERIFY            @map("payment.verify")
+  PAYMENT_AUTHORIZE         @map("payment.authorize")
+  REFUND_REQUEST            @map("refund.request")
+  REFUND_DECIDE             @map("refund.decide")
+  REFUND_EXECUTE            @map("refund.execute")
+  REFUND_RECONCILE          @map("refund.reconcile")
+  MEMBERSHIP_MANAGE         @map("membership.manage")
   PAYMENT_ALLOCATE          @map("payment.allocate")
   MEMBERSHIP_ACTIVATE       @map("membership.activate")
   SCHEDULE_READ             @map("schedule.read")
@@ -50,6 +57,7 @@ enum StaffPermission {
   BOOKING_RESCHEDULE_DECIDE @map("booking.reschedule.decide")
   BOOKING_WAITLIST_PROMOTE  @map("booking.waitlist.promote")
   ATTENDANCE_READ           @map("attendance.read")
+  ATTENDANCE_VERIFY         @map("attendance.verify")
   REPORT_READ               @map("report.read")
   REPORT_EXPORT             @map("report.export")
   AUDIT_READ                @map("audit.read")
@@ -68,7 +76,26 @@ enum TokenPurpose {
 }
 
 enum AuditAction {
+  ACCOUNT_DELETION_REQUESTED
+  ACCOUNT_DELETION_ACKNOWLEDGED
+  COMMISSION_ASSIGNED
+  COMMISSION_REVISED
+  COMMISSION_PAYMENT_RECORDED
+  COMMISSION_PAYMENT_REVERSED
+  ATTENDANCE_POLICY_EVENT
+ REPORT_EXPORTED
+ BOOKING_CHANGE_REQUESTED
+ BOOKING_CHANGE_DECIDED
+  NOTIFICATION_REPLAYED
+  NOTIFICATION_DISMISSED
   CLIENT_INVITED
+  TEAM_INVITED
+  TEAM_PROFILE_UPDATED
+  SELF_REGISTRATION_STARTED
+  PASSWORD_RECOVERY_REQUESTED
+  PASSWORD_RECOVERY_COMPLETED
+  COACH_ASSIGNMENT_CREATED
+  COACH_ASSIGNMENT_ENDED
   SETUP_LINK_REISSUED
   ONBOARDING_REVOKED
   SETUP_LINK_CONSUMED
@@ -94,6 +121,7 @@ enum AuditAction {
   PAYMENT_VERIFIED
   PAYMENT_ALLOCATED
   MEMBERSHIP_ACTIVATED
+  MEMBERSHIP_LIFECYCLE_CHANGED
   SCHEDULING_SETTINGS_CHANGED
   SCHEDULED_SESSION_CREATED
   SCHEDULED_SESSION_EDITED
@@ -105,12 +133,35 @@ enum AuditAction {
   ATTENDANCE_SUBMITTED
   ATTENDANCE_RETURNED
   ATTENDANCE_REAFFIRMED
+  ATTENDANCE_VERIFIED
+  ENTITLEMENT_ADJUSTED
+  INSTALLMENT_SCHEDULE_CREATED
+  INSTALLMENT_DUE_REVISED
+
+  PAYMENT_AUTHORIZED
+  FINANCE_POSTED
+  RECEIPT_NAMESPACE_CREATED
+  RECEIPT_NAMESPACE_DISABLED
+  CORRECTION_REQUESTED
+  CORRECTION_INITIATED
+  CORRECTION_DECIDED
+  REFUND_REQUESTED
+  REFUND_DECIDED
+  REFUND_EXECUTION_CLAIMED
+  REFUND_RESOLVED
 
   @@map("audit_action")
 }
 
 enum AuditTarget {
+  ACCOUNT_DELETION_REQUEST
+  COMMISSION_DISTRIBUTION
+  ATTENDANCE_POLICY_RECORD
+ OPERATIONAL_EXPORT
+ BOOKING_CHANGE_REQUEST
+  NOTIFICATION
   ONBOARDING_REQUEST
+  COACH_ASSIGNMENT
   USER
   STAFF_GRANT
   AUTH_SESSION
@@ -126,11 +177,28 @@ enum AuditTarget {
   BOOKING
   ATTENDANCE_REVISION
   ATTENDANCE_REVIEW_DECISION
+  ATTENDANCE_VERIFICATION
+  ENTITLEMENT_ENTRY
+  INSTALLMENT_PLAN
+  INSTALLMENT
+
+  FINANCE_ENTRY
+  PAYMENT_AUTHORIZATION
+  RECEIPT_NAMESPACE
+  FINANCIAL_CORRECTION
+  REFUND_CASE
 
   @@map("audit_target")
 }
 
 model User {
+  deletionRequests AccountDeletionRequest[]
+  deletionAcknowledgements AccountDeletionAcknowledgement[]
+ operationalExports OperationalExport[]
+ bookingChangeDecisions BookingChangeDecision[]
+  notificationJobs NotificationOutbox[]
+  notificationInbox NotificationInbox[]
+  notificationPreference NotificationPreference?
   id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   normalizedEmail String         @unique @map("normalized_email")
@@ -139,8 +207,11 @@ model User {
   passwordHash    String?        @map("password_hash")
   emailVerifiedAt DateTime?      @map("email_verified_at") @db.Timestamptz(6)
   onboarding      ClientOnboarding? @relation("OnboardedUser")
+  assignedClients ClientCoachAssignment[] @relation("AssignmentActor")
+  endedAssignments ClientCoachAssignment[] @relation("AssignmentEndActor")
   initiatedOnboarding ClientOnboarding[] @relation("OnboardingAdmin")
   client          ClientProfile?
+  staff           StaffProfile?
   coach           CoachProfile?
   grants          StaffGrant[]   @relation("Staff")
   changedGrants   StaffGrant[]   @relation("GrantActor")
@@ -153,13 +224,30 @@ model User {
   recordedPayments Payment[]     @relation("PaymentRecorder")
   verifiedPayments Payment[]     @relation("PaymentVerifier")
   paymentAllocations PaymentAllocation[]
+  membershipChanges MembershipLifecycleEvent[]
   attendanceRevisions AttendanceRevision[]
+  installmentPlans InstallmentPlan[]
+  dueRevisions InstallmentDueRevision[]
+  attendanceVerifications AttendanceVerification[]
+  entitlementEntries EntitlementEntry[]
   attendanceReviewDecisions AttendanceReviewDecision[]
+  receiptNamespaceActors     ReceiptNamespace[]
+  paymentAuthorizationActors PaymentAuthorization[]
+  creditLotActors            CreditLot[]
+  financialCorrectionActors  FinancialCorrection[]
+  correctionInitiationActors CorrectionInitiation[]
+  correctionDecisionActors   CorrectionDecision[]
+  refundCaseActors           RefundCase[]
+  refundDecisionActors       RefundDecision[]
+  refundExecutionActors      RefundExecution[]
+  refundResolutionActors     RefundResolution[]
+  financeEntryActors         FinanceEntry[]
 
   @@map("app_user")
 }
 
 model ClientProfile {
+ bookingChangeRequests BookingChangeRequest[]
   userId      String   @id @map("user_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   displayName String   @map("display_name")
@@ -167,6 +255,9 @@ model ClientProfile {
   purchases   Purchase[]
   payments    Payment[]
   bookings    Booking[]
+  entitlementEntries EntitlementEntry[]
+  coachAssignments ClientCoachAssignment[]
+  financeAccount     FinanceAccount?
 
   @@map("client_profile")
 }
@@ -177,6 +268,7 @@ model CoachProfile {
   displayName String   @map("display_name")
   user        User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  clientAssignments ClientCoachAssignment[]
   scheduledSessions ScheduledSession[]
   servedAttendance SessionAttendance[]
 
@@ -190,6 +282,7 @@ model StaffGrant {
   permission  StaffPermission
   changedById String          @map("changed_by") @db.Uuid
   revokedAt   DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  approvedAt  DateTime?       @map("approved_at") @db.Timestamptz(6)
   staff       User            @relation("Staff", fields: [staffUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   changedBy   User            @relation("GrantActor", fields: [changedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
@@ -222,6 +315,7 @@ model AuthToken {
   expiresAt  DateTime     @map("expires_at") @db.Timestamptz(6)
   consumedAt DateTime?    @map("consumed_at") @db.Timestamptz(6)
   user       User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  recoveryDelivery RecoveryDelivery?
   session    AuthSession? @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([sessionId, userId])
@@ -261,6 +355,12 @@ model PolicyRevision {
 }
 
 model AuditLog {
+  deletionRequest AccountDeletionRequest?
+  deletionAcknowledgement AccountDeletionAcknowledgement?
+ operationalExport OperationalExport?
+ bookingChangeRequest BookingChangeRequest?
+ bookingChangeDecision BookingChangeDecision?
+  notificationJobs NotificationOutbox[]
   id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   actorId         String?     @map("actor_id") @db.Uuid
@@ -271,6 +371,21 @@ model AuditLog {
   reason          String?
   redactedDetails Json        @map("redacted_details") @db.JsonB
   actor           User?       @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  installmentPlan InstallmentPlan?
+  installmentDueRevision InstallmentDueRevision?
+  entitlementEvidence EntitlementEntry[] @relation("EntitlementAudit")
+  initialGrants EntitlementEntry[] @relation("GrantAudit")
+  receiptNamespaceAudit     ReceiptNamespace?
+  paymentAuthorizationAudit PaymentAuthorization?
+  creditLotAudit            CreditLot[]
+  financialCorrectionAudit  FinancialCorrection?
+  correctionInitiationAudit CorrectionInitiation?
+  correctionDecisionAudit   CorrectionDecision?
+  refundCaseAudit           RefundCase?
+  refundDecisionAudit       RefundDecision?
+  refundExecutionAudit      RefundExecution?
+  refundResolutionAudit     RefundResolution?
+  financeEntryAudit         FinanceEntry?
 
   @@index([actorId])
   @@index([targetType, targetId, createdAt])
@@ -350,6 +465,8 @@ model PackageVersion {
 }
 
 model SessionType {
+  description String @default("") @db.VarChar(2000)
+  revision Int @default(1)
   id          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   code        String                      @unique(map: "session_type_code_key") @db.VarChar(40)
@@ -376,6 +493,7 @@ model SchedulingSettings {
 }
 
 model ScheduledSession {
+ changeTargets BookingChangeRequest[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sessionTypeId String @map("session_type_id") @db.Uuid
   coachId String @map("coach_id") @db.Uuid
@@ -446,7 +564,11 @@ model Purchase {
   acceptedBy        User            @relation(fields: [acceptedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   acceptance        PurchaseAcceptance?
   membership        Membership?
+  installmentPlan InstallmentPlan?
+  installments Installment[]
   paymentAllocations PaymentAllocation[]
+  corrections        FinancialCorrection[]
+  financeEntries     FinanceEntry[]
 
   // SQL partial unique indexes enforce duplicate acceptance separately for each supported purchase type.
   @@index([clientId])
@@ -477,6 +599,15 @@ model Membership {
   validFrom   DateTime?       @map("valid_from") @db.Date
   validThrough DateTime?      @map("valid_through") @db.Date
   initialSessionAllowance Int? @map("initial_session_allowance")
+  effectiveValidThrough DateTime? @map("effective_valid_through") @db.Date
+  suspendedFrom DateTime? @map("suspended_from") @db.Date
+  resumeOn DateTime? @map("resume_on") @db.Date
+  terminatedAt DateTime? @map("terminated_at") @db.Timestamptz(6)
+  lifecycleRevision Int @default(0) @map("lifecycle_revision")
+  entitlementEntries EntitlementEntry[]
+  attendanceVerifications AttendanceVerification[]
+  lifecycle MembershipLifecycleEvent[]
+  suspensions MembershipSuspension[]
 
   bookings Booking[]
 
@@ -493,6 +624,8 @@ enum BookingStatus {
 }
 
 model Booking {
+ changeRequests BookingChangeRequest[] @relation("ChangeOriginal")
+ changeReplacement BookingChangeDecision? @relation("ChangeReplacement")
   id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   clientId           String           @map("client_id") @db.Uuid
   scheduledSessionId String           @map("scheduled_session_id") @db.Uuid
@@ -505,6 +638,9 @@ model Booking {
   membership         Membership       @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   // booking_id is unique in SQL. Prisma represents the compound relation as a list.
+  currentVerificationId String? @unique @map("current_verification_id") @db.Uuid
+  verification AttendanceVerification? @relation("CurrentVerification", fields:[currentVerificationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  verifications AttendanceVerification[] @relation("VerificationHistory")
   attendanceParticipants AttendanceParticipant[]
 
   @@unique([id, scheduledSessionId], map: "booking_id_scheduled_session_id_key")
@@ -517,7 +653,12 @@ model Booking {
 }
 
 enum AttendanceOutcome {
+  COMPLETED
+  CANCELLED
+  COACH_ABSENT
   ATTENDED
+  NO_SHOW
+  RETRACTED
 
   @@map("attendance_outcome")
 }
@@ -526,12 +667,15 @@ model SessionAttendance {
   scheduledSessionId  String   @id @map("scheduled_session_id") @db.Uuid
   servedCoachId       String   @map("served_coach_id") @db.Uuid
   servedStartsAt      DateTime @map("served_starts_at") @db.Timestamptz(6)
+  servedEndsAt DateTime? @map("served_ends_at") @db.Timestamptz(6)
   servedSessionTypeId String   @map("served_session_type_id") @db.Uuid
   scheduledSession ScheduledSession @relation(fields: [scheduledSessionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   servedCoach CoachProfile @relation(fields: [servedCoachId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
   servedSessionType SessionType @relation(fields: [servedSessionTypeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   participants AttendanceParticipant[]
 
+    @@index([servedCoachId], map: "session_attendance_served_coach_id_idx")
+  @@index([servedSessionTypeId], map: "session_attendance_served_session_type_id_idx")
   @@map("session_attendance")
 }
 
@@ -553,11 +697,17 @@ model AttendanceRevision {
   outcome       AttendanceOutcome
   submittedById String @map("submitted_by_id") @db.Uuid
   submittedAt    DateTime @map("submitted_at") @db.Timestamptz(6)
+  details Json?
+  correctionOfVerificationId String? @map("correction_of_verification_id") @db.Uuid
   participant AttendanceParticipant @relation(fields: [bookingId], references: [bookingId], onDelete: Restrict, onUpdate: NoAction)
   submittedBy User @relation(fields: [submittedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  verification AttendanceVerification?
   reviewDecision AttendanceReviewDecision?
 
+  @@index([correctionOfVerificationId])
   @@unique([bookingId, revision])
+    @@index([bookingId], map: "attendance_revision_booking_id_idx")
+  @@index([submittedById], map: "attendance_revision_submitted_by_id_idx")
   @@map("attendance_revision")
 }
 
@@ -616,14 +766,24 @@ model Payment {
   recordedBy   User          @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   verifiedBy   User?         @relation("PaymentVerifier", fields: [verifiedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   allocations  PaymentAllocation[]
+  identityClaims PaymentIdentityClaim[]
+  authorization  PaymentAuthorization?
+  creditLots     CreditLot[]
+  corrections    FinancialCorrection[]
+  refunds        RefundCase[]
+  financeEntries FinanceEntry[]
 
   @@index([clientId])
   @@index([recordedById])
+    @@index([verifiedById], map: "payment_verified_by_idx")
   @@map("payment")
 }
 
 model PaymentAllocation {
+  postingKey    String       @unique @default(dbgenerated("gen_random_uuid()::text")) @map("posting_key")
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  installmentId String? @map("installment_id") @db.Uuid
+  installment   Installment? @relation(fields: [installmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   paymentId     String   @map("payment_id") @db.Uuid
   purchaseId    String   @map("purchase_id") @db.Uuid
   amount        Decimal  @db.Decimal(19, 4)
@@ -634,30 +794,36 @@ model PaymentAllocation {
   purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   allocatedBy   User     @relation(fields: [allocatedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  corrections FinancialCorrection[]
+  releases    FinanceEntry[]
+
+  @@index([installmentId])
   @@index([paymentId])
   @@index([purchaseId])
   @@index([allocatedById])
   @@map("payment_allocation")
 }
 
-
 enum OnboardingPurpose {
   SETUP
   EMAIL
   PASSWORD
+
   @@map("onboarding_purpose")
 }
 
 model ClientOnboarding {
   userId String @id @map("user_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy String @map("created_by") @db.Uuid
+  createdBy String? @map("created_by") @db.Uuid
+  origin OnboardingOrigin @default(ADMIN_CLIENT)
   revision Int @default(1)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   user User @relation("OnboardedUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  admin User @relation("OnboardingAdmin", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin User? @relation("OnboardingAdmin", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
   challenges OnboardingChallenge[]
+
   @@index([createdBy])
   @@map("client_onboarding")
 }
@@ -675,6 +841,7 @@ model OnboardingChallenge {
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
   onboarding ClientOnboarding @relation(fields: [userId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
   delivery OnboardingDelivery?
+
   @@index([userId, purpose, createdAt])
   @@map("onboarding_challenge")
 }
@@ -691,6 +858,703 @@ model OnboardingDelivery {
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
   failedAt DateTime? @map("failed_at") @db.Timestamptz(6)
   challenge OnboardingChallenge @relation(fields: [challengeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
   @@index([availableAt, leaseUntil])
   @@map("onboarding_delivery")
+}
+
+// Existing Client onboarding cases retain their Admin provenance.
+enum OnboardingOrigin {
+  ADMIN_CLIENT
+  SELF_REGISTRATION
+  ADMIN_STAFF
+  ADMIN_COACH
+
+  @@map("onboarding_origin")
+}
+
+model StaffProfile {
+  userId String @id @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayName String @map("display_name")
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@map("staff_profile")
+}
+
+model ClientCoachAssignment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  coachId String @map("coach_id") @db.Uuid
+  assignedBy String @map("assigned_by") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  reason String @db.VarChar(500)
+  endedAt DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy String? @map("ended_by") @db.Uuid
+  endReason String? @map("end_reason") @db.VarChar(500)
+  actor User @relation("AssignmentActor", fields: [assignedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  endActor User? @relation("AssignmentEndActor", fields: [endedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  coach CoachProfile @relation(fields: [coachId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([clientId, assignedAt])
+  @@index([coachId, endedAt])
+  @@index([assignedBy], map: "client_coach_assignment_assigned_by_idx")
+  @@index([endedBy], map: "client_coach_assignment_ended_by_idx")
+  @@map("client_coach_assignment")
+}
+
+model RecoveryDelivery {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tokenId String @unique @map("token_id") @db.Uuid
+  ciphertext String?
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseId String? @map("lease_id") @db.Uuid
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  failedAt DateTime? @map("failed_at") @db.Timestamptz(6)
+  token AuthToken @relation(fields: [tokenId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([availableAt, leaseUntil])
+  @@map("recovery_delivery")
+}
+
+model MembershipLifecycleEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  revision Int
+  kind String @db.VarChar(20)
+  actorId String @map("actor_id") @db.Uuid
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  result Json @db.JsonB
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([membershipId, revision])
+  @@index([actorId])
+  @@map("membership_lifecycle_event")
+}
+
+model MembershipSuspension {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ membershipId String @map("membership_id") @db.Uuid
+ startsOn DateTime @map("starts_on") @db.Date
+ resumeOn DateTime? @map("resume_on") @db.Date
+ membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([membershipId, startsOn])
+ @@map("membership_suspension")
+}
+
+model AttendanceVerification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String @map("booking_id") @db.Uuid
+  revisionId String @unique @map("revision_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  scheduleRevision Int @map("schedule_revision")
+  verifiedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("verified_at") @db.Timestamptz(6)
+  policyRef String @map("policy_ref")
+  currentFor Booking? @relation("CurrentVerification")
+  details Json?
+  debitUnits Int? @map("debit_units")
+  booking          Booking            @relation("VerificationHistory", fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  revision AttendanceRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin User @relation(fields: [adminId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  entry EntitlementEntry?
+
+  @@index([membershipId])
+  @@index([adminId])
+  @@index([bookingId])
+  @@map("attendance_verification")
+  @@index([verifiedAt(sort: Desc), id(sort: Desc)], map: "commission_verified_attendance_cursor")
+}
+
+model EntitlementEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  kind String @db.VarChar(24)
+  units Int
+  sourceKey String @unique @map("source_key")
+  activationAuditId String? @unique @map("activation_audit_id") @db.Uuid
+  verificationId String? @unique @map("verification_id") @db.Uuid
+  reversesId String? @unique @map("reverses_id") @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  auditId String @map("audit_id") @db.Uuid
+  policyRef String @map("policy_ref")
+  reason String? @db.VarChar(1000)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+ membership Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit             AuditLog                @relation("EntitlementAudit", fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  activationAudit   AuditLog?               @relation("GrantAudit", fields: [activationAuditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  verification      AttendanceVerification? @relation(fields: [verificationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  original          EntitlementEntry?       @relation("EntitlementReversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversal EntitlementEntry? @relation("EntitlementReversal")
+
+  @@index([membershipId, createdAt, id])
+  @@index([clientId])
+  @@index([actorId])
+  @@index([auditId])
+  @@map("entitlement_entry")
+}
+
+model InstallmentPlan {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ purchaseId String @unique @map("purchase_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ agreementEvidence String @map("agreement_evidence") @db.VarChar(2000)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit             AuditLog      @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ installments Installment[]
+
+  @@unique([id, purchaseId])
+ @@index([actorId])
+ @@map("installment_plan")
+}
+
+model Installment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ planId String @map("plan_id") @db.Uuid
+ purchaseId String @map("purchase_id") @db.Uuid
+ sequence Int
+ originalDueOn DateTime @map("original_due_on") @db.Date
+  scheduledAmount Decimal                  @map("scheduled_amount") @db.Decimal(19, 4)
+ currency String @default("SAR") @db.VarChar(3)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  plan            InstallmentPlan          @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+ dueRevisions InstallmentDueRevision[]
+ allocations PaymentAllocation[]
+  corrections     FinancialCorrection[]
+  financeEntries  FinanceEntry[]
+
+  @@unique([purchaseId, sequence])
+  @@unique([id, purchaseId])
+ @@index([planId])
+ @@index([originalDueOn])
+ @@map("installment")
+}
+
+model InstallmentDueRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ installmentId String @map("installment_id") @db.Uuid
+ revision Int
+ dueOn DateTime @map("due_on") @db.Date
+ reason String @db.VarChar(500)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  installment   Installment @relation(fields: [installmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit         AuditLog    @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([installmentId, revision])
+ @@index([actorId])
+ @@map("installment_due_revision")
+}
+
+model FinanceAccount {
+  clientId    String                @id @map("client_id") @db.Uuid
+ currency String @default("SAR") @db.VarChar(3)
+  lockVersion Int                   @default(0) @map("lock_version")
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  client ClientProfile @relation(fields: [clientId], references: [userId], onDelete: Restrict, onUpdate: NoAction)
+  creditLots  CreditLot[]
+  corrections FinancialCorrection[]
+  refunds     RefundCase[]
+  entries     FinanceEntry[]
+
+  @@unique([clientId, currency])
+  @@map("finance_account")
+}
+
+model ReceiptNamespace {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  code       String                 @unique @db.VarChar(40)
+  label      String                 @db.VarChar(120)
+  method       PaymentMethod
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  disabledAt DateTime?              @map("disabled_at") @db.Timestamptz(6)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit      AuditLog               @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  claims     PaymentIdentityClaim[]
+
+ @@index([actorId])
+  @@map("receipt_namespace")
+}
+
+model PaymentIdentityClaim {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  namespaceId String           @map("namespace_id") @db.Uuid
+  identifier  String           @db.VarChar(200)
+  paymentId     String   @map("payment_id") @db.Uuid
+  namespace   ReceiptNamespace @relation(fields: [namespaceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([namespaceId, identifier])
+  @@index([paymentId])
+  @@map("payment_identity_claim")
+}
+
+model PaymentAuthorization {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  paymentId               String   @unique @map("payment_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  evidenceExceptionReason String?  @map("evidence_exception_reason") @db.VarChar(1000)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit                   AuditLog @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+ @@index([actorId])
+  @@map("payment_authorization")
+}
+
+model CreditLot {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  clientId String @map("client_id") @db.Uuid
+  kind      String         @db.VarChar(12)
+  paymentId String?        @map("payment_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+  auditId String @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit     AuditLog       @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  account   FinanceAccount @relation(fields: [clientId], references: [clientId], onDelete: Restrict, onUpdate: NoAction)
+  payment   Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  refunds   RefundCase[]
+  entries   FinanceEntry[]
+
+  @@index([clientId, createdAt, id])
+  @@index([paymentId])
+ @@index([actorId])
+  @@index([auditId])
+  @@map("credit_lot")
+}
+
+model FinancialCorrection {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  clientId String @map("client_id") @db.Uuid
+  kind                    String                @db.VarChar(32)
+  amount                  Decimal               @map("amount") @db.Decimal(19, 4)
+  paymentId               String?               @map("payment_id") @db.Uuid
+  allocationId            String?               @map("allocation_id") @db.Uuid
+  originalEntryId         String?               @map("original_entry_id") @db.Uuid
+  purchaseId              String?               @map("purchase_id") @db.Uuid
+  installmentId String? @map("installment_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+  reason                  String                @db.VarChar(1000)
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit                   AuditLog              @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  account                 FinanceAccount        @relation(fields: [clientId], references: [clientId], onDelete: Restrict, onUpdate: NoAction)
+  payment                 Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  allocation              PaymentAllocation?    @relation(fields: [allocationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  originalEntry           FinanceEntry?         @relation("CorrectionOriginalEntry", fields: [originalEntryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  purchase                Purchase?             @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  installment             Installment?          @relation(fields: [installmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  initiation              CorrectionInitiation?
+  decision                CorrectionDecision?
+  posting                 FinanceEntry?         @relation("CorrectionPosting")
+  evidenceRef             String?               @map("evidence_ref") @db.VarChar(200)
+  evidenceExceptionReason String?               @map("evidence_exception_reason") @db.VarChar(1000)
+
+  @@index([clientId, createdAt, id])
+  @@index([paymentId])
+  @@index([allocationId])
+  @@index([originalEntryId])
+  @@index([purchaseId])
+  @@index([installmentId])
+ @@index([actorId])
+  @@map("financial_correction")
+}
+
+model CorrectionInitiation {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  correctionId String              @unique @map("correction_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+  reason       String              @db.VarChar(1000)
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit        AuditLog            @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correction   FinancialCorrection @relation(fields: [correctionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+ @@index([actorId])
+  @@map("correction_initiation")
+}
+
+model CorrectionDecision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  correctionId String              @unique @map("correction_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+  reason       String              @db.VarChar(1000)
+ auditId String @unique @map("audit_id") @db.Uuid
+  decision     String              @db.VarChar(12)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit        AuditLog            @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correction   FinancialCorrection @relation(fields: [correctionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+ @@index([actorId])
+  @@map("correction_decision")
+}
+
+model RefundCase {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  clientId String @map("client_id") @db.Uuid
+  paymentId     String   @map("payment_id") @db.Uuid
+  creditLotId     String?            @map("credit_lot_id") @db.Uuid
+  bucket          String             @db.VarChar(12)
+  requestedAmount Decimal            @map("requested_amount") @db.Decimal(19, 4)
+  reason          String             @db.VarChar(1000)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit           AuditLog           @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  account         FinanceAccount     @relation(fields: [clientId], references: [clientId], onDelete: Restrict, onUpdate: NoAction)
+  payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creditLot       CreditLot?         @relation(fields: [creditLotId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  decision        RefundDecision?
+  execution       RefundExecution?
+  resolutions     RefundResolution[]
+  entries         FinanceEntry[]
+
+  @@index([clientId, createdAt, id])
+  @@index([paymentId])
+  @@index([creditLotId])
+ @@index([actorId])
+  @@map("refund_case")
+}
+
+model RefundDecision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  refundId  String     @unique @map("refund_id") @db.Uuid
+  decision  String     @db.VarChar(12)
+  amount    Decimal    @map("amount") @db.Decimal(19, 4)
+  reason    String     @db.VarChar(1000)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit     AuditLog   @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  refund    RefundCase @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+ @@index([actorId])
+  @@map("refund_decision")
+}
+
+model RefundExecution {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  refundId   String        @unique @map("refund_id") @db.Uuid
+  claimToken String        @unique @default(dbgenerated("gen_random_uuid()")) @map("claim_token") @db.Uuid
+  method       PaymentMethod
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit      AuditLog      @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  refund     RefundCase    @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+ @@index([actorId])
+  @@map("refund_execution")
+}
+
+model RefundResolution {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  refundId                String        @map("refund_id") @db.Uuid
+  state                   String        @db.VarChar(12)
+  actualAmount            Decimal       @map("actual_amount") @db.Decimal(19, 4)
+  payoutAt                DateTime?     @map("payout_at") @db.Timestamptz(6)
+  payoutNamespace         String?       @map("payout_namespace") @db.VarChar(120)
+  evidenceRef             String?       @map("evidence_ref") @db.VarChar(200)
+  evidenceExceptionReason String?       @map("evidence_exception_reason") @db.VarChar(1000)
+  reason                  String        @db.VarChar(1000)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit                   AuditLog      @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  refund                  RefundCase    @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  entry                   FinanceEntry?
+
+  @@index([refundId, createdAt, id])
+ @@index([actorId])
+  @@map("refund_resolution")
+}
+
+model FinanceEntry {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  clientId String @map("client_id") @db.Uuid
+ currency String @default("SAR") @db.VarChar(3)
+  kind                    String                @db.VarChar(32)
+  amount                  Decimal               @map("amount") @db.Decimal(19, 4)
+  paymentId               String?               @map("payment_id") @db.Uuid
+  creditLotId             String?               @map("credit_lot_id") @db.Uuid
+  purchaseId              String?               @map("purchase_id") @db.Uuid
+  installmentId String? @map("installment_id") @db.Uuid
+  refundId                String?               @map("refund_id") @db.Uuid
+  resolutionId            String?               @unique @map("resolution_id") @db.Uuid
+  originalAllocationId    String?               @map("original_allocation_id") @db.Uuid
+  originalEntryId         String?               @map("original_entry_id") @db.Uuid
+  correctionId            String?               @unique @map("correction_id") @db.Uuid
+  bucket                  String?               @db.VarChar(12)
+  sourceKey String @unique @map("source_key")
+  reason String? @db.VarChar(1000)
+  evidenceRef             String?               @map("evidence_ref") @db.VarChar(200)
+  evidenceExceptionReason String?               @map("evidence_exception_reason") @db.VarChar(1000)
+  effectiveAt             DateTime?             @map("effective_at") @db.Timestamptz(6)
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audit                   AuditLog              @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceCorrections       FinancialCorrection[] @relation("CorrectionOriginalEntry")
+  account                 FinanceAccount        @relation(fields: [clientId, currency], references: [clientId, currency], onDelete: Restrict, onUpdate: NoAction)
+  payment                 Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creditLot               CreditLot?            @relation(fields: [creditLotId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  purchase                Purchase?             @relation(fields: [purchaseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  installment             Installment?          @relation(fields: [installmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  refund                  RefundCase?           @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  resolution              RefundResolution?     @relation(fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  originalAllocation      PaymentAllocation?    @relation(fields: [originalAllocationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correction              FinancialCorrection?  @relation("CorrectionPosting", fields: [correctionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  original                FinanceEntry?         @relation("FinanceReversal", fields: [originalEntryId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversals               FinanceEntry[]        @relation("FinanceReversal")
+
+  @@index([clientId, createdAt, id])
+  @@index([paymentId])
+  @@index([creditLotId])
+  @@index([purchaseId])
+  @@index([installmentId])
+  @@index([refundId])
+  @@index([originalAllocationId])
+ @@index([actorId])
+    @@index([originalEntryId], map: "finance_entry_original_entry_id_idx")
+  @@map("finance_entry")
+}
+
+model NotificationOutbox {
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ inbox NotificationInbox?
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ auditId String @map("audit_id") @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ category String @db.VarChar(32)
+ templateVersion Int @default(1) @map("template_version")
+ resourceId String @map("resource_id") @db.Uuid
+ channel String @db.VarChar(12)
+ state String @db.VarChar(12)
+ attempts Int @default(0)
+ availableAt DateTime @default(dbgenerated("clock_timestamp()")) @map("available_at") @db.Timestamptz(6)
+ leaseId String? @map("lease_id") @db.Uuid
+ leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+ failureCode String? @map("failure_code") @db.VarChar(40)
+ deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([auditId,recipientId,channel])
+ @@index([state,availableAt,createdAt,id],map:"notification_dispatch")
+ @@index([recipientId,id],map:"notification_recipient")
+   @@index([createdAt(sort: Desc), id(sort: Desc)], map: "notification_outbox_created_idx")
+  @@map("notification_outbox")
+}
+model NotificationInbox {
+ source NotificationOutbox @relation(fields:[id],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ recipient User @relation(fields:[recipientId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ id String @id @db.Uuid
+ recipientId String @map("recipient_id") @db.Uuid
+ readAt DateTime? @map("read_at") @db.Timestamptz(6)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([recipientId,id],map:"notification_inbox_page")
+   @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)], map: "notification_inbox_recipient_created_idx")
+  @@map("notification_inbox")
+}
+model NotificationPreference {
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ userId String @id @map("user_id") @db.Uuid
+ locale String @default("en") @db.VarChar(2)
+ emailEnabled Boolean @default(false) @map("email_enabled")
+ inAppEnabled Boolean @default(true) @map("in_app_enabled")
+ pushEnabled Boolean @default(false) @map("push_enabled")
+ smsEnabled Boolean @default(false) @map("sms_enabled")
+ updatedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+ @@map("notification_preference")
+}
+
+model BookingChangeRequest {
+ policySnapshot Json? @map("policy_snapshot")
+ source Booking @relation("ChangeOriginal",fields:[bookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ client ClientProfile @relation(fields:[clientId],references:[userId],onDelete:Restrict,onUpdate:NoAction)
+ targetSession ScheduledSession? @relation(fields:[targetSessionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ decision BookingChangeDecision?
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ kind String @db.VarChar(12)
+ targetSessionId String? @map("target_session_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([clientId,id],map:"booking_change_own")
+ @@index([bookingId,id],map:"booking_change_source")
+   @@index([targetSessionId], map: "booking_change_request_target_session_id_idx")
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "booking_change_request_created_idx")
+  @@map("booking_change_request")
+}
+model BookingChangeDecision {
+ request BookingChangeRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ replacementBooking Booking? @relation("ChangeReplacement",fields:[replacementBookingId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ requestId String @unique @map("request_id") @db.Uuid
+ decision String @db.VarChar(12)
+ replacementBookingId String? @unique @map("replacement_booking_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ reason String @db.VarChar(500)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([actorId],map:"booking_change_decision_actor")
+ @@map("booking_change_decision")
+}
+
+model OperationalExport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ kind String @db.VarChar(12)
+ content Json @db.JsonB
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([actorId,id],map:"operational_export_actor")
+ @@map("operational_export")
+}
+
+// Immutable policy versions and workflow events; SQL constrains the scalar references.
+model AttendancePolicyVersion {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ policy Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([actorId])
+ @@index([createdAt(sort:Desc),id(sort:Desc)])
+ @@map("attendance_policy_version")
+}
+model AttendancePolicyEvent {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String? @map("booking_id") @db.Uuid
+ revisionId String? @map("revision_id") @db.Uuid
+ disputeId String? @map("dispute_id") @db.Uuid
+ actorId String? @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ kind String @db.VarChar(40)
+ data Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([bookingId,createdAt,id])
+ @@index([revisionId])
+ @@index([disputeId,createdAt,id])
+ @@index([actorId])
+ @@map("attendance_policy_event")
+}
+model AttendanceDispute {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ verificationId String @map("verification_id") @db.Uuid
+ clientId String @map("client_id") @db.Uuid
+ reason String @db.VarChar(40)
+ explanation String @db.VarChar(2000)
+ lateExceptionReason String? @map("late_exception_reason") @db.VarChar(1000)
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ dueAt DateTime @map("due_at") @db.Timestamptz(6)
+ @@index([bookingId,createdAt,id])
+ @@index([verificationId])
+ @@index([clientId,createdAt,id])
+ @@map("attendance_dispute")
+}
+model AttendanceEvidence {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ disputeId String @map("dispute_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ contentHash String @map("content_hash") @db.VarChar(64)
+ mediaType String @map("media_type") @db.VarChar(40)
+ bytes Int
+ content Bytes @db.ByteA
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@index([disputeId])
+ @@index([actorId])
+ @@map("attendance_evidence")
+}
+model AttendanceBatch {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ selections Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+ @@index([actorId])
+ @@map("attendance_batch")
+}
+model AttendanceBatchResult {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ batchId String @map("batch_id") @db.Uuid
+ bookingId String @map("booking_id") @db.Uuid
+ result Json
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@unique([batchId,bookingId])
+ @@index([bookingId])
+ @@map("attendance_batch_result")
+}
+model AttendanceReminder {
+ key String @id @db.VarChar(180)
+ auditId String @unique @map("audit_id") @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ @@map("attendance_reminder")
+}
+
+model AccountDeletionRequest {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ userId String @unique @map("user_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ acknowledgement AccountDeletionAcknowledgement?
+ @@index([createdAt(sort:Desc),id(sort:Desc)])
+ @@map("account_deletion_request")
+}
+model AccountDeletionAcknowledgement {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+ requestId String @unique @map("request_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ auditId String @unique @map("audit_id") @db.Uuid
+ reason String @db.VarChar(500)
+ request AccountDeletionRequest @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ audit AuditLog @relation(fields:[auditId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+ @@index([actorId])
+ @@map("account_deletion_acknowledgement")
 }
