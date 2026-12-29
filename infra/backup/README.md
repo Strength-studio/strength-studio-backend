@@ -1,11 +1,10 @@
-# Encrypted Backup and Restore Tooling (Disposable Test & Operational Staging)
+# Encrypted Backup and Restore Tooling (Disposable Test, Staging & Production)
 
-This tooling supports two explicit, mutually isolated scopes and **strictly refuses production**:
+This tooling supports three explicit, mutually isolated scopes:
 
 1. **`DISPOSABLE_TEST_ONLY` (default):** Accepts only loopback `studio_*test_*` sources and creates/drops its own unique `studio_restore_test_*` target.
 2. **`STAGING_OPERATIONAL` (explicit opt-in):** Requires `STUDIO_BACKUP_SCOPE=staging`, `APP_ENV=staging`, and `STUDIO_BACKUP_EXPECTED_DB` containing a `staging` segment (refusing any `prod`/`production`/`live` token in DB name or host). Verifies the URL DB match and live server-side `SELECT current_database()` before backup. Restore authenticates the archive and creates a separate validated target; it does not connect to the source database. Supports `--target-db <staging_target> --keep-target --post-restore-sanitize` for verified staging restore and application startup qualification (refusing in-place overwrite of the active source DB and refusing `--keep-target` without `--post-restore-sanitize`).
-
-Never point this tooling at production. Production **O-12** setup (off-VPS storage provider, key custody, monitoring, alerting, and scheduled restore drills) remains separate and unattested.
+3. **`PRODUCTION_OPERATIONAL` (triple-gated opt-in):** Requires `STUDIO_BACKUP_SCOPE=production`, `APP_ENV=production`, `STUDIO_BACKUP_PRODUCTION_CONFIRMED=true`, and exact `STUDIO_BACKUP_EXPECTED_DB` match. See `docs/deployment/KVM1-BACKUP-RESTORE.md` for Hostinger KVM1 production backup, off-VPS custody, and restore drills.
 
 Prerequisites: PostgreSQL 17 client tools on PATH, Python 3 and `cryptography`
 (pinned dependency: 50.0.2; install `-r infra/backup/requirements.txt`). Keep the source connection and 32-byte encryption key
