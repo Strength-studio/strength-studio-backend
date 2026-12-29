@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { bookingId } from '../../lib/bookings';
 import { accessCookie, api, forwardedClientIp, refreshCookie } from '../../lib/session';
+import { canOperate } from '../../lib/staff-access';
 import { ClientHistoryBoundary } from '../clients/history-boundary';
 import { CoachSessions } from './workspace';
 
@@ -26,7 +27,7 @@ export default async function AttendancePage({ searchParams }: {
   if (response?.status === 401) redirect('/?session=expired');
   const account = response?.ok ? await response.json().catch(() => null) : null;
   if (!account) return entry('Attendance is temporarily unavailable.');
-  if (!['ADMIN','COACH','CLIENT'].includes(account.role) && !(account.role==='STAFF'&&account.permissions?.includes('ATTENDANCE_VERIFY'))) return entry('Your account does not have access to Attendance.');
+  if (!['ADMIN','COACH','CLIENT'].includes(account.role) && !(canOperate(account, 'attendance.verify') || canOperate(account, 'attendance.read'))) return entry('Your account does not have access to Attendance.');
 
   const { scheduledSessionId } = await searchParams;
   if (scheduledSessionId !== undefined && (typeof scheduledSessionId !== 'string' || !bookingId.test(scheduledSessionId))) {
