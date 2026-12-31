@@ -33,6 +33,13 @@ services:
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
     mem_limit: 1024m
     mem_reservation: 512m
     command:
