@@ -8,7 +8,7 @@
 - **Default Branch (`main`):** `cf01766ed5bde9729bc625c5476f51348f490e2f` (local `main` fast-forwarded to `origin/main`).
 - **PR #25:** **MERGED** (`3ce1cb6d2a9f747c4cf8133fd034885fda89ba87` → `main` via merge commit `cf01766ed5bde9729bc625c5476f51348f490e2f`).
   - Pre-merge CI: 6/6 GREEN (Push [#53039399696](https://github.com/Strength-studio/strength-studio-backend/actions/runs/53039399696), PR [#53039406844](https://github.com/Strength-studio/strength-studio-backend/actions/runs/53039406844)).
-  - Post-merge `main` CI: Run [#53048400252](https://github.com/Strength-studio/strength-studio-backend/actions/runs/53048400252) on `cf01766e`.
+  - Post-merge `main` CI: Run [#53048400252](https://github.com/Strength-studio/strength-studio-backend/actions/runs/53048400252) on `cf01766e` — **3/3 GREEN** (`verify`, `c4-requalification`, `staging-assets`).
 - **Open PRs:** **0** (all historical PRs `#8`–`#25` are merged or closed).
 - **Branch Protection:** `main` currently has no GitHub branch protection rules configured (HTTP 404 on `/branches/main/protection`). Recommended post-launch: enable required status checks (`verify`, `c4-requalification`, `staging-assets`) on `main`.
 - **Pending Documentation Branch (Local Only):** `docs/release-closure-handover` (branched from `cf01766e`, awaiting owner authorization to push and open a docs-only PR).

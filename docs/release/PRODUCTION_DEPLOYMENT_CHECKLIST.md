@@ -82,10 +82,18 @@ python3 /opt/strength-studio/scripts/ops/kvm1-preflight.py --env-file /etc/stren
 cd /opt/strength-studio
 dc() { docker compose -f compose.production.yml --env-file /etc/strength-studio/production.env "$@"; }
 
-# [VPS] 4. Start PostgreSQL, run migrations, bootstrap first Admin (one-time)
+# [VPS] 4. Start PostgreSQL, run mandatory pre-schema encrypted backup & restore rehearsal, then migrate & bootstrap Admin
 dc up -d --no-build --wait postgres
+
+# 4a. Mandatory pre-schema encrypted backup & restore rehearsal BEFORE first migration (see docs/deployment/KVM1-BACKUP-RESTORE.md)
+#     Use STUDIO_BACKUP_PRE_SCHEMA=true for this one-time empty-DB rehearsal only; never persist it in systemd/cron.
+#     Record actual restore time in PRODUCTION_BACKUP_VERIFIED_AT before enabling production workflows.
+
+# 4b. Explicit maintenance-profile migration (startup/restart never auto-migrates)
 dc --profile maintenance run --rm --no-deps migrate
-# Create /etc/strength-studio/first-admin-password (chmod 0600), run bootstrap once, then delete file:
+
+# 4c. One-time first Admin bootstrap via root-owned 0600 password file (never pass password in argv)
+#     Create /etc/strength-studio/first-admin-password (chmod 0600), run once, then securely remove it:
 dc --profile maintenance run --rm --no-deps --user 0:0 \
   -v /etc/strength-studio/first-admin-password:/run/secrets/bootstrap-password:ro \
   -e APP_ENV=production -e PRODUCTION_BOOTSTRAP_CONFIRMED=true \
@@ -95,7 +103,7 @@ dc --profile maintenance run --rm --no-deps --user 0:0 \
   migrate node apps/backend/dist/production-bootstrap.js
 rm -f /etc/strength-studio/first-admin-password
 
-# [VPS] 5. Start full stack and run healthcheck
+# [VPS] 5. Start full stack (workflow switches remain false until verified) and run healthcheck
 dc up -d --no-build
 ENV_FILE=/etc/strength-studio/production.env bash scripts/ops/kvm1-healthcheck.sh
 ```
